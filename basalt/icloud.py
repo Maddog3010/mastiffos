@@ -13,6 +13,7 @@ import threading
 import time
 
 from .files import FileError
+from .zusatz import program_path
 
 LOGIN_WAIT = 6            # so lange warten, ob sofort fertig oder ein Code verlangt wird
 CODE_WAIT = 40
@@ -59,7 +60,9 @@ class ICloud:
         configured = self.cfg.get("icloudpd_pfad")
         if configured:
             return configured if os.access(configured, os.X_OK) else None
-        return shutil.which("icloudpd")
+        found = shutil.which("icloudpd")
+        own = program_path("icloudpd")
+        return found or (own if os.access(own, os.X_OK) else None)
 
     def status(self):
         data = self._load()

@@ -380,7 +380,7 @@ Im Proxmox-Fall genügt es, den Container zu löschen – **samt Daten**.
 ## ⚠️ Grenzen dieser Version
 
 - USB, Fotos und iCloud sind nur für Administratoren. Ein Proxmox-Container sieht USB-Datenträger erst, wenn der Host sie durchreicht. Der Stick wird nur lesend eingebunden; Regeln für automatischen Import gibt es noch nicht.
-- iCloud braucht das Zusatzprogramm `icloudpd` (z. B. `pip install icloudpd`). Es nimmt das normale Apple-ID-Passwort plus Code, keine app-spezifischen Passwörter. Das Passwort wird nicht gespeichert, die Sitzung hält etwa zwei Monate. Konten mit „Erweitertem Datenschutz“ gehen nicht. Der Ablauf ist mit einem Testprogramm geprüft, nicht gegen echtes iCloud.
+- iCloud braucht das Zusatzprogramm `icloudpd` (unter Apps per Knopf installierbar, braucht Internet). Es nimmt das normale Apple-ID-Passwort plus Code, keine app-spezifischen Passwörter. Das Passwort wird nicht gespeichert, die Sitzung hält etwa zwei Monate. Konten mit „Erweitertem Datenschutz“ gehen nicht. Der Ablauf ist mit einem Testprogramm geprüft, nicht gegen echtes iCloud.
 - Vorschaubilder gibt es nur mit `python3-pil`; ohne das werden Originale geladen, HEIC und RAW zeigen ein Symbol.
 
 - Nur für das Heimnetz. Die Oberfläche ist verschlüsselt, aber nicht für den Zugriff aus dem Internet gedacht.

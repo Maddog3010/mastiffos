@@ -1558,7 +1558,7 @@ async function appsPage(token) {
   const progress = cloud.laeuft && cloud.fortschritt ? h("div", { class: "run" }, h("progress", {}), h("div", { class: "muted small" }, "Läuft: " + cloud.fortschritt.geladen + " neue Dateien bisher")) : null;
   const icloud = card("appcard", "iCloud-Fotos", h("span", { class: "pill " + (configured ? "ok" : "") }, !cloud.installiert ? "nicht installiert" : configured ? "verbunden" : cloud.konto ? "neu anmelden" : "nicht eingerichtet"),
     h("div", { class: "muted small" }, "Lädt deine Fotos aus iCloud auf das NAS. Nur herunterladen: in iCloud wird nie etwas gelöscht oder verändert."),
-    !cloud.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Dafür braucht MastiffOS das Zusatzprogramm icloudpd (z. B. „pip install icloudpd“). Danach hier neu laden.")) : null,
+    !cloud.installiert ? installBox(cloud.installation) : null,
     configured ? [kv("Konto", cloud.konto), kv("Ziel", "/" + cloud.ziel), kv("Zeitplan", cloud.plan === "nachts" ? "nachts" : "von Hand"),
       last ? kv("Letzter Abruf", dateOnly2(last.zeit) + ": " + last.text) : null] : null, progress,
     h("div", { class: "actions left" }, cloud.installiert ? h("button", { class: "btn primary", onclick: () => icloudWizard(cloud) }, configured ? "Einstellungen" : cloud.konto ? "Neu anmelden" : "Einrichten") : null,
@@ -1573,7 +1573,15 @@ async function appsPage(token) {
     h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: pair }, icon("plus", 16), "Neues Gerät koppeln")));
   show(main, h("h1", {}, "Apps"), h("div", { class: "sharegrid" }, icloud, phone, soon("Google Fotos", "Fotos aus Google Fotos sichern.", "später"), soon("OneDrive", "Dateien aus OneDrive sichern.", "später"),
     soon("Docker", "Container verwalten.", "bald"), soon("Virtuelle Maschinen", "VMs starten und überwachen.", "bald")));
-  if (cloud.laeuft) setTimeout(() => { if (token === view) route(); }, 2500);
+  if (cloud.laeuft || (cloud.installation && cloud.installation.zustand === "laeuft")) setTimeout(() => { if (token === view) route(); }, 3000);
+}
+function installBox(inst) {
+  const running = inst && inst.zustand === "laeuft";
+  const go = () => ask({ title: "icloudpd installieren?", text: "MastiffOS lädt das Zusatzprogramm icloudpd aus dem Internet (PyPI) und legt es in einem eigenen Ordner unter /opt/basalt-zusatz ab. Das dauert einige Minuten.", confirm: "Installieren",
+    action: async () => { await api("/api/icloud/installieren", {}); route(); } });
+  return h("div", { class: "banner" + (inst && inst.zustand === "fehler" ? " bad" : "") }, icon("alert"), h("span", {},
+    running ? "icloudpd wird installiert … Die Seite aktualisiert sich selbst." : inst && inst.zustand === "fehler" ? inst.text : "Dafür braucht MastiffOS das Zusatzprogramm icloudpd. ",
+    running ? null : h("button", { class: "btn primary", onclick: go }, inst && inst.zustand === "fehler" ? "Nochmal versuchen" : "Jetzt installieren")));
 }
 function icloudWizard(cloud) {
   const dialog = h("dialog", { class: "wide", "aria-label": "iCloud einrichten" });

@@ -20,11 +20,8 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Freigaben liegen jetzt in „Dateien“ als Karten, mit Rechten, Zeitreise und Netzwerkadresse",
-         "Neuer Reiter USB: Stick oder Kamera nur lesend einbinden, ansehen und mit Prüfsumme auf das NAS importieren",
-         "Neuer Reiter Fotos: Zeitleiste nach Tag, Monat und Jahr, Alben, Favoriten, Suche, Doppelte, EXIF-Angaben",
-         "Neuer Reiter Apps: iCloud-Fotos herunterladen (nur lesen), iPhone-App-Kopplung, weitere Apps folgen",
-         "Weniger Reiter: Gesundheit und Prüfung stehen unter Speicher"]
+NOTES = ["icloudpd lässt sich unter Apps per Knopf installieren, ohne Konsole",
+         "Die Installation läuft in einem eigenen Ordner und nie während eines Updates"]
 
 
 def keep(info):

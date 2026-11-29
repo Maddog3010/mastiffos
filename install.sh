@@ -143,6 +143,7 @@ install -d -o basalt -g basalt -m 700 "$STATE"
 install -m 644 -o root -g root "$SRC/update.pub" /etc/basalt/update.pub
 [ -d "$STATE/update" ] || runuser -u basalt -- mkdir -m 700 "$STATE/update"
 [ -d "$STATE/strom-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/strom-auftrag"
+[ -d "$STATE/zusatz-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/zusatz-auftrag"
 [ -d "$STATE/usb-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/usb-auftrag"
 
 # Ein Update fasst deine Dateien nicht an, auch nicht bei fehlendem Datenlaufwerk.
@@ -216,6 +217,7 @@ systemctl enable --now basalt-freigaben.path
 systemctl enable --now basalt-update.path
 systemctl enable --now basalt-power.path
 systemctl enable --now basalt-usb.path
+systemctl enable --now basalt-zusatz.path
 systemctl enable --now basalt-platten.path basalt-platten.timer
 systemctl enable --now basalt-zeitreise.path basalt-zeitreise.timer
 systemctl enable --now basalt-zertifikat.timer
