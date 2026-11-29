@@ -1,4 +1,4 @@
-# MastiffOS 0.6.0
+# MastiffOS 0.6.1
 
 Übersicht, Speicher, Dateien, Netzwerkfreigaben, Benutzer mit Rechten,
 Dateiprüfung und Updates im Browser.
