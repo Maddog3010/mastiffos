@@ -105,6 +105,14 @@ class UsbTests(unittest.TestCase):
         job = self.wait()
         self.assertEqual(job["gesamt_dateien"], 2)
 
+    def test_import_can_be_cancelled(self):
+        self.usb.start_import("sdb1", ["DCIM"], "Fotos")
+        self.usb.cancel()
+        job = self.wait()
+        self.assertIn(job["zustand"], ("abgebrochen", "fertig"))
+        with self.assertRaises(FileError):
+            self.usb.cancel()
+
     def test_empty_selection_and_bad_target_are_refused(self):
         for args in ((["notiz.txt"], "Gibt/es/nicht"), ([], "Fotos"), ("x", "Fotos")):
             with self.assertRaises(FileError):

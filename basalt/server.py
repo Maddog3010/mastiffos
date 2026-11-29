@@ -946,6 +946,11 @@ class Handler(BaseHTTPRequestHandler):
                                                     self._text(data, "geraet")), user=access.name)
             self.json({"ok": True})
             return
+        if path == "/api/usb/abbrechen":
+            app.usb.cancel()
+            self.audit("USB-Import abgebrochen", user=access.name)
+            self.json({"ok": True})
+            return
         if path == "/api/usb/import":
             target = self._text(data, "ziel").strip("/")
             access.require(target, write=True, inside=True)
@@ -972,8 +977,10 @@ class Handler(BaseHTTPRequestHandler):
             access.require(target, write=True)
             if not target:
                 raise FileError("Bitte einen Ordner in einer Freigabe wählen.")
+            number = data.get("neueste", 0)
             app.icloud.configure(target, data.get("nur_neue") is not False, data.get("videos") is not False,
-                                 self._text(data, "plan") or "aus")
+                                 self._text(data, "plan") or "aus", number if isinstance(number, int) else -1,
+                                 self._text(data, "ab"), self._text(data, "album"), data.get("live") is not False)
             self.json({"ok": True})
             return
         if path == "/api/icloud/installieren":
@@ -983,6 +990,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/icloud/abbrechen":
             app.icloud.cancel_login()
+            self.json({"ok": True})
+            return
+        if path == "/api/icloud/stoppen":
+            app.icloud.stop()
+            self.audit("iCloud-Abruf abgebrochen", user=access.name)
             self.json({"ok": True})
             return
         if path == "/api/icloud/abrufen":

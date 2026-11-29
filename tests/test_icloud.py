@@ -9,6 +9,8 @@ from . import test_api, test_users
 FAKE = r'''#!%s
 import os, sys
 args = sys.argv[1:]
+if "--help" in args:
+    print("--recent --skip-created-before --album --skip-live-photos --skip-videos"); sys.exit(0)
 def opt(name):
     return args[args.index(name) + 1] if name in args else None
 open(os.environ.get("FAKE_LOG", "/dev/null"), "a").write(" ".join(a if a != opt("--password") else "***" for a in args) + "\n")
@@ -28,7 +30,9 @@ if not os.path.exists(os.path.join(cookies, "ok")):
 target = os.path.join(opt("--directory"), "2024", "05")
 os.makedirs(target, exist_ok=True)
 open(os.path.join(target, "IMG_1.JPG"), "w").write("x")
-print("Downloading", target + "/IMG_1.JPG")
+print("Downloading", target + "/IMG_1.JPG", flush=True)
+import time
+time.sleep(float(os.environ.get("FAKE_SLOW", "0")))
 '''
 
 
@@ -103,6 +107,39 @@ class ICloudTests(unittest.TestCase):
         self.post("/api/icloud/anmelden", {"apple_id": "keine-mail", "passwort": "x"}, status=400)
         self.post("/api/icloud/einstellung", {"ziel": "Gibt/es/nicht", "plan": "aus"}, status=404)
         self.post("/api/icloud/einstellung", {"ziel": "Fotos/iCloud", "plan": "stuendlich"}, status=400)
+
+    def test_target_subfolder_is_created_but_missing_share_is_explained(self):
+        self.post("/api/icloud/einstellung", {"ziel": "Fotos/Neu/Unter", "plan": "aus"}, status=404)
+        self.post("/api/icloud/einstellung", {"ziel": "Fotos/Handy", "plan": "nachts"})
+        self.assertTrue(os.path.isdir(os.path.join(self.cfg["data_dir"], "Fotos", "Handy")))
+        self.assertEqual(self.get("/api/icloud")["plan"], "nachts")
+        response, body = self.call("POST", "/api/icloud/einstellung", {"ziel": "Videos/iCloud", "plan": "aus"})
+        self.assertEqual(response.status, 404)
+        self.assertIn("gibt es nicht", body["fehler"])
+
+    def test_selection_options_are_passed_and_validated(self):
+        self.post("/api/icloud/anmelden", {"apple_id": "a@b.de", "passwort": "direkt"})
+        self.post("/api/icloud/einstellung", {"ziel": "Fotos/iCloud", "plan": "aus", "neueste": 50, "ab": "2024-01-31", "album": "Urlaub", "live": False, "videos": False})
+        self.post("/api/icloud/abrufen", {})
+        self.wait()
+        with open(self.log) as handle:
+            call = handle.read().strip().split("\n")[-1]
+        for part in ("--recent 50", "--skip-created-before 2024-01-31", "--album Urlaub", "--skip-live-photos", "--skip-videos"):
+            self.assertIn(part, call)
+        for bad in ({"neueste": -1}, {"neueste": "x"}, {"ab": "gestern"}, {"album": "a" * 200}):
+            self.post("/api/icloud/einstellung", dict({"ziel": "Fotos/iCloud", "plan": "aus"}, **bad), status=400)
+
+    def test_download_can_be_cancelled(self):
+        os.environ["FAKE_SLOW"] = "30"
+        self.addCleanup(os.environ.pop, "FAKE_SLOW", None)
+        self.post("/api/icloud/anmelden", {"apple_id": "a@b.de", "passwort": "direkt"})
+        self.post("/api/icloud/abrufen", {})
+        self.assertTrue(self.get("/api/icloud")["laeuft"])
+        self.post("/api/icloud/stoppen", {})
+        status = self.wait()
+        self.assertIn("Abgebrochen", status["letzte"]["text"])
+        self.assertTrue(status["angemeldet"])
+        self.post("/api/icloud/stoppen", {}, status=409)
 
     def test_sign_out_removes_session(self):
         self.post("/api/icloud/anmelden", {"apple_id": "a@b.de", "passwort": "direkt"})
