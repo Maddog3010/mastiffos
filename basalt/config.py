@@ -2,7 +2,7 @@
 import json
 import os
 
-VERSION = "0.8.7"
+VERSION = "0.8.8"
 DEFAULT_PATH = "/etc/basalt/basalt.conf"
 DEFAULTS = {
     "data_dir": "/srv/basalt/daten",
@@ -16,6 +16,8 @@ DEFAULTS = {
     "key_file": "/etc/basalt/update.pub",
     "app_dir": "/opt/basaltos",
     "run_dir": "/run/basalt-auftrag",
+    "usb_dir": "/run/basalt-usb",       # hier bindet der root-Dienst USB-Datenträger nur lesend ein
+    "dienst_benutzer": "basalt",
     "recycle_modules": ["/usr/lib/*/samba/vfs/recycle.so", "/usr/lib/samba/vfs/recycle.so"],
     # hier liegen die signierten Veröffentlichungen
     "update_url": "https://github.com/Maddog3010/mastiffos/releases/latest/download/",

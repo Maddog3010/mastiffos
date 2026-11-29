@@ -48,6 +48,9 @@
 | 🔒 **Verschlüsselung** | Oberfläche per HTTPS mit eigenem Zertifikat, Anmeldepasswörter bleiben im Heimnetz unlesbar |
 | 📜 **Protokoll** | Wer hat sich wann angemeldet, was wurde geändert, was ist schiefgegangen |
 | 💾 **Sicherung** | Benutzer, Rechte, Freigaben und Einstellungen verschlüsselt sichern und zurückspielen |
+| 🔌 **USB** | Stick oder Kamera nur lesend einbinden, durchsuchen, mit Prüfsumme auf das NAS importieren (Admin) |
+| 🖼️ **Fotos** | Zeitleiste, Alben, Favoriten, Suche, Doppelte, EXIF; Originale bleiben unverändert (Admin) |
+| ☁️ **iCloud** | Fotos aus iCloud herunterladen über das Zusatzprogramm icloudpd (nur Download, Admin) |
 | ⏳ **Zeitreise** | Stündliche Schnappschüsse je Freigabe: alte Stände ansehen, laden, zurückholen (überschreibt nie) |
 | 🩺 **Gesundheit** | Plattenzustand (SMART) in einfacher Sprache, Prognose „Speicher voll in …“, Ring von 0 bis 100 |
 | 📱 **Geräte** | Koppeln per QR-Code, Vorbereitung für die iOS-App (nur lesen) |
@@ -376,6 +379,10 @@ Im Proxmox-Fall genügt es, den Container zu löschen – **samt Daten**.
 
 ## ⚠️ Grenzen dieser Version
 
+- USB, Fotos und iCloud sind nur für Administratoren. Ein Proxmox-Container sieht USB-Datenträger erst, wenn der Host sie durchreicht. Der Stick wird nur lesend eingebunden; Regeln für automatischen Import gibt es noch nicht.
+- iCloud braucht das Zusatzprogramm `icloudpd` (z. B. `pip install icloudpd`). Es nimmt das normale Apple-ID-Passwort plus Code, keine app-spezifischen Passwörter. Das Passwort wird nicht gespeichert, die Sitzung hält etwa zwei Monate. Konten mit „Erweitertem Datenschutz“ gehen nicht. Der Ablauf ist mit einem Testprogramm geprüft, nicht gegen echtes iCloud.
+- Vorschaubilder gibt es nur mit `python3-pil`; ohne das werden Originale geladen, HEIC und RAW zeigen ein Symbol.
+
 - Nur für das Heimnetz. Die Oberfläche ist verschlüsselt, aber nicht für den Zugriff aus dem Internet gedacht.
 - Das Zertifikat ist selbst ausgestellt: Ohne einmalige Installation warnt der Browser. Die Netzwerkfreigaben
   (Samba) laufen wie bisher.
@@ -391,6 +398,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.8.8** ✅ | Freigaben in Dateien, USB-Import, Fotos, Apps mit iCloud |
 | **0.8** ✅ | Zeitreise, Plattenzustand, Gesundheitsring, Gerätekopplung (Grundlage für die iOS-App) |
 | **0.8.x** | Speichergrenzen je Benutzer, btrfs-Spiegel |
 | **0.9** | Versprechen je Ordner, mit Nachweisen, die ablaufen |

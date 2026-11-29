@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: auf USB-Auftrag achten
+
+[Path]
+PathChanged=/var/lib/basalt/usb-auftrag/aktion
+Unit=basalt-usb.service
+
+[Install]
+WantedBy=multi-user.target

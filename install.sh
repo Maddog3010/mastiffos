@@ -143,6 +143,7 @@ install -d -o basalt -g basalt -m 700 "$STATE"
 install -m 644 -o root -g root "$SRC/update.pub" /etc/basalt/update.pub
 [ -d "$STATE/update" ] || runuser -u basalt -- mkdir -m 700 "$STATE/update"
 [ -d "$STATE/strom-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/strom-auftrag"
+[ -d "$STATE/usb-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/usb-auftrag"
 
 # Ein Update fasst deine Dateien nicht an, auch nicht bei fehlendem Datenlaufwerk.
 prepare_data() {
@@ -202,12 +203,19 @@ python3 -I -X utf8 "$APP/bin/basalt-zertifikat" ||
   warn "Zertifikate fehlen. Die Oberfläche läuft dann unverschlüsselt auf Port $PORT. Prüfen: journalctl -u basalt-zertifikat"
 
 say "Dienste starten"
+# Optional (nur Erstinstallation): Vorschaubilder und HEIC. Ohne Pillow zeigt die Fotoverwaltung die Originale.
+if [ "$UPDATE" -eq 0 ] && ! python3 -c "import PIL" 2>/dev/null; then
+  timeout 120 env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-pil >/dev/null 2>&1 ||
+    warn "python3-pil fehlt. Die Fotoverwaltung zeigt dann Originale statt kleiner Vorschaubilder."
+fi
+
 install -m 644 "$SRC"/systemd/basalt* /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now smbd
 systemctl enable --now basalt-freigaben.path
 systemctl enable --now basalt-update.path
 systemctl enable --now basalt-power.path
+systemctl enable --now basalt-usb.path
 systemctl enable --now basalt-platten.path basalt-platten.timer
 systemctl enable --now basalt-zeitreise.path basalt-zeitreise.timer
 systemctl enable --now basalt-zertifikat.timer

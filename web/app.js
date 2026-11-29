@@ -172,8 +172,7 @@ function showLogin() {
 // ---------- Rahmen ----------
 let main, deviceInfo, deviceState, navLinks, searchBox, filePicker;
 let current = "";      // Ordner, in den hochgeladen wird
-const TABS = [["uebersicht", "Übersicht"], ["gesundheit", "Gesundheit"], ["speicher", "Speicher"], ["dateien", "Dateien"], ["zeitreise", "Zeitreise"], ["freigaben", "Freigaben"], ["benutzer", "Benutzer"], ["geraete", "Geräte"], ["pruefung", "Prüfung"], ["protokoll", "Protokoll"],
-  [null, "Docker"], [null, "VMs"], [null, "Apps"], ["einstellungen", "Einstellungen"]];
+const TABS = [["uebersicht", "Übersicht"], ["dateien", "Dateien"], ["fotos", "Fotos"], ["usb", "USB"], ["zeitreise", "Zeitreise"], ["speicher", "Speicher"], ["benutzer", "Benutzer"], ["apps", "Apps"], ["protokoll", "Protokoll"], ["einstellungen", "Einstellungen"]];
 const USER_TABS = [["uebersicht", "Start"], ["dateien", "Dateien"], ["zeitreise", "Zeitreise"], ["konto", "Mein Konto"]];
 function buildShell() {
   deviceInfo = h("small", {}, hostname);
@@ -189,7 +188,7 @@ function buildShell() {
     h("form", { class: "search", role: "search", onsubmit: e => { e.preventDefault(); if (searchBox.value.trim()) location.hash = "suche/" + encodeURIComponent(searchBox.value.trim()); } }, icon("search"), searchBox),
     h("button", { class: "btn primary", onclick: () => current ? filePicker.click() : needFolder() }, icon("upload"), "Hochladen"),
     h("a", { class: "btn", href: "#konto", title: "Mein Konto" }, icon("user"), me.name),
-    h("button", { class: "btn", onclick: async () => { await api("/api/logout", {}).catch(() => {}); showLogin(); } }, icon("out"), "Abmelden"), filePicker)), navLinks), main);
+    h("button", { class: "btn", onclick: async () => { await api("/api/logout", {}).catch(() => {}); showLogin(); } }, icon("out"), "Abmelden"), filePicker)), navLinks), subBar, main);
 }
 function uptime(seconds) {
   const days = Math.floor((seconds || 0) / 86400), hours = Math.floor((seconds || 0) % 86400 / 3600);
@@ -742,6 +741,7 @@ function pickFolder({ title, confirm, start }) {
 }
 
 async function files(token, path) {
+  if (path === "" && isAdmin()) return shareCards(token);
   const { eintraege, recht } = await api("/api/files?pfad=" + encodeURIComponent(path));
   if (token !== view) return;
   const writable = isAdmin() || (recht === "schreiben" && path !== "");
@@ -1349,6 +1349,278 @@ async function devicesPage(token) {
     h("div", { class: "muted small" }, "Die iOS-App darf nur lesen: Zustand, Speicher und Warnungen, keine Dateinamen. Gekoppelt wird nur über HTTPS.")));
 }
 
+// ---------- 0.8.8: Freigaben in Dateien, USB, Fotos, Apps ----------
+Object.assign(ICONS, {
+  usb: "M12 3v13M9 6l3-3 3 3M12 20a2 2 0 1 0 .01 0M6 11v3a2 2 0 0 0 2 2h4M18 9v4a2 2 0 0 1-2 2h-4",
+  cloud: "M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z", phone: "M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2",
+  star: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z", eject: "M5 17h14M12 5l7 9H5z"
+});
+const subBar = h("div", { class: "subtabs", role: "navigation", "aria-label": "Unterbereich", hidden: true });
+const SUBTABS = { speicher: ["speicher", "gesundheit", "pruefung"], gesundheit: ["speicher", "gesundheit", "pruefung"], pruefung: ["speicher", "gesundheit", "pruefung"] };
+const SUBNAMES = { speicher: "Belegung", gesundheit: "Gesundheit", pruefung: "Prüfung" };
+function paintSubBar(key) {
+  const keys = SUBTABS[key];
+  subBar.hidden = !keys || !isAdmin();
+  show(subBar, keys && keys.map(k => h("a", { href: "#" + k, class: k === key ? "on" : null }, SUBNAMES[k])));
+}
+const dateOnly2 = seconds => new Date(seconds * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+
+// ---- Dateien: oberste Ebene = Freigaben ----
+async function shareCards(token) {
+  const [data, status, accounts, time] = await Promise.all([api("/api/shares"), api("/api/status"), api("/api/users"), api("/api/zeitreise").catch(() => null)]);
+  if (token !== view) return;
+  deviceBox(status);
+  const host = status.adresse || status.hostname;
+  const sizes = (status.inhalt && status.inhalt.ordner) || {};
+  const timeOn = new Set(time ? time.einstellungen.freigaben : []);
+  const pill = (text, cls) => h("span", { class: "pill " + (cls || "") }, text);
+  const cards = data.freigaben.map(f => {
+    const state = !data.uebernommen ? "wird übernommen …" : !f.aktiv ? "aus" : (f.problem || !f.vorhanden) ? "Problem" : f.nur_lesen ? "Netzwerk · nur lesen" : "Netzwerk an";
+    return h("section", { class: "card sharecard" }, h("div", { class: "cardhead" }, h("h2", {}, icon("folder", 18), " ", f.name), h("span", { class: "muted small" }, sizes[f.name] === undefined ? "" : size(sizes[f.name]))),
+      h("div", { class: "muted small" }, rightsText(f, accounts.benutzer)),
+      h("code", { class: "small" }, "\\\\" + host + "\\" + f.name),
+      h("div", { class: "pills" }, pill(state, f.aktiv && f.vorhanden && !f.problem ? "ok" : "warn"), pill(time && timeOn.has(f.name) ? "Zeitreise an" : "Zeitreise aus", time && timeOn.has(f.name) ? "ok" : "")),
+      h("div", { class: "actions left" }, h("a", { class: "btn primary", href: dirLink(f.name) }, "Öffnen"),
+        h("button", { class: "btn", onclick: () => info("So verbindest du dich mit „" + f.name + "“", connectLines(host, null), h("code", {}, "\\\\" + host + "\\" + f.name), h("code", {}, "smb://" + host + "/" + encodeURIComponent(f.name))) }, "Verbinden"),
+        h("button", { class: "btn", onclick: () => editShare(f, accounts.benutzer, time, data) }, icon("edit", 16), "Bearbeiten")));
+  });
+  const add = () => ask({ title: "Neue Freigabe", text: "Name des Ordners. Ist er schon vorhanden, wird er freigegeben.", value: "", confirm: "Freigeben", action: async name => { await api("/api/shares/add", { name }); route(); } });
+  show(main, h("div", { class: "cardhead" }, h("h1", {}, "Dateien"), h("div", { class: "actions" },
+      h("a", { class: "btn", href: "#papierkorb" }, icon("trash", 16), "Papierkorb"), h("button", { class: "btn primary", onclick: add }, icon("plus"), "Neue Freigabe"))),
+    data.fehler ? h("div", { class: "banner bad" }, data.fehler) : null,
+    data.netz_papierkorb === false ? h("div", { class: "banner" }, icon("alert"), h("span", {}, NO_NET_TRASH)) : null,
+    cards.length ? h("div", { class: "sharegrid" }, cards) : h("section", { class: "card" }, h("div", { class: "empty" }, "Noch keine Freigabe. Lege mit „Neue Freigabe“ den ersten Ordner an.")));
+  reloadUntilApplied(token, data);
+}
+function editShare(f, users, time, all) {
+  const dialog = h("dialog", { "aria-label": "Freigabe " + f.name });
+  const message = h("div", { class: "error", role: "alert" });
+  const send = async (path, body) => { try { await api(path, body); message.className = "muted small"; message.textContent = "Gespeichert."; } catch (error) { message.className = "error"; message.textContent = error.message; } };
+  const timeList = () => time ? time.einstellungen.freigaben : [];
+  const on = new Set(timeList());
+  const rows = [
+    h("div", { class: "kv" }, h("span", {}, "Im Netzwerk sichtbar"), toggle(f.name + " aktiv", f.aktiv, () => send("/api/shares/update", { name: f.name, aktiv: !f.aktiv }).then(() => { f.aktiv = !f.aktiv; }))),
+    h("div", { class: "kv" }, h("span", {}, "Nur lesen"), toggle(f.name + " nur lesen", f.nur_lesen, () => send("/api/shares/update", { name: f.name, nur_lesen: !f.nur_lesen }).then(() => { f.nur_lesen = !f.nur_lesen; }))),
+    time ? h("div", { class: "kv" }, h("span", {}, "Zeitreise (frühere Versionen)"), toggle(f.name + " Zeitreise", on.has(f.name), () => { if (on.has(f.name)) on.delete(f.name); else on.add(f.name); return send("/api/zeitreise/einstellungen", { freigaben: [...on] }); })) : null,
+    time && !time.einstellungen.aktiv ? h("div", { class: "muted small" }, "Zeitreise ist insgesamt ausgeschaltet (Seite „Zeitreise“).") : null,
+    h("div", { class: "kv" }, h("span", {}, "Wer darf zugreifen?"), h("button", { class: "btn", onclick: () => { dialog.close(); rightsDialog(f, users); } }, rightsText(f, users)))
+  ];
+  dialog.append(h("div", { class: "form" }, h("h2", {}, "Freigabe „" + f.name + "“"), rows, message,
+    h("div", { class: "actions" }, h("button", { class: "btn danger", onclick: () => { dialog.close(); ask({ title: "Freigabe „" + f.name + "“ entfernen?", text: "Der Ordner und alle Dateien bleiben erhalten. Er ist dann nur nicht mehr im Netzwerk sichtbar, und die Rechte dafür werden vergessen.", confirm: "Entfernen", danger: true, action: async () => { await api("/api/shares/remove", { name: f.name }); route(); } }); } }, "Freigabe entfernen"),
+      h("button", { class: "btn primary", onclick: () => dialog.close() }, "Fertig"))));
+  dialog.addEventListener("close", () => { dialog.remove(); route(); });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+// ---- USB ----
+let usbPick = { geraet: null, pfad: "", ausgewaehlt: new Set() };
+const store = {
+  get: (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* ohne Merken */ } }
+};
+async function usbPage(token) {
+  const data = await api("/api/usb");
+  if (token !== view) return;
+  const job = data.import;
+  const act = async (path, device, text) => { try { await api(path, { geraet: device }); toast(text); setTimeout(() => { if (token === view) route(); }, 2500); } catch (error) { report(error); } };
+  const cards = data.geraete.map(d => h("section", { class: "card usbdev" }, h("div", { class: "cardhead" }, h("h2", {}, icon("usb", 18), " ", d.bezeichnung), h("span", { class: "muted small" }, size(d.groesse))),
+    h("div", { class: "muted small" }, [d.format ? d.format : "Format unbekannt", d.modell].filter(Boolean).join(" · ")),
+    h("div", { class: "pills" }, h("span", { class: "pill " + (d.eingebunden ? "ok" : "") }, d.eingebunden ? "eingebunden (nur lesen)" : "nicht eingebunden")),
+    h("div", { class: "actions left" }, d.eingebunden ? [h("button", { class: "btn primary", onclick: () => { usbPick = { geraet: d.name, pfad: "", ausgewaehlt: new Set() }; route(); } }, "Durchsuchen"),
+        h("button", { class: "btn", disabled: job && job.zustand === "laeuft", onclick: () => act("/api/usb/auswerfen", d.name, "Wird sicher getrennt …") }, icon("eject", 16), "Sicher auswerfen")]
+      : h("button", { class: "btn primary", onclick: () => act("/api/usb/einbinden", d.name, "Wird eingebunden …") }, "Einbinden (nur lesen)"))));
+  const last = data.letzte_aktion && Date.now() / 1000 - data.letzte_aktion.zeit < 600 ? data.letzte_aktion : null;
+  const mounted = data.geraete.find(d => d.name === usbPick.geraet && d.eingebunden);
+  show(main, h("div", { class: "cardhead" }, h("h1", {}, "USB-Geräte"), h("button", { class: "btn", onclick: () => route() }, "Neu suchen")),
+    !data.erkennung ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Auf diesem System lassen sich USB-Datenträger nicht erkennen (lsblk fehlt). In einem Proxmox-Container muss der Stick erst an den Container durchgereicht werden.")) : null,
+    last ? h("div", { class: "banner" + (last.ok ? "" : " bad") }, last.text) : null,
+    h("p", { class: "muted small" }, "Der Stick wird nur lesend eingebunden. Auf dem Stick wird nichts verändert oder gelöscht. Kopiert wird mit Prüfsumme und Gegenprüfung."),
+    data.erkennung && !cards.length ? h("section", { class: "card" }, h("div", { class: "empty" }, "Kein USB-Gerät gefunden. Stick oder Kamera anstecken und „Neu suchen“ drücken.")) : null,
+    h("div", { class: "sharegrid" }, cards), job ? importCard(job, token) : null, mounted ? await usbBrowser(token, mounted) : null);
+  if (job && job.zustand === "laeuft") setTimeout(() => { if (token === view) route(); }, 1500);
+}
+function importCard(job, token) {
+  const running = job.zustand === "laeuft";
+  const title = running ? "Import läuft" : job.zustand === "fertig" ? "Import fertig" : "Import beendet mit Fehlern";
+  return card("importcard", title, h("span", { class: "muted small" }, "nach /" + job.ziel),
+    h("progress", { max: Math.max(1, job.gesamt_bytes), value: job.fertig_bytes, "aria-label": "Fortschritt" }),
+    h("div", { class: "muted small" }, job.fertig_dateien + " von " + count(job.gesamt_dateien, "Datei", "Dateien") + " (" + size(job.fertig_bytes) + " von " + size(job.gesamt_bytes) + ")" + (job.uebersprungen ? ", " + job.uebersprungen + " schon vorhanden" : "")),
+    !running && !job.fehler.length ? h("div", { class: "small" }, "Alle Kopien wurden gegen das Original geprüft. Du kannst den Stick jetzt sicher auswerfen.") : null,
+    job.fehler.map(e => h("div", { class: "error small" }, e)));
+}
+async function usbBrowser(token, device) {
+  const target = store.get("basalt-usb-ziel", "");
+  const url = "/api/usb/ordner?geraet=" + encodeURIComponent(device.name) + "&pfad=" + encodeURIComponent(usbPick.pfad) + (target ? "&ziel=" + encodeURIComponent(target) : "");
+  let listing;
+  try { listing = await api(url); } catch (error) { usbPick.pfad = ""; return h("div", { class: "banner bad" }, error.message); }
+  const parts = usbPick.pfad ? usbPick.pfad.split("/") : [];
+  const go = path => { usbPick.pfad = path; route(); };
+  const crumbs = h("div", { class: "crumbs" }, h("button", { class: "link", onclick: () => go("") }, device.bezeichnung),
+    parts.map((p, i) => [" / ", h("button", { class: "link", onclick: () => go(parts.slice(0, i + 1).join("/")) }, p)]));
+  const sel = usbPick.ausgewaehlt;
+  const count2 = h("span", { class: "muted small" });
+  const refresh = () => { count2.textContent = sel.size ? count(sel.size, "Eintrag", "Einträge") + " gewählt" : "Nichts gewählt"; };
+  const rows = listing.eintraege.map(e => {
+    const path = join(usbPick.pfad, e.name);
+    const box = h("input", { type: "checkbox", "aria-label": e.name + " wählen", checked: sel.has(path), onchange: () => { if (box.checked) sel.add(path); else sel.delete(path); refresh(); } });
+    return h("div", { class: "item usbrow" }, box, e.ordner ? h("button", { class: "link", onclick: () => go(path) }, h("span", { class: "n" }, icon("folder", 16), " ", e.name)) : h("span", { class: "n" }, e.name),
+      h("span", { class: "s" }, e.ordner ? "" : size(e.groesse)), h("span", { class: "d" }, e.vorhanden === true ? "schon da" : e.vorhanden === false ? "neu" : ""));
+  });
+  const newOnes = () => { for (const e of listing.eintraege) if (!e.ordner && e.vorhanden === false) sel.add(join(usbPick.pfad, e.name)); route(); };
+  const everything = () => { for (const e of listing.eintraege) sel.add(join(usbPick.pfad, e.name)); route(); };
+  const doImport = async () => {
+    if (!sel.size) return toast("Bitte erst Dateien oder Ordner wählen.", true);
+    const ziel = await pickFolder({ title: "Wohin importieren?", confirm: "Hierher importieren", start: target });
+    if (!ziel) return;
+    store.set("basalt-usb-ziel", ziel);
+    try { await api("/api/usb/import", { geraet: device.name, pfade: [...sel], ziel, nur_neue: true, nur_medien: onlyMedia.checked }); usbPick.ausgewaehlt = new Set(); route(); } catch (error) { report(error); }
+  };
+  const onlyMedia = h("input", { type: "checkbox", id: "usbmedia" });
+  refresh();
+  return card("usbbrowse", "Inhalt", h("span", {}, crumbs), h("div", { class: "actions left" }, h("button", { class: "btn", onclick: newOnes }, "Alle neuen wählen"), h("button", { class: "btn", onclick: everything }, "Alles wählen"),
+      h("button", { class: "btn", onclick: () => { sel.clear(); route(); } }, "Auswahl leeren"), count2),
+    listing.eintraege.length ? h("div", { class: "list scrollbox" }, rows) : h("div", { class: "empty" }, "Dieser Ordner ist leer."),
+    listing.gekuerzt ? h("div", { class: "muted small" }, "Angezeigt werden nur die ersten 5000 Einträge.") : null,
+    h("div", { class: "actions left" }, h("label", { class: "check" }, onlyMedia, " nur Fotos und Videos"), h("button", { class: "btn primary", onclick: doImport }, icon("download", 16), "Importieren …")),
+    h("div", { class: "muted small" }, target ? "Zuletzt gewähltes Ziel: /" + target + ". „schon da“ heißt: gleicher Name und gleiche Größe liegen dort schon." : "Das Ziel wählst du beim Importieren."));
+}
+
+// ---- Fotos ----
+const photoState = { ansicht: "monat", art: "alle", album: "", q: "" };
+const MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+function groupTitle(key) {
+  const [y, m, d] = key.split("-");
+  return d ? Number(d) + ". " + MONTHS[m - 1] + " " + y : m ? MONTHS[m - 1] + " " + y : y;
+}
+async function photosPage(token) {
+  const s = photoState;
+  const data = await api("/api/fotos?ansicht=" + s.ansicht + "&art=" + s.art + "&album=" + encodeURIComponent(s.album) + "&q=" + encodeURIComponent(s.q));
+  if (token !== view) return;
+  const seg = (key, options) => h("div", { class: "seg", role: "group" }, options.map(([v, label]) => h("button", { class: "btn" + (s[key] === v ? " on" : ""), "aria-pressed": String(s[key] === v), onclick: () => { s[key] = v; if (key === "art") s.album = ""; route(); } }, label)));
+  const search = h("input", { type: "search", class: "field", placeholder: "Fotos suchen", "aria-label": "Fotos suchen", value: s.q });
+  search.addEventListener("keydown", e => { if (e.key === "Enter") { s.q = search.value.trim(); route(); } });
+  const albums = h("select", { class: "field", "aria-label": "Album" }, h("option", { value: "" }, "Alle Fotos"), data.alben.map(a => h("option", { value: a.name }, a.name + " (" + a.anzahl + ")")));
+  albums.value = s.album;
+  albums.addEventListener("change", () => { s.album = albums.value; route(); });
+  const tile = e => {
+    const previewable = !e.video && (PREVIEW.test(e.name) || data.pillow);
+    const media = previewable ? h("img", { src: "/api/fotos/vorschau?pfad=" + encodeURIComponent(e.pfad) + (data.pillow ? "&klein=1" : ""), alt: "", loading: "lazy", decoding: "async", onerror: ev => ev.target.replaceWith(h("div", { class: "ph-none" }, icon("image", 28), h("span", {}, e.name.split(".").pop().toUpperCase()))) })
+      : h("div", { class: "ph-none" }, icon(e.video ? "film" : "image", 28), h("span", {}, e.name.split(".").pop().toUpperCase()));
+    return h("button", { class: "ph", title: e.name, onclick: () => photoDetail(e, data) }, media, e.favorit ? h("span", { class: "fav" }, icon("star", 14)) : null);
+  };
+  const groups = data.gruppen.map(g => h("section", { class: "phgroup" }, h("h3", {}, groupTitle(g.schluessel), h("span", { class: "muted small" }, "  " + g.eintraege.length)), h("div", { class: "phgrid" }, g.eintraege.map(tile))));
+  const dups = async () => {
+    try {
+      const r = await api("/api/fotos/doppelte");
+      info("Doppelte Fotos", r.gruppen.length ? [h("p", { class: "muted small" }, "Gleicher Inhalt (Prüfsumme). Bis zu " + size(r.ueberfluessig_bytes) + " sind überflüssig. Es wird nichts automatisch gelöscht."),
+        r.gruppen.map(g => h("div", { class: "dupgroup" }, g.pfade.map(p => h("div", {}, h("a", { href: dirLink(p.split("/").slice(0, -1).join("/")) }, p)))))] : h("p", {}, "Keine doppelten Dateien gefunden."));
+    } catch (error) { report(error); }
+  };
+  const folder = () => pickFolder({ title: "Foto-Ordner wählen", confirm: "Diesen Ordner verwenden", start: data.ordner }).then(async p => { if (p) { try { await api("/api/fotos/einstellung", { ordner: p }); route(); } catch (error) { report(error); } } });
+  const empty = data.problem ? h("div", { class: "banner bad" }, data.problem) : h("div", { class: "empty" }, data.anzahl === 0 && (s.q || s.album || s.art !== "alle") ? "Dazu gibt es nichts." : "Noch keine Fotos in /" + data.ordner + ". Importiere sie über USB oder iCloud (Apps) oder lade sie in den Ordner.");
+  show(main, h("div", { class: "cardhead" }, h("h1", {}, "Fotos"), h("div", { class: "actions" }, h("button", { class: "btn", onclick: dups }, "Doppelte suchen"), h("a", { class: "btn", href: "#papierkorb" }, icon("trash", 16), "Papierkorb"),
+      h("button", { class: "btn", onclick: async () => { try { await api("/api/fotos/scannen", {}); route(); } catch (error) { report(error); } } }, "Neu einlesen"), h("button", { class: "btn", onclick: folder }, "Ordner: /" + data.ordner))),
+    h("div", { class: "phbar" }, seg("ansicht", [["tag", "Tag"], ["monat", "Monat"], ["jahr", "Jahr"]]), seg("art", [["alle", "Alle"], ["fotos", "Fotos"], ["videos", "Videos"], ["favoriten", "Favoriten"]]), albums, search),
+    data.pillow ? null : h("div", { class: "muted small" }, "Ohne das Paket python3-pil gibt es keine kleinen Vorschaubilder: Es werden die Originale geladen, HEIC und RAW zeigen nur ein Symbol."),
+    data.gruppen.length ? [h("div", { class: "muted small" }, count(data.anzahl, "Datei", "Dateien") + (data.gekuerzt ? ", angezeigt werden die neuesten 5000" : "") + ". Originale bleiben unverändert."), h("div", { class: "phscroll" }, groups)] : empty);
+}
+function photoDetail(e, list) {
+  const dialog = h("dialog", { class: "wide", "aria-label": e.name });
+  const body = h("div", { class: "phdetail" }, h("div", { class: "muted" }, "Lädt …"));
+  dialog.append(h("div", { class: "form" }, h("h2", {}, e.name), body, h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => dialog.close() }, "Schließen"))));
+  dialog.addEventListener("close", () => { dialog.remove(); route(); });
+  document.body.append(dialog);
+  dialog.showModal();
+  api("/api/fotos/detail?pfad=" + encodeURIComponent(e.pfad)).then(d => {
+    const x = d.exif || {};
+    const num = (v, f) => v === undefined || v === null ? null : f(v);
+    const rows = [["Aufgenommen", when(d.aufgenommen)], ["Datei", e.pfad], ["Größe", size(d.groesse)], ["Kamera", [x.hersteller, x.modell].filter(Boolean).join(" ") || null],
+      ["Objektiv", x.objektiv || null], ["Blende", num(x.blende, v => "f/" + decimal.format(v))], ["Belichtung", num(x.belichtung, v => v >= 1 ? decimal.format(v) + " s" : "1/" + Math.round(1 / v) + " s")],
+      ["ISO", x.iso || null], ["Brennweite", num(x.brennweite, v => decimal.format(v) + " mm")], ["Abmessungen", x.breite && x.hoehe ? x.breite + " × " + x.hoehe : null],
+      ["Standort", x.standort ? "in der Datei gespeichert (wird hier nicht angezeigt)" : null], ["Alben", d.alben.length ? d.alben.join(", ") : null]].filter(r => r[1]);
+    const shown = !d.video && PREVIEW.test(e.name) ? h("img", { class: "big", src: "/api/fotos/vorschau?pfad=" + encodeURIComponent(e.pfad), alt: e.name }) : h("div", { class: "ph-none big" }, icon(d.video ? "film" : "image", 40), h("span", {}, d.video ? "Video: Herunterladen zum Ansehen" : "Keine Vorschau für dieses Format"));
+    const fav = h("button", { class: "btn", onclick: async () => { try { await api("/api/fotos/favorit", { pfad: e.pfad, an: !d.favorit }); d.favorit = !d.favorit; fav.replaceChildren(icon("star", 16), d.favorit ? "Favorit" : "Zu Favoriten"); } catch (error) { report(error); } } }, icon("star", 16), d.favorit ? "Favorit" : "Zu Favoriten");
+    const album = h("button", { class: "btn", onclick: () => ask({ title: "Zu Album hinzufügen", text: "Name eines neuen oder vorhandenen Albums. Die Datei wird nicht kopiert.", value: list.alben[0] ? list.alben[0].name : "", confirm: "Hinzufügen", action: async name => { await api("/api/fotos/album", { name, pfade: [e.pfad] }); toast("Zu Album „" + name + "“ hinzugefügt."); } }) }, "Zu Album …");
+    show(body, shown, h("div", { class: "kvs" }, rows.map(r => kv(r[0], r[1]))), h("div", { class: "actions left" }, fav, album,
+      h("a", { class: "btn", href: fileUrl(e.pfad), download: "" }, icon("download", 16), "Herunterladen"), h("a", { class: "btn", href: dirLink(e.pfad.split("/").slice(0, -1).join("/")) }, "Im Ordner zeigen")),
+      h("div", { class: "muted small" }, "Das Original bleibt unverändert. Löschen geht über „Im Ordner zeigen“."));
+  }).catch(error => show(body, h("div", { class: "error" }, error.message)));
+}
+
+// ---- Apps ----
+async function appsPage(token) {
+  const [cloud, devices] = await Promise.all([api("/api/icloud"), api("/api/geraete")]);
+  if (token !== view) return;
+  const soon = (title, text, tag) => card("appcard dim", title, h("span", { class: "pill" }, tag), h("div", { class: "muted small" }, text));
+  const configured = cloud.konto && cloud.angemeldet;
+  const last = cloud.letzte;
+  const progress = cloud.laeuft && cloud.fortschritt ? h("div", { class: "run" }, h("progress", {}), h("div", { class: "muted small" }, "Läuft: " + cloud.fortschritt.geladen + " neue Dateien bisher")) : null;
+  const icloud = card("appcard", "iCloud-Fotos", h("span", { class: "pill " + (configured ? "ok" : "") }, !cloud.installiert ? "nicht installiert" : configured ? "verbunden" : cloud.konto ? "neu anmelden" : "nicht eingerichtet"),
+    h("div", { class: "muted small" }, "Lädt deine Fotos aus iCloud auf das NAS. Nur herunterladen: in iCloud wird nie etwas gelöscht oder verändert."),
+    !cloud.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Dafür braucht MastiffOS das Zusatzprogramm icloudpd (z. B. „pip install icloudpd“). Danach hier neu laden.")) : null,
+    configured ? [kv("Konto", cloud.konto), kv("Ziel", "/" + cloud.ziel), kv("Zeitplan", cloud.plan === "nachts" ? "nachts" : "von Hand"),
+      last ? kv("Letzter Abruf", dateOnly2(last.zeit) + ": " + last.text) : null] : null, progress,
+    h("div", { class: "actions left" }, cloud.installiert ? h("button", { class: "btn primary", onclick: () => icloudWizard(cloud) }, configured ? "Einstellungen" : cloud.konto ? "Neu anmelden" : "Einrichten") : null,
+      configured ? h("button", { class: "btn", disabled: cloud.laeuft, onclick: async () => { try { await api("/api/icloud/abrufen", {}); route(); } catch (error) { report(error); } } }, "Jetzt abrufen") : null,
+      cloud.konto ? h("button", { class: "btn danger", onclick: () => ask({ title: "iCloud trennen?", text: "Die gespeicherte Sitzung wird gelöscht. Bereits geladene Fotos bleiben.", confirm: "Trennen", danger: true, action: async () => { await api("/api/icloud/abmelden", {}); route(); } }) }, "Trennen") : null));
+  const rows = devices.geraete.map(g => h("div", { class: "kv" }, h("span", {}, h("b", {}, g.name)), h("span", { class: "muted small" }, "zuletzt " + when(g.zuletzt), " ",
+    h("button", { class: "link", onclick: () => ask({ title: "„" + g.name + "“ entfernen?", text: "Das Gerät verliert sofort den Zugriff.", confirm: "Entfernen", danger: true, action: async () => { await api("/api/geraete/entfernen", { id: g.id }); route(); } }) }, "Entfernen"))));
+  const pair = () => askForm({ title: "Neues Gerät koppeln", text: "Zur Sicherheit noch einmal dein Passwort.", confirm: "Code erzeugen", fields: [{ key: "passwort", label: "Passwort", type: "password", auto: "current-password" }],
+    action: async v => { const r = await api("/api/geraete/koppeln-start", { passwort: v.passwort }); setTimeout(() => pairDialog(r), 50); } });
+  const phone = card("appcard", "MastiffOS für iPhone", h("span", { class: "pill " + (rows.length ? "ok" : "") }, rows.length ? count(rows.length, "Gerät", "Geräte") : "kein Gerät"),
+    h("div", { class: "muted small" }, "Die App zeigt Zustand, Speicher und Warnungen, keine Dateinamen. Gekoppelt wird nur über HTTPS."), rows,
+    h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: pair }, icon("plus", 16), "Neues Gerät koppeln")));
+  show(main, h("h1", {}, "Apps"), h("div", { class: "sharegrid" }, icloud, phone, soon("Google Fotos", "Fotos aus Google Fotos sichern.", "später"), soon("OneDrive", "Dateien aus OneDrive sichern.", "später"),
+    soon("Docker", "Container verwalten.", "bald"), soon("Virtuelle Maschinen", "VMs starten und überwachen.", "bald")));
+  if (cloud.laeuft) setTimeout(() => { if (token === view) route(); }, 2500);
+}
+function icloudWizard(cloud) {
+  const dialog = h("dialog", { class: "wide", "aria-label": "iCloud einrichten" });
+  const message = h("div", { class: "error", role: "alert" });
+  const state = { ziel: cloud.ziel, nur_neue: cloud.nur_neue, videos: cloud.videos, plan: cloud.plan };
+  const body = h("div", {});
+  const steps = ["Anmelden", "Code", "Was laden", "Zeitplan"];
+  const draw = n => show(body, h("ol", { class: "steps" }, steps.map((t, i) => h("li", { class: i === n ? "on" : i < n ? "done" : "" }, t))), message, pages[n]());
+  const busy = async (button, work) => { button.disabled = true; message.textContent = ""; try { await work(); } catch (error) { message.textContent = error.message; } button.disabled = false; };
+  const pages = [
+    () => {
+      const id = h("input", { class: "field", type: "email", autocomplete: "username", placeholder: "Apple-ID (E-Mail)", value: cloud.konto || "", "aria-label": "Apple-ID" });
+      const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", placeholder: "Apple-ID-Passwort", "aria-label": "Passwort" });
+      const go = h("button", { class: "btn primary", onclick: () => busy(go, async () => {
+        const r = await api("/api/icloud/anmelden", { apple_id: id.value.trim(), passwort: pw.value }); pw.value = "";
+        draw(r.code_noetig ? 1 : 2); }) }, "Weiter");
+      return h("div", { class: "form" }, h("p", { class: "muted small" }, "Es gilt das normale Passwort deiner Apple-ID. App-spezifische Passwörter gehen für Fotos nicht. Das Passwort wird nicht gespeichert; MastiffOS merkt sich nur die Sitzung (etwa zwei Monate)."),
+        id, pw, h("div", { class: "muted small" }, "Nicht möglich: Konten mit „Erweiterter Datenschutz“ und reine Sicherheitsschlüssel."), h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => dialog.close() }, "Abbrechen"), go));
+    },
+    () => {
+      const code = h("input", { class: "field", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6, placeholder: "6-stelliger Code", "aria-label": "Code" });
+      const go = h("button", { class: "btn primary", onclick: () => busy(go, async () => { await api("/api/icloud/code", { code: code.value }); draw(2); }) }, "Bestätigen");
+      return h("div", { class: "form" }, h("p", { class: "muted small" }, "Apple hat einen Code auf deine Geräte geschickt. Gib ihn hier ein (er gilt nur kurz)."), code, h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => dialog.close() }, "Abbrechen"), go));
+    },
+    () => {
+      const target = h("button", { class: "btn", onclick: async () => { const p = await pickFolder({ title: "Zielordner für iCloud-Fotos", confirm: "Diesen Ordner verwenden", start: state.ziel }); if (p) { state.ziel = p; target.textContent = "/" + p; } } }, "/" + state.ziel);
+      const only = h("input", { type: "checkbox", checked: state.nur_neue, onchange: () => { state.nur_neue = only.checked; } });
+      const vid = h("input", { type: "checkbox", checked: state.videos, onchange: () => { state.videos = vid.checked; } });
+      return h("div", { class: "form" }, h("div", { class: "kv" }, h("span", {}, "Zielordner"), target), h("label", { class: "check" }, only, " nur neue Fotos (hört nach 20 bekannten auf)"), h("label", { class: "check" }, vid, " Videos mitladen"),
+        h("div", { class: "muted small" }, "Der Ordner muss schon existieren (z. B. in der Freigabe „Fotos“ einen Ordner „iCloud“ anlegen)."), h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => draw(3) }, "Weiter")));
+    },
+    () => {
+      const plan = h("select", { class: "field", "aria-label": "Zeitplan" }, h("option", { value: "aus" }, "Nur von Hand"), h("option", { value: "nachts" }, "Jede Nacht"));
+      plan.value = state.plan;
+      const save = async now => { state.plan = plan.value; await api("/api/icloud/einstellung", state); if (now) await api("/api/icloud/abrufen", {}); dialog.close(); };
+      const a = h("button", { class: "btn", onclick: () => busy(a, () => save(false)) }, "Speichern");
+      const b = h("button", { class: "btn primary", onclick: () => busy(b, () => save(true)) }, "Speichern und jetzt abrufen");
+      return h("div", { class: "form" }, plan, h("div", { class: "muted small" }, "Die Sitzung läuft nach etwa zwei Monaten ab; dann steht hier „neu anmelden“. Nachts wird höchstens einmal pro Tag abgerufen."), h("div", { class: "actions" }, a, b));
+    }
+  ];
+  dialog.append(h("div", { class: "form" }, h("h2", {}, "iCloud-Fotos einrichten"), body));
+  dialog.addEventListener("close", () => { api("/api/icloud/abbrechen", {}).catch(() => {}); dialog.remove(); route(); });
+  document.body.append(dialog);
+  draw(cloud.konto && cloud.angemeldet ? 2 : 0);
+  dialog.showModal();
+}
+
 // ---------- Wegweiser ----------
 async function route() {
   if (!main || !main.isConnected) return;
@@ -1356,7 +1628,8 @@ async function route() {
   document.querySelectorAll(".overlay").forEach(n => n.remove());
   const [key, ...rest] = (location.hash.slice(1) || "uebersicht").split("/");
   if (key !== "suche") searchBox.value = "";
-  const tab = { papierkorb: "dateien", suche: "dateien" }[key] || key;
+  const tab = { papierkorb: "dateien", suche: "dateien", freigaben: "dateien", gesundheit: "speicher", pruefung: "speicher", geraete: "apps" }[key] || key;
+  paintSubBar(key);
   navLinks.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.dataset.key === tab));
   try {
     if (!isAdmin() && !["dateien", "suche", "papierkorb", "konto", "zeitreise"].includes(key)) await home(token);
@@ -1364,8 +1637,10 @@ async function route() {
     else if (key === "suche") await search(token, decodeURIComponent(rest.join("/")));
     else if (key === "zeitreise") await timePage(token, rest.filter(Boolean));
     else if (key === "gesundheit") await healthPage(token);
-    else if (key === "geraete") await devicesPage(token);
-    else if (key === "freigaben") await shares(token);
+    else if (key === "geraete" || key === "apps") await appsPage(token);
+    else if (key === "usb") await usbPage(token);
+    else if (key === "fotos") await photosPage(token);
+    else if (key === "freigaben") { location.replace("#dateien"); return; }
     else if (key === "benutzer") await usersPage(token);
     else if (key === "konto") await account(token);
     else if (key === "papierkorb") await trash(token);

@@ -1,0 +1,7 @@
+[Unit]
+Description=MastiffOS: USB-Datenträger einbinden oder lösen
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -X utf8 /opt/basaltos/bin/basalt-usb
