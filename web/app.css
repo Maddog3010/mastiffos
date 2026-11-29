@@ -232,3 +232,4 @@ td.right { text-align: right; white-space: nowrap; } td.right .btn { min-height:
 .pairbox { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
 .qr { width: min(260px, 70vw); height: auto; image-rendering: pixelated; border-radius: 8px; }
 .code { font-size: 26px; font-weight: 700; letter-spacing: 3px; }
+.ringlink { display: inline-flex; } .ringlink .ring { width: 44px; height: 44px; } .ringlink .num { font-size: 40px; }

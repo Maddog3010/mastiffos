@@ -243,10 +243,11 @@ function fill(percent, cls) {
   return h("div", { class: "gauge" }, inner);
 }
 const percent = (part, whole) => whole ? Math.round(part / whole * 100) : 0;
-function renderOverview(s) {
+function renderOverview(s, health) {
   const link = (href, text) => h("a", { href, class: "small" }, text);
 
-  const system = card("", "System", link("#einstellungen", "Updates"), kv("Modell", s.geraet.name), kv("Rechnername", s.hostname), kv("Läuft seit", uptime(s.laufzeit)),
+  const ringLink = health ? h("a", { class: "ringlink", href: "#gesundheit", title: "Gesundheit: " + health.text }, ring(health.punkte, health.stufe)) : link("#einstellungen", "Updates");
+  const system = card("", "System", ringLink, kv("Modell", s.geraet.name), kv("Rechnername", s.hostname), kv("Läuft seit", uptime(s.laufzeit)),
     kv("MastiffOS", s.version), s.temperatur === null ? null : kv("Temperatur", decimal.format(s.temperatur) + " °C"));
   const shown = s.kerne.slice(0, 8);
   const cores = shown.map((value, i) => h("div", { class: "core" }, h("span", { class: "muted" }, "Kern " + (i + 1)), fill(value), h("span", {}, value + " %")));
@@ -266,7 +267,8 @@ function renderOverview(s) {
     const rest = h("div", {}); rest.style.background = "#55555f"; rest.style.width = Math.max(0, d.belegt - counted) / d.gesamt * 100 + "%"; bar.append(rest);
     const tiles = folders.map(([name, bytes], i) => h("a", { class: "tile", href: dirLink(name) }, h("div", { class: "sq c" + i }, icon(CATEGORY[name] || "folder", 18)), h("div", {}, h("span", {}, name), h("b", {}, size(bytes)))));
     storage = card("span2", "Speicher", link("#speicher", "Details"), h("div", {}, h("span", { class: "big" }, size(d.frei)), h("span", { class: "muted" }, "  frei von " + size(d.gesamt))),
-      bar, h("div", { class: "tiles" }, tiles), h("div", { class: "muted small" }, s.inhalt.unvollstaendig ? "Zählung unvollständig." : "Ordnergrößen werden alle paar Minuten gezählt."));
+      bar, h("div", { class: "tiles" }, tiles), h("div", { class: "muted small" }, s.inhalt.unvollstaendig ? "Zählung unvollständig." : "Ordnergrößen werden alle paar Minuten gezählt."),
+      s.prognose && s.prognose.zustand === "ok" ? h("div", { class: "small" }, "Voraussichtlich voll in " + count(s.prognose.tage, "Tag", "Tagen") + ".") : null);
   } else storage = card("span2", "Speicher", null, h("div", { class: "empty" }, "Datenlaufwerk nicht verfügbar."));
   const shareRows = s.freigaben.freigaben.map(f => h("div", { class: "kv" }, h("span", {}, f.name), h("span", {}, shareState(f, s.freigaben))));
   const shareCard = card("", "Freigaben", link("#freigaben", "Verwalten"), shareRows.length ? h("div", { class: "rows" }, shareRows) : h("div", { class: "empty" }, "Noch keine Freigabe."));
@@ -651,7 +653,7 @@ function shareState(f, all) {
 async function overview(token) {
   const load = async () => {
     if (document.hidden) return;
-    try { const s = await api("/api/status"); if (token === view) { deviceBox(s); renderOverview(s); } }
+    try { const [s, g] = await Promise.all([api("/api/status"), api("/api/gesundheit").catch(() => null)]); if (token === view) { deviceBox(s); renderOverview(s, g); } }
     catch (error) { if (token === view) report(error); }
   };
   await load();
@@ -975,7 +977,9 @@ function disksCard(p, reload) {
       d.schlaeft ? h("div", { class: "muted small" }, "Die Platte schläft, die Werte sind vom letzten Mal.") : null,
       d.test_laeuft ? h("div", { class: "muted small" }, "Ein Selbsttest läuft.") : null));
   }
-  const buttons = isAdmin() && p.smartctl ? h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => start("kurz") }, "Kurztest starten"), h("button", { class: "btn", onclick: () => start("lang") }, "Langtest starten")) : null;
+  const warn = () => askForm({ title: "Warnschwelle Temperatur", text: "Ab dieser Temperatur (in °C) meldet MastiffOS eine zu heiße Platte.", confirm: "Speichern", fields: [{ key: "t", label: "Grad Celsius", value: String(p.einstellungen.warn_temp), max: 3 }],
+    action: async v => { await api("/api/platten/einstellungen", { warn_temp: Number(v.t) }); reload(); } });
+  const buttons = isAdmin() && p.smartctl ? h("div", { class: "actions" }, h("button", { class: "btn", onclick: warn }, "Warnschwelle"), h("button", { class: "btn", onclick: () => start("kurz") }, "Kurztest starten"), h("button", { class: "btn", onclick: () => start("lang") }, "Langtest starten")) : null;
   return card("pane", "Plattenzustand", p.zeit ? h("span", { class: "muted small" }, "gemessen " + when(p.zeit)) : null, body, buttons);
 }
 function forecastCard(f) {
