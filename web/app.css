@@ -245,3 +245,4 @@ td.right { text-align: right; white-space: nowrap; } td.right .btn { min-height:
   .row.quad .card { padding: 14px; gap: 8px; }
   .row.quad p, .row.quad .muted.small { font-size: 12px; }
 }
+.qr { position: static; inset: auto; }
