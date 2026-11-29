@@ -388,7 +388,7 @@ async function storagePage(token) {
   show(main, h("h1", {}, "Speicher"), data.datentraeger_da ? null : h("div", { class: "banner bad" }, "Das Datenlaufwerk ist nicht verfügbar."),
     card("", "Belegung", null, table(["Zweck", "Gerät", "Dateisystem", "Größe", "Belegt", "Frei"], volumes)),
     card("pane", "Laufwerke", h("span", { class: "muted small" }, "nur Anzeige, es wird nichts verändert"), disks),
-    forecastCard(data.prognose), disksCard(data.platten, reload),
+    forecastCard(data.prognose), data.container ? null : disksCard(data.platten, reload),
     card("", "Array und Parität", h("span", { class: "muted small" }, "noch nicht vorhanden"), h("div", { class: "muted" }, "Parität und Spiegelung kommen in einer späteren Version. Zurzeit schützt MastiffOS nicht vor dem Ausfall eines Laufwerks. Die Dateiprüfung findet Schäden, repariert sie aber nicht.")));
 }
 
@@ -993,9 +993,9 @@ function disksCard(p, reload) {
 }
 function forecastCard(f) {
   let text;
-  if (!f) text = "Noch zu wenige Messwerte. Die Prognose erscheint nach einigen Tagen.";
+  if (!f || f.zustand === "zu_wenig_daten" || f.tage === null && f.zustand === "ok") text = "Noch zu wenige Messwerte. Die Prognose erscheint nach einigen Tagen.";
   else if (f.zustand === "voll") text = "Der Speicher ist praktisch voll.";
-  else if (f.zustand === "waechst_nicht") text = "Der belegte Platz wächst zurzeit nicht.";
+  else if (f.zustand !== "ok") text = "Der belegte Platz wächst zurzeit nicht oder nur so langsam, dass es keine Rolle spielt.";
   else text = "Bei jetzigem Tempo (" + size(f.pro_tag) + " pro Tag) ist der Speicher in etwa " + count(f.tage, "Tag", "Tagen") + " voll.";
   return card("", "Prognose", null, h("div", {}, text));
 }

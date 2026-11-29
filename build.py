@@ -20,8 +20,8 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Menü passt auf das iPad: nichts mehr abgeschnitten",
-         "Einstellungen kompakter: die vier unteren Karten stehen nebeneinander"]
+NOTES = ["Behoben: Speicher-Seite zeigte einen Fehler, solange noch zu wenige Messwerte für die Prognose da sind",
+         "Behoben: QR-Code beim Koppeln wurde verschoben dargestellt"]
 
 
 def keep(info):
