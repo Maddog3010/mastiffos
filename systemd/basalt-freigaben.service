@@ -1,0 +1,8 @@
+[Unit]
+Description=MastiffOS: Netzwerkfreigaben und Konten übernehmen
+After=smbd.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -X utf8 /opt/basaltos/bin/basalt-freigaben

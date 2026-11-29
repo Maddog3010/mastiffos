@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Setzt das Passwort des Hauptadministrators „basalt“:  sudo basalt-passwort"""
+import getpass
+import os
+import subprocess
+import sys
+
+HERE = os.path.realpath(__file__)
+sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))
+from basalt import auth, config  # noqa: E402
+
+if sys.argv[1:] == ["--web"]:      # läuft als Benutzer basalt, Passwort kommt über stdin
+    path = os.path.join(config.load()["state_dir"], "auth.json")
+    auth.set_password(path, sys.stdin.readline().rstrip("\n"))
+    sys.exit(0)
+if os.geteuid() != 0:
+    sys.exit("Bitte mit sudo bzw. als root starten.")
+first = getpass.getpass("Neues Passwort (mindestens %d Zeichen): " % auth.MIN_LENGTH)
+if len(first) < auth.MIN_LENGTH:
+    sys.exit("Zu kurz.")
+if getpass.getpass("Passwort wiederholen: ") != first:
+    sys.exit("Die Eingaben stimmen nicht überein.")
+subprocess.run(["runuser", "-u", "basalt", "--", sys.executable, "-I", "-X", "utf8", HERE, "--web"],
+               input=first + "\n", text=True, encoding="utf-8", check=True)
+subprocess.run(["smbpasswd", "-s", "-a", "basalt"], input=first + "\n" + first + "\n",
+               text=True, encoding="utf-8", check=True)
+print("Passwort des Hauptadministrators basalt geändert.")

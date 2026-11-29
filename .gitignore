@@ -1,0 +1,7 @@
+# niemals hochladen
+*.key
+*.pem
+# gebaut, nicht Quellcode
+dist/
+__pycache__/
+*.pyc

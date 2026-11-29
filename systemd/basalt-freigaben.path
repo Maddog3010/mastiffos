@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: auf geänderte Freigaben achten
+
+[Path]
+PathChanged=/var/lib/basalt/anwenden
+Unit=basalt-freigaben.service
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: auf Update-Auftrag achten
+
+[Path]
+PathChanged=/var/lib/basalt/update/installieren
+Unit=basalt-update.service
+
+[Install]
+WantedBy=multi-user.target

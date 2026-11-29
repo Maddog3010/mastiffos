@@ -1,0 +1,22 @@
+[Unit]
+Description=MastiffOS Weboberfläche
+After=network.target local-fs.target
+
+[Service]
+User=basalt
+Group=basalt
+ExecStart=/usr/bin/python3 -I -u -X utf8 /opt/basaltos/bin/basalt-web
+Restart=on-failure
+RestartSec=3
+UMask=0007
+# nur im Arbeitsspeicher: Passwortübergabe an den root-Dienst
+RuntimeDirectory=basalt-auftrag
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

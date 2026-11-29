@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Entfernt das Programm. Deine Dateien und Einstellungen bleiben erhalten.
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "Bitte mit sudo bzw. als root starten."; exit 1; }
+systemctl disable --now basalt.service basalt-freigaben.path basalt-update.path 2>/dev/null || true
+rm -f /etc/systemd/system/basalt.service /etc/systemd/system/basalt-freigaben.service \
+      /etc/systemd/system/basalt-freigaben.path /etc/systemd/system/basalt-update.service \
+      /etc/systemd/system/basalt-update.path /usr/local/sbin/basalt-passwort
+systemctl daemon-reload
+if [ -f /etc/samba/smb.conf ]; then
+  sed -i '/^# BasaltOS$/d; /^# MastiffOS$/d; \|^include = /etc/basalt/smb-shares.conf$|d' /etc/samba/smb.conf
+  smbcontrol all reload-config 2>/dev/null || true
+fi
+smbpasswd -x basalt >/dev/null 2>&1 || true
+# nur die von MastiffOS angelegten Netzwerkkonten
+for user in $(getent group mastiff-netz | cut -d: -f4 | tr , ' '); do
+  if [ "$(getent passwd "$user" | cut -d: -f5)" = "MastiffOS-Benutzer" ]; then
+    smbpasswd -x "$user" >/dev/null 2>&1 || true
+    userdel "$user" || true
+  fi
+done
+rm -rf /opt/basaltos /opt/basaltos.alt
+echo "MastiffOS wurde entfernt."
+echo "Erhalten bleiben: deine Dateien, /etc/basalt, /var/lib/basalt und die installierten Pakete."

@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# Installiert oder aktualisiert MastiffOS auf Debian bzw. Raspberry Pi OS.
+# Es wird nie ein Laufwerk formatiert, eingebunden oder gelöscht.
+set -euo pipefail
+export LC_ALL=C.UTF-8      # Passwortlänge in Zeichen zählen, nicht in Bytes
+
+SRC="$(cd "$(dirname "$0")" && pwd)"
+CONF=/etc/basalt/basalt.conf
+APP=/opt/basaltos
+STATE=/var/lib/basalt
+DATA=""
+PORT=""
+PW_STDIN=0
+UPDATE=0          # Aufruf durch den Update-Dienst: ohne Rückfragen
+PW=""
+
+say()  { printf '\n==> %s\n' "$*"; }
+warn() { printf 'HINWEIS: %s\n' "$*" >&2; }
+die()  { printf '\nABBRUCH: %s\n' "$*" >&2; exit 1; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --datenordner) DATA="${2:?Pfad fehlt}"; shift 2 ;;
+    --port) PORT="${2:?Port fehlt}"; shift 2 ;;
+    --passwort-stdin) PW_STDIN=1; shift ;;
+    --aktualisieren) UPDATE=1; shift ;;
+    *) die "Unbekannte Option: $1" ;;
+  esac
+done
+
+[ "$(id -u)" -eq 0 ] || die "Bitte mit sudo bzw. als root starten."
+command -v apt-get >/dev/null || die "Unterstützt werden Debian und Raspberry Pi OS."
+[ -d /run/systemd/system ] || die "systemd läuft nicht."
+command -v pveversion >/dev/null && die "Nicht direkt auf dem Proxmox-Host installieren."
+
+conf_value() { sed -n "s/.*\"$1\": *\"\{0,1\}\([^\",}]*\).*/\1/p" "$CONF" | head -n1; }
+OLD_DATA=""
+if [ -f "$CONF" ]; then
+  OLD_DATA="$(conf_value data_dir)"
+  [ -n "$PORT" ] || PORT="$(conf_value port)"
+fi
+[ -n "$PORT" ] || PORT=8080
+case "$PORT" in *[!0-9]*) die "Der Port muss eine Zahl sein." ;; esac
+{ [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ]; } || die "Bitte einen Port von 1024 bis 65535 wählen."
+
+REQUESTED="$DATA"
+[ -n "$DATA" ] || DATA="${OLD_DATA:-/srv/basalt/daten}"
+DATA="$(realpath -m -- "$DATA")"
+case "$DATA" in
+  *[%\"\'\\,}]*|*$'\n'*) die "Der Datenordner enthält unerlaubte Zeichen." ;;
+  /srv/?*|/mnt/?*|/media/?*) ;;
+  *) die "Der Datenordner muss unter /srv, /mnt oder /media liegen." ;;
+esac
+if [ "$UPDATE" -eq 0 ] && [ -z "$REQUESTED" ] && [ -n "$OLD_DATA" ] && [ ! -f "$DATA/.basalt-daten" ]; then
+  die "$DATA ist nicht verfügbar. Ist das Laufwerk eingebunden?"
+fi
+
+if [ "$UPDATE" -eq 1 ] && { [ ! -f "$CONF" ] || [ ! -f "$STATE/auth.json" ]; }; then
+  die "Eine Aktualisierung setzt eine vorhandene Installation voraus."
+fi
+
+if [ ! -f "$STATE/auth.json" ]; then
+  if [ "$PW_STDIN" -eq 1 ]; then
+    IFS= read -r PW || die "Kein Passwort empfangen."
+  else
+    read -r -s -p "Passwort für MastiffOS (mindestens 8 Zeichen): " PW; echo
+    read -r -s -p "Passwort wiederholen: " PW2; echo
+    [ "$PW" = "$PW2" ] || die "Die Eingaben stimmen nicht überein."
+  fi
+  [ "${#PW}" -ge 8 ] || die "Das Passwort ist zu kurz."
+fi
+
+if id basalt >/dev/null 2>&1 && [ "$(id -u basalt)" -ge 1000 ]; then
+  die "Es gibt schon einen normalen Benutzer namens basalt. Er wird nicht verändert."
+fi
+
+PACKAGES="python3 samba openssl"
+missing=""
+for package in $PACKAGES; do
+  dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q "ok installed" || missing="$missing $package"
+done
+# Ein Update ohne fehlende Pakete kommt ohne Internet aus.
+if [ "$UPDATE" -eq 0 ] || [ -n "$missing" ]; then
+  say "Pakete installieren (Python, Samba, OpenSSL)"
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $PACKAGES
+fi
+
+# Für die Update-Suche (HTTPS). Fehlt das Netz, läuft alles andere trotzdem.
+if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates >/dev/null 2>&1 ||
+    warn "Zertifikate fehlen (ca-certificates). Die Update-Suche funktioniert erst damit."
+fi
+
+if [ ! -f "$CONF" ] && command -v ss >/dev/null && ss -ltn | awk '{print $4}' | grep -Eq "[:.]${PORT}\$"; then
+  die "Port $PORT ist belegt. Anderen Port wählen: --port 8090"
+fi
+
+say "Benutzer und Programm einrichten"
+id basalt >/dev/null 2>&1 || useradd --system --user-group --no-create-home \
+  --home-dir /nonexistent --shell /usr/sbin/nologin basalt
+if getent group video >/dev/null; then usermod -aG video basalt; fi
+
+rm -rf "$APP.neu"
+install -d -m 755 "$APP.neu"
+cp -r "$SRC/basalt" "$SRC/web" "$SRC/bin" "$SRC/systemd" "$SRC/install.sh" "$SRC/uninstall.sh" \
+      "$SRC/README.md" "$SRC/update.pub" "$APP.neu/"
+find "$APP.neu" -name __pycache__ -prune -exec rm -rf {} +
+chown -R root:root "$APP.neu"
+chmod -R u=rwX,go=rX "$APP.neu"
+rm -rf "$APP"
+mv "$APP.neu" "$APP"
+ln -sfn "$APP/bin/basalt-passwort" /usr/local/sbin/basalt-passwort
+
+install -d -m 755 /etc/basalt /var/lib/basalt-status
+if [ "$UPDATE" -eq 0 ]; then      # eigene zusätzliche Einträge bleiben erhalten
+  python3 -I - "$CONF" "$DATA" "$PORT" <<'PY'
+import json, os, sys
+path, data, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+cfg = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
+cfg.update(data_dir=data, port=port)
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(cfg, handle, indent=2, ensure_ascii=False)
+    handle.write("\n")
+PY
+fi
+chmod 644 "$CONF"
+install -d -o basalt -g basalt -m 700 "$STATE"
+install -m 644 -o root -g root "$SRC/update.pub" /etc/basalt/update.pub
+[ -d "$STATE/update" ] || runuser -u basalt -- mkdir -m 700 "$STATE/update"
+
+# Ein Update fasst deine Dateien nicht an, auch nicht bei fehlendem Datenlaufwerk.
+prepare_data() {
+  say "Datenordner vorbereiten: $DATA"
+  mkdir -p -- "$DATA"
+  # Nur der Ordner selbst wird angepasst, vorhandene Inhalte bleiben unberührt.
+  chown basalt:basalt "$DATA" 2>/dev/null || warn "Besitzer von $DATA ließ sich nicht ändern."
+  chmod 770 "$DATA" 2>/dev/null || true
+  as_basalt test -w "$DATA" && as_basalt test -x "$DATA" ||
+    die "Der Benutzer basalt darf in $DATA nicht schreiben (siehe README, Abschnitt USB-Laufwerk)."
+  as_basalt touch "$DATA/.basalt-daten"
+
+  if [ ! -f "$STATE/freigaben.json" ]; then
+    list=""
+    for name in Fotos Videos Dokumente Backups; do
+      [ -e "$DATA/$name" ] || as_basalt mkdir -m 770 "$DATA/$name"
+      if [ -d "$DATA/$name" ] && as_basalt test -w "$DATA/$name"; then
+        list="$list${list:+,}{\"name\":\"$name\",\"aktiv\":true,\"nur_lesen\":false}"
+      else
+        warn "$name ist für basalt nicht beschreibbar und wird nicht freigegeben."
+      fi
+    done
+  printf '{"rev":1,"freigaben":[%s]}\n' "$list" | as_basalt tee "$STATE/freigaben.json" >/dev/null
+  fi
+}
+as_basalt() { runuser -u basalt -- "$@"; }
+if [ "$UPDATE" -eq 0 ]; then prepare_data; fi
+
+if [ -n "$PW" ]; then
+  say "Passwort setzen"
+  printf '%s\n' "$PW" | as_basalt python3 -I -X utf8 "$APP/bin/basalt-passwort" --web
+  if ! printf '%s\n%s\n' "$PW" "$PW" | smbpasswd -s -a basalt >/dev/null; then
+    rm -f "$STATE/auth.json"      # sonst würde ein neuer Versuch nicht mehr fragen
+    die "Das Passwort für die Netzwerkfreigaben ließ sich nicht setzen."
+  fi
+fi
+
+# Papierkorb für Netzwerk-Löschungen: bei Debian 12 steckt er in einem Zusatzpaket.
+if ! compgen -G '/usr/lib/*/samba/vfs/recycle.so' >/dev/null && [ ! -e /usr/lib/samba/vfs/recycle.so ]; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends samba-vfs-modules >/dev/null 2>&1 ||
+    warn "Samba-Modul „recycle“ fehlt. Über das Netzwerk Gelöschtes ist sofort weg."
+fi
+groupadd --system -f mastiff-netz
+install -d -o basalt -g basalt -m 700 /run/basalt-auftrag
+
+say "Samba anbinden"
+touch /etc/basalt/smb-shares.conf
+chmod 644 /etc/basalt/smb-shares.conf
+[ -f /etc/samba/smb.conf ] || die "/etc/samba/smb.conf fehlt."
+if ! grep -qF "include = /etc/basalt/smb-shares.conf" /etc/samba/smb.conf; then
+  [ -e /etc/samba/smb.conf.vor-basalt ] || cp /etc/samba/smb.conf /etc/samba/smb.conf.vor-basalt
+  printf '\n# MastiffOS\ninclude = /etc/basalt/smb-shares.conf\n' >> /etc/samba/smb.conf
+fi
+
+say "Dienste starten"
+install -m 644 "$SRC"/systemd/basalt* /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now smbd
+systemctl enable --now basalt-freigaben.path
+systemctl enable --now basalt-update.path
+systemctl enable basalt.service
+systemctl reset-failed basalt.service 2>/dev/null || true   # sonst kann ein Rücksetzen blockiert sein
+systemctl restart basalt.service
+systemctl start basalt-freigaben.service ||
+  warn "Freigaben noch nicht aktiv: journalctl -u basalt-freigaben"
+
+ok=0
+for _ in $(seq 1 30); do
+  if python3 -c "import urllib.request as u; u.urlopen('http://127.0.0.1:$PORT/api/session', timeout=2)" 2>/dev/null; then
+    ok=1; break
+  fi
+  sleep 1
+done
+[ "$ok" -eq 1 ] || die "Die Oberfläche antwortet nicht. Protokoll: journalctl -u basalt -n 50"
+
+IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+say "Fertig"
+echo "Oberfläche:      http://${IP:-$(hostname)}:$PORT"
+echo "Netzwerkordner:  \\\\${IP:-$(hostname)}\\Fotos   (Benutzer: basalt)"
+echo "Anmeldung als „basalt“; weitere Konten in der Oberfläche unter „Benutzer“."
+echo "Passwort für basalt vergessen: sudo basalt-passwort"
