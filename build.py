@@ -20,9 +20,8 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Installation direkt von GitHub",
-         "MastiffOS sucht täglich selbst nach neuen Versionen (abschaltbar)",
-         "Neue Versionen in den Einstellungen herunterladen und installieren"]
+NOTES = ["Test-Update: prüft Suchen, Herunterladen und Installieren über GitHub",
+         "Keine neuen Funktionen"]
 
 
 def keep(info):
