@@ -135,7 +135,7 @@ class ZusatzTests(unittest.TestCase):
         def run(args, **kwargs):
             calls.append(args)
             return mock.Mock(returncode=1 if fail_on and fail_on in " ".join(args) else 0, stdout="", stderr="boese")
-        return zusatz.apply(self.cfg, run=run, base=self.base, link_dir=self.links), calls
+        return zusatz.apply(self.cfg, run=run, base=self.base, link_dir=self.links, retry_wait=0), calls
 
     def status(self):
         from basalt import zusatz
@@ -148,6 +148,20 @@ class ZusatzTests(unittest.TestCase):
         self.assertEqual(self.status()["zustand"], "fertig")
         self.assertTrue(any(c[-1] == "icloudpd" and "pip" in c[0] for c in calls))
         self.assertTrue(os.path.islink(os.path.join(self.links, "icloudpd")))
+
+    def test_pip_is_retried_after_a_dropped_download(self):
+        from unittest import mock
+        from basalt import zusatz
+        self.request("icloudpd")
+        pips = []
+
+        def run(args, **kwargs):
+            if "pip" in args[0]:
+                pips.append(args)
+                return mock.Mock(returncode=1 if len(pips) < 3 else 0, stdout="", stderr="netz")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+        self.assertEqual(zusatz.apply(self.cfg, run=run, base=self.base, link_dir=self.links, retry_wait=0), "Installiert.")
+        self.assertEqual(len(pips), 3)
 
     def test_failure_is_reported(self):
         self.request("icloudpd")

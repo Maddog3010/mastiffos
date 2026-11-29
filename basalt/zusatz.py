@@ -66,7 +66,7 @@ def _run(run, args, limit=600):
     return result.returncode == 0, (result.stderr or result.stdout or "")[-300:]
 
 
-def apply(cfg, run=subprocess.run, now=time.time, base=BASE, link_dir=LINK_DIR):
+def apply(cfg, run=subprocess.run, now=time.time, base=BASE, link_dir=LINK_DIR, retry_wait=15):
     """root: liest den Auftrag und installiert das Programm."""
     try:
         folder = os.open(os.path.join(cfg["state_dir"], "zusatz-auftrag"), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -98,7 +98,12 @@ def apply(cfg, run=subprocess.run, now=time.time, base=BASE, link_dir=LINK_DIR):
         _run(run, ["apt-get", "install", "-y", "--no-install-recommends", "python3-venv"], 300)
         ok, out = _run(run, ["python3", "-m", "venv", "--clear", venv])
     if ok:
-        ok, out = _run(run, [os.path.join(venv, "bin", "pip"), "install", "--disable-pip-version-check", package])
+        pip = [os.path.join(venv, "bin", "pip"), "install", "--disable-pip-version-check", "--retries", "10", "--timeout", "60", package]
+        for _ in range(3):                           # große Pakete brechen bei schwachem Netz gern mitten im Laden ab
+            ok, out = _run(run, pip)
+            if ok:
+                break
+            time.sleep(retry_wait)
     if ok:
         target = os.path.join(venv, "bin", name)
         link = os.path.join(link_dir, name)
