@@ -20,8 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Schalter im Bearbeiten-Dialog einer Freigabe zeigen jetzt ihren Zustand",
-         "Zeitreise einer Freigabe einschalten schaltet die Zeitreise insgesamt mit ein"]
+NOTES = ["Die Installation von icloudpd versucht es bei Netzabbrüchen bis zu dreimal und wartet länger auf das Netz"]
 
 
 def keep(info):
