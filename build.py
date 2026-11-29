@@ -20,8 +20,8 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["icloudpd lässt sich unter Apps per Knopf installieren, ohne Konsole",
-         "Die Installation läuft in einem eigenen Ordner und nie während eines Updates"]
+NOTES = ["Schalter im Bearbeiten-Dialog einer Freigabe zeigen jetzt ihren Zustand",
+         "Zeitreise einer Freigabe einschalten schaltet die Zeitreise insgesamt mit ein"]
 
 
 def keep(info):
