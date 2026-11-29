@@ -399,10 +399,11 @@ function waitForUpdate(version, previous) {
   clearInterval(timer);
   const text = h("p", { class: "muted" }, "Die Datei wird geprüft und installiert.");
   const overlay = h("div", { class: "overlay", role: "alertdialog", "aria-label": "Update läuft" }, h("div", { class: "card" }, h("h2", {}, "Update auf " + version + " läuft"),
-    h("progress", { "aria-label": "Update läuft" }), text, h("p", { class: "muted small" }, "Bitte Gerät nicht ausschalten.")));
+    h("progress", { "aria-label": "Update läuft" }), text, h("p", { class: "muted small" }, "Bitte Gerät nicht ausschalten."),
+    h("button", { class: "btn", onclick: () => location.reload() }, "Seite neu laden")));
   document.querySelectorAll(".overlay").forEach(n => n.remove());
   document.body.append(overlay);
-  let busy = false, wasDown = false;
+  let busy = false, wasDown = false, downSince = 0;
   const started = Date.now();
   const reload = () => {
     try { sessionStorage.setItem("basalt-update", "1"); } catch { /* ohne Hinweis */ }
@@ -422,7 +423,9 @@ function waitForUpdate(version, previous) {
         if (!u.stand || u.stand.zeit === previous) toast("Der Update-Dienst hat nicht reagiert.", true);
       }
     } catch {
+      if (!wasDown) downSince = Date.now();
       wasDown = true; text.textContent = "MastiffOS startet neu …";
+      if (Date.now() - downSince > 45000) return reload();       // Sicherheitsnetz: nach 45 s Ausfall selbst neu laden
       if (Date.now() - started > 240000) text.textContent = "Das dauert länger als üblich. Lade die Seite neu, sobald das Gerät erreichbar ist.";
     }
     finally { busy = false; }
