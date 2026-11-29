@@ -35,13 +35,18 @@ command -v pveversion >/dev/null && die "Nicht direkt auf dem Proxmox-Host insta
 
 conf_value() { sed -n "s/.*\"$1\": *\"\{0,1\}\([^\",}]*\).*/\1/p" "$CONF" | head -n1; }
 OLD_DATA=""
+HTTPS_PORT=""
 if [ -f "$CONF" ]; then
   OLD_DATA="$(conf_value data_dir)"
   [ -n "$PORT" ] || PORT="$(conf_value port)"
+  HTTPS_PORT="$(conf_value https_port)"
 fi
 [ -n "$PORT" ] || PORT=8080
-case "$PORT" in *[!0-9]*) die "Der Port muss eine Zahl sein." ;; esac
+[ -n "$HTTPS_PORT" ] || HTTPS_PORT=8443
+case "$PORT$HTTPS_PORT" in *[!0-9]*) die "Die Ports müssen Zahlen sein." ;; esac
 { [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ]; } || die "Bitte einen Port von 1024 bis 65535 wählen."
+{ [ "$HTTPS_PORT" -ge 1024 ] && [ "$HTTPS_PORT" -le 65535 ] && [ "$HTTPS_PORT" -ne "$PORT" ]; } ||
+  die "Der HTTPS-Port muss zwischen 1024 und 65535 liegen und sich vom Port $PORT unterscheiden."
 
 REQUESTED="$DATA"
 [ -n "$DATA" ] || DATA="${OLD_DATA:-/srv/basalt/daten}"
@@ -92,8 +97,10 @@ if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
     warn "Zertifikate fehlen (ca-certificates). Die Update-Suche funktioniert erst damit."
 fi
 
-if [ ! -f "$CONF" ] && command -v ss >/dev/null && ss -ltn | awk '{print $4}' | grep -Eq "[:.]${PORT}\$"; then
-  die "Port $PORT ist belegt. Anderen Port wählen: --port 8090"
+if [ ! -f "$CONF" ] && command -v ss >/dev/null; then
+  ss -ltn | awk '{print $4}' | grep -Eq "[:.]${PORT}\$" && die "Port $PORT ist belegt. Anderen Port wählen: --port 8090"
+  ss -ltn | awk '{print $4}' | grep -Eq "[:.]${HTTPS_PORT}\$" &&
+    die "Port $HTTPS_PORT (verschlüsselte Oberfläche) ist belegt. In /etc/basalt/basalt.conf \"https_port\" setzen und erneut starten."
 fi
 
 say "Benutzer und Programm einrichten"
@@ -128,6 +135,7 @@ chmod 644 "$CONF"
 install -d -o basalt -g basalt -m 700 "$STATE"
 install -m 644 -o root -g root "$SRC/update.pub" /etc/basalt/update.pub
 [ -d "$STATE/update" ] || runuser -u basalt -- mkdir -m 700 "$STATE/update"
+[ -d "$STATE/strom-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/strom-auftrag"
 
 # Ein Update fasst deine Dateien nicht an, auch nicht bei fehlendem Datenlaufwerk.
 prepare_data() {
@@ -182,30 +190,52 @@ if ! grep -qF "include = /etc/basalt/smb-shares.conf" /etc/samba/smb.conf; then
   printf '\n# MastiffOS\ninclude = /etc/basalt/smb-shares.conf\n' >> /etc/samba/smb.conf
 fi
 
+say "Zertifikate für die verschlüsselte Oberfläche"
+python3 -I -X utf8 "$APP/bin/basalt-zertifikat" ||
+  warn "Zertifikate fehlen. Die Oberfläche läuft dann unverschlüsselt auf Port $PORT. Prüfen: journalctl -u basalt-zertifikat"
+
 say "Dienste starten"
 install -m 644 "$SRC"/systemd/basalt* /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now smbd
 systemctl enable --now basalt-freigaben.path
 systemctl enable --now basalt-update.path
+systemctl enable --now basalt-power.path
+systemctl enable --now basalt-zertifikat.timer
 systemctl enable basalt.service
 systemctl reset-failed basalt.service 2>/dev/null || true   # sonst kann ein Rücksetzen blockiert sein
 systemctl restart basalt.service
 systemctl start basalt-freigaben.service ||
   warn "Freigaben noch nicht aktiv: journalctl -u basalt-freigaben"
 
+alive() {      # verschlüsselt (Zertifikat des eigenen Geräts, daher ungeprüft) oder, ohne Zertifikat, unverschlüsselt
+  python3 -I -c "
+import ssl, sys, urllib.request as u
+for url, ctx in (('https://127.0.0.1:$HTTPS_PORT/api/session', ssl._create_unverified_context()),
+                 ('http://127.0.0.1:$PORT/api/session', None)):
+    try:
+        u.urlopen(url, timeout=2, context=ctx)
+        sys.exit(0)
+    except Exception:
+        pass
+sys.exit(1)" 2>/dev/null
+}
 ok=0
 for _ in $(seq 1 30); do
-  if python3 -c "import urllib.request as u; u.urlopen('http://127.0.0.1:$PORT/api/session', timeout=2)" 2>/dev/null; then
-    ok=1; break
-  fi
+  if alive; then ok=1; break; fi
   sleep 1
 done
 [ "$ok" -eq 1 ] || die "Die Oberfläche antwortet nicht. Protokoll: journalctl -u basalt -n 50"
 
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 say "Fertig"
-echo "Oberfläche:      http://${IP:-$(hostname)}:$PORT"
+if [ -s /etc/basalt/tls/server.crt ]; then
+  echo "Oberfläche:      https://${IP:-$(hostname)}:$HTTPS_PORT   (http://…:$PORT leitet dorthin weiter)"
+  echo "Der Browser warnt beim ersten Öffnen, weil er das eigene Zertifikat nicht kennt."
+  echo "Einstellungen → Verschlüsselte Verbindung zeigt, wie du ihm einmal vertraust."
+else
+  echo "Oberfläche:      http://${IP:-$(hostname)}:$PORT   (OHNE Verschlüsselung, Zertifikate fehlen)"
+fi
 echo "Netzwerkordner:  \\\\${IP:-$(hostname)}\\Fotos   (Benutzer: basalt)"
 echo "Anmeldung als „basalt“; weitere Konten in der Oberfläche unter „Benutzer“."
 echo "Passwort für basalt vergessen: sudo basalt-passwort"

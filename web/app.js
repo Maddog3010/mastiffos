@@ -16,6 +16,7 @@ const PREVIEW = /\.(jpe?g|png|gif|webp)$/i;
 let view = 0;          // erhöht sich bei jedem Seitenwechsel
 let timer = null;
 let hostname = "basalt";
+let httpsActive = false;
 let me = { name: "", rolle: "benutzer" };    // angemeldetes Konto; die Rechte prüft immer der Server
 const isAdmin = () => me.rolle === "admin";
 const ROLE = { admin: "Administrator", benutzer: "Benutzer" };
@@ -109,14 +110,14 @@ function askForm({ title, text, fields, confirm, danger, action }) {
   const ok = h("button", { class: "btn " + (danger ? "danger" : "primary"), type: "submit" }, confirm);
   const rows = fields.map(f => {
     const input = f.options ? h("select", { class: "field" }, f.options.map(([value, label]) => h("option", { value }, label)))
-      : h("input", { class: "field", type: f.type || "text", maxlength: f.type === "password" ? 1024 : 31, autocomplete: f.auto || (f.type === "password" ? "new-password" : "off"), autocapitalize: "none", spellcheck: "false" });
+      : h("input", { class: "field", type: f.type || "text", maxlength: f.max || (f.type === "password" ? 1024 : 31), autocomplete: f.auto || (f.type === "password" ? "new-password" : "off"), autocapitalize: "none", spellcheck: "false" });
     if (f.value !== undefined) input.value = f.value;
     return { field: f, input, row: h("label", { class: "label" }, h("span", {}, f.label), input) };
   });
   const values = () => Object.fromEntries(rows.map(r => [r.field.key, r.input.value]));
   const update = () => rows.forEach(r => {
     const visible = !r.field.shown || r.field.shown(values());
-    r.row.hidden = !visible; r.input.disabled = !visible; r.input.required = visible;
+    r.row.hidden = !visible; r.input.disabled = !visible; r.input.required = visible && !r.field.optional;
   });
   const dialog = h("dialog", { "aria-label": title });
   dialog.append(h("form", { onchange: update, onsubmit: async event => {
@@ -163,14 +164,15 @@ function showLogin() {
     notice ? h("div", { class: "banner" }, "MastiffOS wurde neu gestartet. Bitte neu anmelden.") : null,
     changed ? h("div", { class: "banner good" }, "Passwort geändert. Bitte neu anmelden.") : null, user, password, message,
     h("button", { class: "btn primary", type: "submit" }, "Anmelden"),
-    h("div", { class: "muted small" }, "Benutzername leer lassen für den Hauptadministrator."))));
+    h("div", { class: "muted small" }, "Benutzername leer lassen für den Hauptadministrator."),
+    httpsActive ? h("a", { class: "small", href: "#", onclick: event => { event.preventDefault(); trustHelp(null); } }, "Browser meldet eine Zertifikatswarnung?") : null)));
   user.focus();
 }
 
 // ---------- Rahmen ----------
 let main, deviceInfo, deviceState, navLinks, searchBox, filePicker;
 let current = "";      // Ordner, in den hochgeladen wird
-const TABS = [["uebersicht", "Übersicht"], ["speicher", "Speicher"], ["dateien", "Dateien"], ["freigaben", "Freigaben"], ["benutzer", "Benutzer"], ["pruefung", "Prüfung"],
+const TABS = [["uebersicht", "Übersicht"], ["speicher", "Speicher"], ["dateien", "Dateien"], ["freigaben", "Freigaben"], ["benutzer", "Benutzer"], ["pruefung", "Prüfung"], ["protokoll", "Protokoll"],
   [null, "Docker"], [null, "VMs"], [null, "Apps"], ["einstellungen", "Einstellungen"]];
 const USER_TABS = [["uebersicht", "Start"], ["dateien", "Dateien"], ["konto", "Mein Konto"]];
 function buildShell() {
@@ -206,6 +208,8 @@ function warnings(s) {
   const list = [];
   const banner = (text, bad) => list.push(h("div", { class: "banner" + (bad ? " bad" : "") }, icon("alert"), h("span", {}, text)));
   if (!s.datentraeger_da) banner("Der Datenträger mit deinen Dateien ist nicht verfügbar. Bitte Laufwerk prüfen.", true);
+  if (!s.verschluesselt) banner(s.https ? "Diese Verbindung ist nicht verschlüsselt. Bitte https://" + location.hostname + ":" + s.https_port + " verwenden."
+    : "Die Oberfläche läuft ohne Verschlüsselung, Passwörter sind im Heimnetz mitlesbar. Zertifikate fehlen: Unter Einstellungen steht, wie du das behebst.", true);
   if (s.strom && s.strom.unterspannung_jetzt) banner("Unterspannung: Das Netzteil liefert gerade zu wenig Strom. Daten sind gefährdet.", true);
   else if (s.strom && s.strom.unterspannung_frueher) banner("Seit dem letzten Start gab es Unterspannung. Bitte Netzteil prüfen.");
   if (s.freigaben.fehler) banner(s.freigaben.fehler, true);
@@ -416,7 +420,7 @@ function waitForUpdate(version, previous) {
   const poll = setInterval(check, 1500);
 }
 async function settings(token) {
-  const [u, status] = await Promise.all([api("/api/updates"), api("/api/status")]);
+  const [u, status, sec, mail] = await Promise.all([api("/api/updates"), api("/api/status"), api("/api/security"), api("/api/mail")]);
   if (token !== view) return;
   deviceBox(status);
   // kein accept-Filter: auf iPad und iPhone wäre die .sh-Datei sonst ausgegraut; der Server prüft die Signatur
@@ -477,8 +481,162 @@ async function settings(token) {
       auto, h("div", { class: "actions left" }, searchButton, choose, picker, h("button", { class: "btn", onclick: how }, "Wie funktioniert das?")), message),
     card("w1", "System", null, kv("Rechnername", status.hostname), kv("Adresse", status.adresse || "–"), kv("Modell", status.geraet.name), kv("Version", status.version),
       h("a", { class: "small", href: "#konto" }, "Eigenes Passwort ändern"),
-      h("div", { class: "muted small" }, "Passwort des Hauptadministrators vergessen: auf dem Server „basalt-passwort“ ausführen."))));
+      h("div", { class: "muted small" }, "Passwort des Hauptadministrators vergessen: auf dem Server „basalt-passwort“ ausführen."))),
+    h("div", { class: "row" }, securityCard(sec), backupCard(), powerCard(status)), h("div", { class: "row" }, mailCard(mail)));
   if (u.laeuft) waitForUpdate(u.bereit ? u.bereit.version : "neue Version", null);
+}
+
+// ---------- Sicherheit, Sicherung, Neustart, E-Mail, Protokoll ----------
+const CA_URL = "/mastiffos-zertifikat.crt";
+function trustHelp(fingerprint) {
+  const step = (title, ...lines) => h("li", {}, h("b", {}, title), h("ul", { class: "limits" }, lines.map(l => h("li", {}, l))));
+  info("Dem Zertifikat vertrauen",
+    h("p", { class: "muted" }, "MastiffOS verschlüsselt mit einem eigenen Zertifikat. Dein Browser kennt es nicht und warnt deshalb. Wenn du das Zertifikat einmal installierst, verschwindet die Warnung."),
+    h("p", {}, h("a", { class: "btn primary", href: CA_URL, download: "mastiffos-zertifikat.crt" }, icon("download", 16), "Zertifikat herunterladen")),
+    fingerprint ? h("div", {}, h("div", { class: "muted small" }, "Fingerabdruck (SHA-256). Er muss beim Installieren übereinstimmen:"), h("div", { class: "fp" }, fingerprint)) : null,
+    h("ol", { class: "limits" },
+      step("Windows", "Datei öffnen → „Zertifikat installieren“ → „Lokaler Computer“ → „Alle Zertifikate in folgendem Speicher speichern“ → „Vertrauenswürdige Stammzertifizierungsstellen“.", "Browser danach neu starten."),
+      step("Mac", "Datei doppelklicken → Schlüsselbund „System“ → Zertifikat öffnen → „Vertrauen“ → „Immer vertrauen“."),
+      step("iPhone / iPad", "Datei in Safari laden und „Zulassen“ wählen → Einstellungen → „Profil geladen“ → Installieren.", "Danach: Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen → MastiffOS einschalten."),
+      step("Firefox", "Einstellungen → Datenschutz & Sicherheit → Zertifikate anzeigen → Zertifizierungsstellen → Importieren.")),
+    h("p", { class: "muted small" }, "Das Zertifikat darf nur für diesen Rechner und private Adressen im Heimnetz unterschreiben. Den geheimen Schlüssel dazu verlässt das Gerät nie."));
+}
+function dateOnly(seconds) { return seconds ? day(seconds) : "unbekannt"; }
+function securityCard(sec) {
+  const z = sec.zertifikat;
+  const state = sec.https && sec.verschluesselt ? h("div", { class: "banner good" }, icon("check"), h("span", {}, "Die Verbindung zu dieser Seite ist verschlüsselt."))
+    : sec.https ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Diese Seite ist gerade unverschlüsselt geöffnet. Bitte https:// verwenden."))
+    : h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Keine Verschlüsselung: Es gibt kein gültiges Zertifikat. Auf dem Server prüfen: journalctl -u basalt-zertifikat"));
+  return card("w1", "Verschlüsselte Verbindung", null, state,
+    z ? [kv("Zertifikat des Servers gültig bis", dateOnly(z.server_ablauf)), kv("Zertifizierungsstelle gültig bis", dateOnly(z.ca_ablauf)),
+      h("div", { class: "muted small" }, "Der Fingerabdruck der Zertifizierungsstelle:"), h("div", { class: "fp" }, z.ca_fingerabdruck || "unbekannt")] : null,
+    h("div", { class: "actions left" }, h("button", { class: "btn", onclick: () => trustHelp(z && z.ca_fingerabdruck) }, "Zertifikat installieren"),
+      sec.https ? h("a", { class: "btn", href: CA_URL, download: "mastiffos-zertifikat.crt" }, icon("download", 16), "Herunterladen") : null),
+    h("div", { class: "muted small" }, "Neue Adresse oder neuer Name? Das Zertifikat des Servers wird täglich geprüft und bei Bedarf erneuert, ohne dass du etwas tun musst."));
+}
+
+// Sicherung
+const bytesToBase64 = bytes => { let text = ""; for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(text); };
+const phraseFields = repeat => [{ key: "phrase", label: "Passphrase (mindestens 10 Zeichen)", type: "password", auto: repeat ? "new-password" : "off" },
+  ...(repeat ? [{ key: "wieder", label: "Passphrase wiederholen", type: "password", of: "phrase" }] : [])];
+function backupCard() {
+  const picker = h("input", { type: "file", hidden: true });
+  const create = () => askForm({ title: "Sicherung erstellen", confirm: "Sicherung laden",
+    text: "Gesichert werden Benutzer, Rechte, Freigaben und Einstellungen, keine Dateien. Die Sicherung wird mit deiner Passphrase verschlüsselt. Ohne sie lässt sie sich nicht öffnen und ich kann sie nicht wiederherstellen.",
+    fields: [...phraseFields(true), { key: "passwort", label: "Dein eigenes Passwort zur Bestätigung", type: "password", auto: "current-password" }],
+    action: async v => {
+      const response = await fetch("/api/backup/create", { method: "POST", headers: { "X-Basalt": "1", "Content-Type": "application/json" }, body: JSON.stringify({ phrase: v.phrase, passwort: v.passwort }) });
+      if (response.status === 401) { showLogin(); throw new Error("Bitte anmelden."); }
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).fehler || "Fehler " + response.status);
+      const url = URL.createObjectURL(await response.blob());
+      const link = h("a", { href: url, download: "mastiffos-sicherung-" + new Date().toISOString().slice(0, 10) + ".sicherung" });
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      toast("Sicherung erstellt. Bewahre sie nicht nur auf diesem Gerät auf.");
+    } });
+  picker.addEventListener("change", () => {
+    const file = picker.files[0]; picker.value = "";
+    if (!file) return;
+    if (file.size > 400000) return toast("Diese Datei ist keine MastiffOS-Sicherung.", true);
+    file.arrayBuffer().then(buffer => {
+      const datei = bytesToBase64(new Uint8Array(buffer));
+      askForm({ title: "Sicherung öffnen", confirm: "Prüfen", text: "Es wird noch nichts verändert. Zuerst siehst du, was darin steht.",
+        fields: [...phraseFields(false), { key: "passwort", label: "Dein eigenes Passwort zur Bestätigung", type: "password", auto: "current-password" }],
+        action: async v => {
+          const found = await api("/api/backup/restore", { datei, phrase: v.phrase, passwort: v.passwort, nur_pruefen: true });
+          setTimeout(() => ask({ title: "Sicherung zurückspielen?", danger: true, confirm: "Jetzt zurückspielen",
+            text: "Diese Sicherung enthält " + count(found.benutzer, "Benutzer", "Benutzer") + " und " + count(found.freigaben, "Freigabe", "Freigaben")
+              + (found.erstellt ? ", erstellt " + day(found.erstellt) : "") + (found.rechnername ? " auf „" + found.rechnername + "“" : "")
+              + ". Alle jetzigen Benutzer, Rechte und Freigaben werden dadurch ersetzt. Dein Passwort als Hauptadministrator bleibt unverändert, Netzwerkpasswörter sind nicht in der Sicherung.",
+            action: async () => { await api("/api/backup/restore", { datei, phrase: v.phrase, passwort: v.passwort }); toast("Zurückgespielt. Wenn die Benutzerseite „Passwort neu setzen“ zeigt, setze dort das Netzwerkpasswort neu."); route(); } }), 0);
+        } });
+    }, () => toast("Die Datei ließ sich nicht lesen.", true));
+  });
+  return card("w1", "Sicherung", null,
+    h("div", { class: "muted small" }, "Benutzer, Rechte, Freigaben und Einstellungen in einer verschlüsselten Datei. Deine Dateien sind nicht darin."),
+    h("div", { class: "actions left" }, h("button", { class: "btn", onclick: create }, icon("download", 16), "Sicherung erstellen"),
+      h("button", { class: "btn", onclick: () => picker.click() }, icon("upload", 16), "Zurückspielen"), picker),
+    h("div", { class: "muted small" }, "Nicht enthalten: Netzwerkpasswörter, das Passwort des Hauptadministrators und das E-Mail-Passwort."));
+}
+
+// Neustart und Herunterfahren
+function waitForPower(action) {
+  clearInterval(timer);
+  const shutdown = action === "herunterfahren";
+  const text = h("p", { class: "muted" }, shutdown ? "MastiffOS fährt herunter. Du kannst diese Seite schließen." : "Das Gerät startet neu. Das dauert etwa eine Minute.");
+  document.querySelectorAll(".overlay").forEach(n => n.remove());
+  document.body.append(h("div", { class: "overlay", role: "alertdialog", "aria-label": shutdown ? "Herunterfahren" : "Neustart" }, h("div", { class: "card" },
+    h("h2", {}, shutdown ? "Wird heruntergefahren" : "Neustart läuft"), shutdown ? null : h("progress", { "aria-label": "Neustart läuft" }), text)));
+  if (shutdown) return;
+  let down = false, busy = false;
+  const started = Date.now();
+  const poll = setInterval(async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      await fetch("/api/session", { signal: AbortSignal.timeout(3000), cache: "no-store" });
+      if (down || Date.now() - started > 60000) { clearInterval(poll); location.reload(); }
+    } catch { down = true; text.textContent = "Das Gerät startet neu …"; }
+    finally { busy = false; }
+  }, 2000);
+}
+function powerCard(status) {
+  const container = status.geraet && status.geraet.art === "container";
+  const go = (action, title, extra) => ask({ title, danger: true, confirm: title, value: "", type: "password",
+    text: "Laufende Übertragungen brechen ab" + (action === "herunterfahren" ? ". " + extra : ", danach meldest du dich neu an. Eine laufende Dateiprüfung wird danach fortgesetzt.") + " Zur Bestätigung dein Passwort:",
+    action: async passwort => { await api("/api/power", { aktion: action, passwort }); setTimeout(() => waitForPower(action), 0); } });
+  return card("w1", "Neustart und Herunterfahren", null,
+    h("div", { class: "muted small" }, "Startet das ganze Gerät neu oder schaltet es aus. Dafür ist dein Passwort nötig."),
+    h("div", { class: "actions left" }, h("button", { class: "btn", onclick: () => go("neustart", "Neu starten") }, "Neu starten"),
+      h("button", { class: "btn danger", onclick: () => go("herunterfahren", "Herunterfahren", container ? "MastiffOS läuft in einem Container: Er lässt sich danach nur in Proxmox wieder starten." : "Danach lässt sich das Gerät nur am Netzschalter oder per Stecker wieder starten.") }, "Herunterfahren")),
+    container ? h("div", { class: "muted small" }, "Unter Proxmox startet nur der Container neu, nicht der Host.") : null);
+}
+
+// E-Mail
+function mailCard(mail) {
+  const set = () => askForm({ title: "E-Mail-Meldungen", confirm: "Speichern",
+    text: "Gesendet wird nur verschlüsselt. Für Gmail, GMX und andere brauchst du meist ein App-Passwort.",
+    fields: [
+      { key: "an", label: "Meldungen", options: [["ja", "einschalten"], ["nein", "ausschalten"]], value: mail.an ? "ja" : "nein" },
+      { key: "server", label: "Mailserver (z. B. smtp.example.org)", value: mail.server, max: 253, shown: v => v.an === "ja" },
+      { key: "port", label: "Port", value: String(mail.port), max: 5, shown: v => v.an === "ja" },
+      { key: "sicherung", label: "Verschlüsselung", options: [["ssl", "SSL (Port 465)"], ["starttls", "STARTTLS (Port 587)"]], value: mail.sicherung, shown: v => v.an === "ja" },
+      { key: "benutzer", label: "Benutzername beim Mailserver (leer = keiner)", value: mail.benutzer, max: 254, optional: true, shown: v => v.an === "ja" },
+      { key: "passwort", label: mail.passwort_gesetzt ? "Passwort (leer lassen = unverändert)" : "Passwort", type: "password", optional: true, shown: v => v.an === "ja" },
+      { key: "absender", label: "Absenderadresse", value: mail.absender, max: 254, shown: v => v.an === "ja" },
+      { key: "empfaenger", label: "Empfängeradresse", value: mail.empfaenger, max: 254, shown: v => v.an === "ja" },
+      { key: "bestaetigung", label: "Dein eigenes Passwort zur Bestätigung", type: "password", auto: "current-password" }],
+    action: async v => {
+      await api("/api/mail/settings", { an: v.an === "ja", server: v.server || "", port: Number(v.port) || 0, sicherung: v.sicherung, benutzer: v.benutzer || "",
+        passwort: v.passwort || "", absender: v.absender || "", empfaenger: v.empfaenger || "", bestaetigung: v.bestaetigung });
+      route();
+    } });
+  const test = h("button", { class: "btn", onclick: async () => {
+    test.disabled = true;
+    try { await api("/api/mail/test", {}); toast("Test-E-Mail gesendet an " + mail.empfaenger + "."); } catch (error) { report(error); }
+    test.disabled = false;
+  } }, "Test-E-Mail senden");
+  return card("w2", "E-Mail-Meldungen", h("span", { class: "muted small" }, mail.an ? "eingeschaltet" : "aus"),
+    mail.an ? [kv("Mailserver", mail.server + ":" + mail.port + (mail.sicherung === "ssl" ? " (SSL)" : " (STARTTLS)")), kv("Empfänger", mail.empfaenger)]
+      : h("div", { class: "muted small" }, "Ohne Einrichtung wird nie eine E-Mail gesendet."),
+    h("div", { class: "muted small" }, "Gemeldet werden: gesperrte Anmeldungen, Funde der Dateiprüfung, neue Versionen, Ergebnis eines Updates, Neustart und Herunterfahren, zurückgespielte Sicherungen. Höchstens 6 E-Mails pro Stunde. Dateinamen und Passwörter stehen nie darin."),
+    h("div", { class: "actions left" }, h("button", { class: "btn" + (mail.an ? "" : " primary"), onclick: set }, mail.an ? "Ändern" : "Einrichten"), mail.an ? test : null));
+}
+
+// Protokoll
+const LOG_KINDS = [[null, "Alle"], ["anmeldung", "Anmeldungen"], ["aenderung", "Änderungen"], ["system", "System"], ["warnung", "Warnungen"], ["fehler", "Fehler"]];
+const LOG_LABEL = { anmeldung: "Anmeldung", aenderung: "Änderung", system: "System", warnung: "Warnung", fehler: "Fehler" };
+async function logPage(token, kind = null) {
+  const data = await api("/api/events?anzahl=300" + (kind ? "&art=" + kind : ""));
+  if (token !== view) return;
+  const time = t => new Date(t * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const chips = h("div", { class: "chips", role: "group", "aria-label": "Filter" }, LOG_KINDS.map(([key, label]) => h("button", { class: "btn" + (key === kind ? " on" : ""), "aria-pressed": String(key === kind), onclick: () => logPage(token, key).catch(report) }, label)));
+  show(main, h("h1", {}, "Protokoll"), h("div", { class: "muted small" }, "Anmeldungen, Änderungen und Fehler. Dateinamen und Passwörter werden nie aufgeschrieben. Älteres wird automatisch gelöscht."), chips,
+    data.eintraege.length ? h("div", { class: "scroll" }, h("table", { class: "log" }, h("thead", {}, h("tr", {}, ["Zeit", "Art", "Ereignis", "Von"].map(t => h("th", {}, t)))),
+      h("tbody", {}, data.eintraege.map(e => h("tr", {}, h("td", { class: "t" }, time(e.t)), h("td", {}, h("span", { class: "kind " + e.art }, LOG_LABEL[e.art])),
+        h("td", {}, e.text), h("td", { class: "muted" }, [e.von, e.ip].filter(Boolean).join(" · ") || "–")))))) : h("div", { class: "muted" }, "Noch keine Einträge."));
+  clearInterval(timer);
+  timer = setInterval(() => { if (token === view && !document.hidden) logPage(token, kind).catch(() => {}); }, 20000);
 }
 
 function shareState(f, all) {
@@ -787,6 +945,7 @@ async function route() {
     else if (key === "papierkorb") await trash(token);
     else if (key === "speicher") await storagePage(token);
     else if (key === "pruefung") await checkPage(token);
+    else if (key === "protokoll") await logPage(token);
     else if (key === "einstellungen") await settings(token);
     else await overview(token);
   } catch (error) {
@@ -798,6 +957,7 @@ async function start() {
   try {
     const session = await api("/api/session");
     hostname = session.hostname;
+    httpsActive = session.https === true;
     if (!session.angemeldet) return showLogin();
     me = { name: session.benutzer, rolle: session.rolle };
     buildShell();

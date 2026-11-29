@@ -45,8 +45,9 @@ class Stopped(Exception):
 
 
 class Checker:
-    def __init__(self, store, state_dir, clock=time.time):
+    def __init__(self, store, state_dir, clock=time.time, log=None):
         self.store = store
+        self.log = log or (lambda kind, text, **kw: None)
         self.path = os.path.join(state_dir, "pruefung.db")
         self.clock = clock
         self._lock = threading.Lock()          # Starten und Abbrechen
@@ -352,6 +353,12 @@ class Checker:
                               (ident,)).rowcount
             self._count(db, ident, {"entfernt": gone, "funde": len(errors)})
             self._end(db, ident, "fertig")
+            found = db.execute("SELECT COUNT(*) FROM dateien WHERE problem IS NOT NULL").fetchone()[0]
+        if found:
+            self.log("warnung", "Dateiprüfung abgeschlossen: %d Fund%s. Bitte unter „Prüfung“ ansehen."
+                     % (found, "" if found == 1 else "e"), mail=True)
+        else:
+            self.log("system", "Dateiprüfung abgeschlossen: keine Funde")
 
     # ---- Ergebnis -----------------------------------------------------
     def summary(self):

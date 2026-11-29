@@ -1,6 +1,7 @@
 [Unit]
 Description=MastiffOS Weboberfläche
-After=network.target local-fs.target
+After=network.target local-fs.target basalt-zertifikat.service
+Wants=basalt-zertifikat.service
 
 [Service]
 User=basalt

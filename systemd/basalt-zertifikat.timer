@@ -1,0 +1,11 @@
+[Unit]
+Description=MastiffOS: Zertifikate täglich prüfen (neue Adresse, Ablauf)
+
+[Timer]
+OnBootSec=2min
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

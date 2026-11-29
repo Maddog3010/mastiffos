@@ -18,7 +18,8 @@ def sandbox(test):
     cfg = dict(config.DEFAULTS, data_dir=os.path.join(base, "daten"), state_dir=os.path.join(base, "state"),
                status_dir=os.path.join(base, "status"), smb_conf=os.path.join(base, "smb.conf"),
                bind="127.0.0.1", port=0, key_file=os.path.join(base, "update.pub"),
-               app_dir=os.path.join(base, "app"), run_dir=os.path.join(base, "run"), recycle_modules=[])
+               app_dir=os.path.join(base, "app"), run_dir=os.path.join(base, "run"), recycle_modules=[],
+               tls_dir=os.path.join(base, "tls"), https_port=8443)
     for key in ("data_dir", "state_dir", "status_dir", "run_dir"):
         os.makedirs(cfg[key])
     open(os.path.join(cfg["data_dir"], MARKER), "w").close()

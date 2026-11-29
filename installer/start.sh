@@ -82,7 +82,8 @@ finish() {
   local ip
   ip="$(pct exec "$CTID" -- hostname -I | awk '{print $1}')"
   say "MastiffOS läuft in Container $CTID"
-  echo "Oberfläche:   http://${ip:-<IP des Containers>}:8080"
+  echo "Oberfläche:   https://${ip:-<IP des Containers>}:8443   (http://…:8080 leitet dorthin weiter)"
+  echo "Der Browser warnt beim ersten Öffnen: Einstellungen → Verschlüsselte Verbindung zeigt, wie du dem Zertifikat vertraust."
   echo "Konsole:      pct enter $CTID"
 }
 

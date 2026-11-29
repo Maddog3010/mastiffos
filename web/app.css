@@ -121,6 +121,12 @@ code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color:
 dialog { max-height: calc(100% - 32px); overflow: auto; }
 dialog .form { display: flex; flex-direction: column; gap: 14px; }
 .right { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 600; } .right .field { width: 210px; flex: none; font-weight: 400; } .right em { color: var(--muted); font-weight: 400; font-style: normal; font-size: 12px; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; } .btn.on { border-color: var(--accent); color: var(--accent); }
+.fp { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; color: var(--text); }
+table.log td.t { white-space: nowrap; color: var(--muted); } table.log td { vertical-align: top; overflow-wrap: anywhere; }
+.kind { font-size: 12px; border: 1px solid var(--line2); border-radius: 8px; padding: 2px 8px; white-space: nowrap; }
+.kind.warnung { color: var(--amber); border-color: #6b5226; } .kind.fehler { color: var(--bad); border-color: #8f2a30; }
+.kind.anmeldung { color: var(--second); }
 .tag { align-self: center; white-space: nowrap; border: 1px solid var(--line2); border-radius: 10px; padding: 4px 10px; font-size: 12.5px; color: var(--amber); }
 .tiles.wide { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
 table.nowrap td, table.nowrap th, table.nowrap .name { white-space: nowrap; overflow-wrap: normal; } table.nowrap td, table.nowrap th { padding-right: 14px; }
