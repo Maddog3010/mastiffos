@@ -20,11 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Zeitreise: stündliche Schnappschüsse je Freigabe, Dateien ansehen, laden und zurückholen (nichts wird überschrieben)",
-         "Plattenzustand (SMART) in einfacher Sprache, Selbsttests und Prognose, wann der Speicher voll ist",
-         "Gesundheitsring von 0 bis 100 mit konkreten nächsten Schritten",
-         "Geräte koppeln per QR-Code: Vorbereitung für die iOS-App (nur lesen, nur über HTTPS)",
-         "Neue Pakete nötig: smartmontools (für den Plattenzustand, optional)"]
+NOTES = ["Gesundheitsring jetzt auf der Übersicht",
+         "Übersicht zeigt, wann der Speicher voraussichtlich voll ist",
+         "Warnschwelle für die Plattentemperatur in der Oberfläche einstellbar"]
 
 
 def keep(info):

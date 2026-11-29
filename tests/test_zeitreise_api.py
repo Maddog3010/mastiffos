@@ -123,6 +123,9 @@ class ZeitApiTests(unittest.TestCase):
         self.assertIn("prognose", data)
         self.assertIn("platten", data)
 
+    def test_status_has_forecast_key(self):
+        self.assertIn("prognose", self.get("/api/status"))
+
     def test_status_contains_nothing_new_that_leaks(self):
         text = json.dumps(self.get("/api/status"))
         self.assertNotIn(PASSWORD, text)

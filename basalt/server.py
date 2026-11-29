@@ -331,7 +331,7 @@ class App:
                 "datentraeger_da": ready, "https": self.encrypted,
                 "datentraeger": system.disk(self.store.root) if ready else None,
                 "netz": history, "netz_abstand": self.monitor.INTERVAL,
-                "inhalt": self.scan() if ready else None, "freigaben": shares}
+                "inhalt": self.scan() if ready else None, "freigaben": shares, "prognose": self.forecast() if ready else None}
 
 
 class Handler(BaseHTTPRequestHandler):
