@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: auf Testwunsch für Platten achten
+
+[Path]
+PathChanged=/var/lib/basalt/platten-auftrag/aktion
+Unit=basalt-platten.service
+
+[Install]
+WantedBy=multi-user.target

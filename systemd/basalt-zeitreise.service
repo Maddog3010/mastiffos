@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: Zeitreise-Schnappschüsse anlegen und aufräumen
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/usr/bin/python3 -I -X utf8 /opt/basaltos/bin/basalt-zeitreise

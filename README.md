@@ -48,6 +48,9 @@
 | 🔒 **Verschlüsselung** | Oberfläche per HTTPS mit eigenem Zertifikat, Anmeldepasswörter bleiben im Heimnetz unlesbar |
 | 📜 **Protokoll** | Wer hat sich wann angemeldet, was wurde geändert, was ist schiefgegangen |
 | 💾 **Sicherung** | Benutzer, Rechte, Freigaben und Einstellungen verschlüsselt sichern und zurückspielen |
+| ⏳ **Zeitreise** | Stündliche Schnappschüsse je Freigabe: alte Stände ansehen, laden, zurückholen (überschreibt nie) |
+| 🩺 **Gesundheit** | Plattenzustand (SMART) in einfacher Sprache, Prognose „Speicher voll in …“, Ring von 0 bis 100 |
+| 📱 **Geräte** | Koppeln per QR-Code, Vorbereitung für die iOS-App (nur lesen) |
 | ⏻ **Neustart** | Neu starten und Herunterfahren in der Oberfläche, optional Meldungen per E-Mail |
 
 <sub>¹ Dafür muss das Samba-Modul <code>recycle</code> vorhanden sein.</sub>
@@ -377,9 +380,9 @@ Im Proxmox-Fall genügt es, den Container zu löschen – **samt Daten**.
 - Das Zertifikat ist selbst ausgestellt: Ohne einmalige Installation warnt der Browser. Die Netzwerkfreigaben
   (Samba) laufen wie bisher.
 - Zugriffe von öffentlichen Adressen und über Tailscale-Adressen werden abgewiesen.
-- Noch keine Versprechen je Ordner, Schnappschüsse oder Spiegelung. Dafür sind btrfs
+- Zeitreise ist ein Schnappschuss auf demselben Laufwerk: Sie schützt vor Löschen und Überschreiben, nicht vor einem Plattendefekt. Noch keine Versprechen je Ordner oder Spiegelung. Dafür sind btrfs
   und eigene Laufwerke nötig (unter Proxmox voraussichtlich eine VM).
-- Keine Gruppen, keine Rechte für Unterordner, keine Speichergrenzen je Benutzer.
+- Keine Gruppen, keine Rechte für Unterordner, keine Speichergrenzen je Benutzer. Der Plattenzustand braucht `smartmontools` und echte Hardware (nicht im Container).
 - Netzwerkordner erscheinen nicht von selbst unter „Netzwerk“; Adresse eingeben.
 
 ## 🧭 Fahrplan
@@ -388,7 +391,8 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
-| **0.8** | Laufwerke, btrfs-Spiegel, Schnappschüsse |
+| **0.8** ✅ | Zeitreise, Plattenzustand, Gesundheitsring, Gerätekopplung (Grundlage für die iOS-App) |
+| **0.8.x** | Speichergrenzen je Benutzer, btrfs-Spiegel |
 | **0.9** | Versprechen je Ordner, mit Nachweisen, die ablaufen |
 | **0.10** | Rettungslaufwerk, Rettungskarte, Schutz vor Erpressungstrojanern |
 | **0.11** | Simulator, Rettung üben, Nachweisprotokoll |

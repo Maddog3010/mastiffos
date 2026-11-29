@@ -211,3 +211,24 @@ select.field { cursor: pointer; font: inherit; color: var(--text); } select.fiel
 @media (min-width: 700px) and (max-width: 1099px) and (min-height: 560px) and (max-height: 640px) {
   .dash .tiles > :nth-child(n+4) { display: none; }
 }
+
+/* ---- 0.8.0: Gesundheit, Platten, Zeitreise, Geräte ---- */
+.ring { width: 96px; height: 96px; flex: none; } .ring.big { width: 140px; height: 140px; }
+.ring .track { fill: none; stroke: #26262e; stroke-width: 10; }
+.ring .arc { fill: none; stroke: var(--ok); stroke-width: 10; stroke-linecap: round; }
+.ring.mittel .arc { stroke: var(--amber); } .ring.schlecht .arc { stroke: var(--accent); }
+.ring .num { fill: var(--text); font-size: 34px; font-weight: 700; }
+.ringbox { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.todos { display: flex; flex-direction: column; gap: 10px; }
+.todo { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--inner); border: 1px solid var(--line); }
+.todo.fehler { border-color: #8f2a30; } .todo.warn { border-color: #6b5226; }
+.pill { display: inline-block; margin-left: 8px; padding: 2px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; background: #26262e; }
+.pill.ok { color: var(--ok); } .pill.warn { color: var(--amber); } .pill.bad { color: var(--bad); } .pill.muted { color: var(--muted); }
+.disk { padding: 10px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; } .disk:first-of-type { border-top: 0; }
+.points { display: flex; flex-wrap: wrap; gap: 8px; max-height: 190px; overflow: auto; }
+.point { padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line2); background: #1c1c22; color: var(--text); font-size: 13px; }
+.point.on { background: var(--fill); border-color: var(--fill); color: #fff; }
+td.right { text-align: right; white-space: nowrap; } td.right .btn { min-height: 36px; margin-left: 6px; padding: 0 12px; }
+.pairbox { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.qr { width: min(260px, 70vw); height: auto; image-rendering: pixelated; border-radius: 8px; }
+.code { font-size: 26px; font-weight: 700; letter-spacing: 3px; }
