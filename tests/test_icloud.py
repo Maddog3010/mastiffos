@@ -116,5 +116,57 @@ class ICloudTests(unittest.TestCase):
         self.post("/api/icloud/anmelden", {"apple_id": "a@b.de", "passwort": "x"}, status=409)
 
 
+class ZusatzTests(unittest.TestCase):
+    def setUp(self):
+        from . import helpers
+        base, self.cfg = helpers.sandbox(self)
+        self.base, self.links = os.path.join(base, "opt"), os.path.join(base, "bin")
+        os.makedirs(self.links)
+
+    def request(self, word):
+        from basalt import zusatz
+        zusatz.Zusatz(self.cfg).request(word)
+
+    def apply(self, fail_on=None):
+        from unittest import mock
+        from basalt import zusatz
+        calls = []
+
+        def run(args, **kwargs):
+            calls.append(args)
+            return mock.Mock(returncode=1 if fail_on and fail_on in " ".join(args) else 0, stdout="", stderr="boese")
+        return zusatz.apply(self.cfg, run=run, base=self.base, link_dir=self.links), calls
+
+    def status(self):
+        from basalt import zusatz
+        return zusatz.Zusatz(self.cfg).status()
+
+    def test_installs_into_own_venv_and_links(self):
+        self.request("icloudpd")
+        text, calls = self.apply()
+        self.assertEqual(text, "Installiert.")
+        self.assertEqual(self.status()["zustand"], "fertig")
+        self.assertTrue(any(c[-1] == "icloudpd" and "pip" in c[0] for c in calls))
+        self.assertTrue(os.path.islink(os.path.join(self.links, "icloudpd")))
+
+    def test_failure_is_reported(self):
+        self.request("icloudpd")
+        self.apply(fail_on="pip")
+        self.assertEqual(self.status()["zustand"], "fehler")
+
+    def test_only_known_words_and_fresh_requests(self):
+        from basalt import zusatz
+        with self.assertRaises(Exception):
+            self.request("rm -rf /")
+        folder = os.path.join(self.cfg["state_dir"], "zusatz-auftrag")
+        os.makedirs(folder)
+        path = os.path.join(folder, "aktion")
+        for content, age in (("icloudpd", 1000), ("anderes", 0)):
+            open(path, "w").write(content)
+            os.utime(path, (time.time() - age,) * 2)
+            self.assertEqual(self.apply()[1], [])
+            self.assertIsNone(self.status())
+
+
 if __name__ == "__main__":
     unittest.main()

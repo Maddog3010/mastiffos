@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: auf Installationsauftrag achten
+
+[Path]
+PathChanged=/var/lib/basalt/zusatz-auftrag/aktion
+Unit=basalt-zusatz.service
+
+[Install]
+WantedBy=multi-user.target

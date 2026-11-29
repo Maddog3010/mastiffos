@@ -26,6 +26,7 @@ from .power import Power
 from .usb import Usb
 from .fotos import Fotos
 from .icloud import ICloud
+from .zusatz import Zusatz
 from .shares import Shares
 from .update import Updates
 from .online import Search
@@ -154,6 +155,7 @@ class App:
         self.usb = Usb(cfg, self.store)
         self.fotos = Fotos(cfg, self.store)
         self.icloud = ICloud(cfg, self.store)
+        self.zusatz = Zusatz(cfg)
         self.gemeldet = Taeglich(os.path.join(cfg["state_dir"], "gemeldet.json"))
         self.monitor = system.Monitor()
         self.tls = Tls(cfg["tls_dir"])
@@ -556,7 +558,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/gesundheit":
             self.json(app.health())
         elif path == "/api/icloud":
-            self.json(app.icloud.status())
+            self.json(dict(app.icloud.status(), installation=app.zusatz.status()))
         elif path == "/api/fotos":
             self.json(app.fotos.listing(query.get("ansicht", "monat"), query.get("art", "alle"), query.get("q", ""),
                                         query.get("album", "")))
@@ -972,6 +974,11 @@ class Handler(BaseHTTPRequestHandler):
                 raise FileError("Bitte einen Ordner in einer Freigabe wählen.")
             app.icloud.configure(target, data.get("nur_neue") is not False, data.get("videos") is not False,
                                  self._text(data, "plan") or "aus")
+            self.json({"ok": True})
+            return
+        if path == "/api/icloud/installieren":
+            app.zusatz.request("icloudpd")
+            self.audit("Installation von icloudpd angefordert", user=access.name)
             self.json({"ok": True})
             return
         if path == "/api/icloud/abbrechen":

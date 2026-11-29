@@ -1,0 +1,8 @@
+[Unit]
+Description=MastiffOS: Zusatzprogramm installieren
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+TimeoutStartSec=1200
+ExecStart=/usr/bin/python3 -I -X utf8 /opt/basaltos/bin/basalt-zusatz
