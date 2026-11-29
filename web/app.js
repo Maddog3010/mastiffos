@@ -1395,14 +1395,21 @@ async function shareCards(token) {
 function editShare(f, users, time, all) {
   const dialog = h("dialog", { "aria-label": "Freigabe " + f.name });
   const message = h("div", { class: "error", role: "alert" });
-  const send = async (path, body) => { try { await api(path, body); message.className = "muted small"; message.textContent = "Gespeichert."; } catch (error) { message.className = "error"; message.textContent = error.message; } };
-  const timeList = () => time ? time.einstellungen.freigaben : [];
-  const on = new Set(timeList());
+  const send = async (path, body) => { try { await api(path, body); message.className = "muted small"; message.textContent = "Gespeichert."; return true; } catch (error) { message.className = "error"; message.textContent = error.message; return false; } };
+  const on = new Set(time ? time.einstellungen.freigaben : []);
+  // Der Schalter zeigt seinen Zustand nur, wenn man ihn selbst nachführt: erst nach erfolgreichem Speichern umschalten.
+  const sw = (label, get, change) => {
+    const button = toggle(label, get(), async () => { button.disabled = true; if (await change()) button.setAttribute("aria-checked", String(get())); button.disabled = false; });
+    return button;
+  };
   const rows = [
-    h("div", { class: "kv" }, h("span", {}, "Im Netzwerk sichtbar"), toggle(f.name + " aktiv", f.aktiv, () => send("/api/shares/update", { name: f.name, aktiv: !f.aktiv }).then(() => { f.aktiv = !f.aktiv; }))),
-    h("div", { class: "kv" }, h("span", {}, "Nur lesen"), toggle(f.name + " nur lesen", f.nur_lesen, () => send("/api/shares/update", { name: f.name, nur_lesen: !f.nur_lesen }).then(() => { f.nur_lesen = !f.nur_lesen; }))),
-    time ? h("div", { class: "kv" }, h("span", {}, "Zeitreise (frühere Versionen)"), toggle(f.name + " Zeitreise", on.has(f.name), () => { if (on.has(f.name)) on.delete(f.name); else on.add(f.name); return send("/api/zeitreise/einstellungen", { freigaben: [...on] }); })) : null,
-    time && !time.einstellungen.aktiv ? h("div", { class: "muted small" }, "Zeitreise ist insgesamt ausgeschaltet (Seite „Zeitreise“).") : null,
+    h("div", { class: "kv" }, h("span", {}, "Im Netzwerk sichtbar"), sw(f.name + " aktiv", () => f.aktiv, async () => { const ok = await send("/api/shares/update", { name: f.name, aktiv: !f.aktiv }); if (ok) f.aktiv = !f.aktiv; return ok; })),
+    h("div", { class: "kv" }, h("span", {}, "Nur lesen"), sw(f.name + " nur lesen", () => f.nur_lesen, async () => { const ok = await send("/api/shares/update", { name: f.name, nur_lesen: !f.nur_lesen }); if (ok) f.nur_lesen = !f.nur_lesen; return ok; })),
+    time ? h("div", { class: "kv" }, h("span", {}, "Zeitreise (frühere Versionen)"), sw(f.name + " Zeitreise", () => on.has(f.name), async () => {
+      const next = new Set(on); if (next.has(f.name)) next.delete(f.name); else next.add(f.name);
+      const ok = await send("/api/zeitreise/einstellungen", { freigaben: [...next], aktiv: next.size > 0 });
+      if (ok) { on.clear(); next.forEach(n => on.add(n)); }
+      return ok; })) : null,
     h("div", { class: "kv" }, h("span", {}, "Wer darf zugreifen?"), h("button", { class: "btn", onclick: () => { dialog.close(); rightsDialog(f, users); } }, rightsText(f, users)))
   ];
   dialog.append(h("div", { class: "form" }, h("h2", {}, "Freigabe „" + f.name + "“"), rows, message,
