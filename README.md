@@ -39,7 +39,7 @@
 | Bereich | Was du damit machst |
 |---|---|
 | 📊 **Übersicht** | Prozessor, Arbeitsspeicher, Netzwerk und Speicher auf einen Blick |
-| 📁 **Dateien** | Hochladen, herunterladen, suchen, Ordner anlegen – direkt im Browser |
+| 📁 **Dateien** | Explorer mit Ordnerbaum, Liste und Kacheln: hochladen, verschieben, kopieren, ziehen, als ZIP laden, Rückgängig |
 | 🔗 **Netzwerkfreigaben** | Zugriff von Windows und Mac |
 | 👥 **Benutzer und Rechte** | Je Freigabe: kein Zugriff, nur lesen oder lesen und schreiben |
 | 🗑️ **Papierkorb** | Auch für Dateien, die über das Netzwerk gelöscht werden¹ |

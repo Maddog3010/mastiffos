@@ -44,9 +44,9 @@ SCAN_SECONDS = 300
 ROLE_TEXT = {"admin": "Administrator", "benutzer": "Benutzer"}
 CA_PATH = "/mastiffos-zertifikat.crt"        # öffentlich: nur das Zertifikat der Zertifizierungsstelle
 # Nur das dürfen normale Benutzer. Alles andere ist Administratoren vorbehalten.
-USER_GET = {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/zeitreise/freigaben",
+USER_GET = {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/zip", "/api/zeitreise/freigaben",
             "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei"}
-USER_POST = {"/api/upload", "/api/folder", "/api/rename", "/api/delete", "/api/trash/restore",
+USER_POST = {"/api/upload", "/api/folder", "/api/rename", "/api/delete", "/api/delete-many", "/api/move", "/api/copy", "/api/trash/restore",
              "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck"}
 
 
@@ -577,8 +577,44 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/download":
             access.require(query.get("pfad", ""))
             self._download(query.get("pfad", ""), query.get("ansicht") == "1")
+        elif path == "/api/zip":
+            rels = self._paths(query.get("pfade", "").split("|") if query.get("pfade") else [])
+            for rel in rels:
+                access.require(rel, inside=True)
+            self._send_zip(rels)
         else:
             self.fail("Nicht gefunden.", 404)
+
+    @staticmethod
+    def _paths(values, limit=500):
+        """Prüft eine Liste von Pfaden aus der Anfrage (Text, nicht leer, nicht doppelt, höchstens limit)."""
+        if not isinstance(values, list) or not values or len(values) > limit \
+                or not all(isinstance(v, str) and v.strip("/") for v in values):
+            raise FileError("Bitte mindestens eine Datei oder einen Ordner wählen.")
+        seen = []
+        for value in values:
+            value = value.strip("/")
+            if value not in seen:
+                seen.append(value)
+        return seen
+
+    def _send_zip(self, rels):
+        store = self.app.store
+        for rel in rels:
+            store.resolve(rel)                                   # Fehler vor dem ersten Byte melden
+        name = (os.path.basename(rels[0]) if len(rels) == 1 else "MastiffOS-Auswahl") + ".zip"
+        self.send_response(200)
+        self.send_header("Content-Type", "application/zip")
+        self.send_header("Content-Disposition", "attachment; filename*=UTF-8''%s" % quote(name, safe=""))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        try:
+            store.zip_to(rels, self.wfile)
+        except (FileError, OSError):
+            self.close_connection = True                         # Der Download bricht ab, ein halbes ZIP bleibt unbrauchbar
 
     def _download(self, rel, preview):
         self._send_file(self.app.store.resolve(rel), preview)
@@ -696,6 +732,31 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/geraete/")):
             self._admin_actions(access, path, data)
+            return
+        if path in ("/api/move", "/api/copy", "/api/delete-many"):
+            rels = self._paths(data.get("pfade"))
+            moving = path == "/api/move"
+            if path != "/api/delete-many":
+                target = self._text(data, "ziel").strip("/")
+                access.require(target, write=True)
+            for rel in rels:
+                if path == "/api/copy":
+                    access.require(rel, inside=True)
+                else:
+                    access.require(rel, write=True, inside=True)
+                    shared = app.shares.protects(rel)
+                    if shared:
+                        raise FileError("„%s“ ist freigegeben. Bitte zuerst die Freigabe entfernen." % shared, 409)
+            if path == "/api/delete-many":
+                ids = [app.store.trash(rel) for rel in rels]
+                self.audit("%d Element(e) in den Papierkorb gelegt" % len(rels), user=access.name)
+                result = {"ok": True, "ids": ids}
+            else:
+                done = [app.store.move(rel, target) if moving else app.store.copy(rel, target) for rel in rels]
+                self.audit("%d Element(e) %s" % (len(rels), "verschoben" if moving else "kopiert"), user=access.name)
+                result = {"ok": True, "neu": done}
+            app.dirty = True
+            self.json(result)
             return
         if path == "/api/zeitreise/zurueck":
             share = self._text(data, "freigabe")

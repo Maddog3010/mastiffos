@@ -20,8 +20,11 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Behoben: Speicher-Seite zeigte einen Fehler, solange noch zu wenige Messwerte für die Prognose da sind",
-         "Behoben: QR-Code beim Koppeln wurde verschoben dargestellt"]
+NOTES = ["Dateien als Explorer: Ordnerbaum, Liste und Kacheln mit Vorschaubildern, Sortierung",
+         "Mehrfachauswahl, Verschieben, Kopieren, Ausschneiden und Einfügen, Ziehen und Ablegen, Tastenkürzel",
+         "Mehrere Dateien oder ganze Ordner als ZIP laden",
+         "Löschen und Verschieben lassen sich direkt rückgängig machen",
+         "Einstellungen passen auch mit Update-Hinweis auf den iPad-Bildschirm"]
 
 
 def keep(info):

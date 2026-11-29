@@ -489,7 +489,7 @@ async function settings(token) {
     h("li", {}, "Angenommen werden nur neuere Versionen mit gültiger Signatur. Installiert wird erst nach deinem Passwort."),
     h("li", {}, "Deine Dateien und Einstellungen bleiben erhalten. Startet die neue Version nicht, wird die alte wiederhergestellt."),
     h("li", {}, "Ohne Internet: Update-Datei auf dieses Gerät laden und unten auswählen.")));
-  show(main, h("h1", {}, "Einstellungen"), h("div", { class: "row" },
+  show(main, h("h1", { class: "fithide" }, "Einstellungen"), h("div", { class: "row" },
     card("w2", "Updates", h("span", { class: "muted small" }, "installiert: MastiffOS " + u.installiert), last, ready, found,
       auto, h("div", { class: "actions left" }, searchButton, choose, picker, h("button", { class: "btn", onclick: how }, "Wie funktioniert das?")), message),
     card("w1", "System", null, kv("Rechnername", status.hostname), kv("Adresse", status.adresse || "–"), kv("Modell", status.geraet.name), kv("Version", status.version),
@@ -676,51 +676,307 @@ function fileIcon(entry) {
   if (/\.(mp4|mkv|mov|avi|webm)$/i.test(entry.name)) return h("div", { class: "sq c1" }, icon("film", 18));
   return h("div", { class: "sq c3" }, icon("book", 18));
 }
+// ---------- Dateien: Explorer ----------
+Object.assign(ICONS, {
+  up: "M12 19V5M6 11l6-6 6 6", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", list: "M4 6h16M4 12h16M4 18h16",
+  copy: "M8 8h11v12H8zM5 16V4h11", move: "M4 12h14M13 6l6 6-6 6", edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4", clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  paste: "M9 4h6v3H9zM7 5H5v16h14V5h-2", chevron: "M9 6l6 6-6 6", more: "M5 12h.01M12 12h.01M19 12h.01", cut: "M6 6a2 2 0 1 0 0 .01M6 18a2 2 0 1 0 0 .01M8 7l12 10M8 17L20 7"
+});
+const explorer = { clip: null, drag: null, open: new Set(), cache: new Map(), mode: null, sort: { key: "name", dir: 1 }, keys: null };
+const kindOf = e => e.ordner ? "Ordner" : ((e.name.match(/\.([^.]+)$/) || [])[1] || "Datei").toUpperCase();
+function undoToast(message, undo) {
+  document.querySelectorAll(".toast").forEach(n => n.remove());
+  const node = h("div", { class: "toast", role: "status" }, message, " ",
+    h("button", { class: "link", onclick: async () => { node.remove(); try { await undo(); } catch (error) { report(error); } } }, "Rückgängig"));
+  document.body.append(node);
+  setTimeout(() => node.remove(), 9000);
+}
+async function folders(path) {
+  if (!explorer.cache.has(path)) {
+    const { eintraege } = await api("/api/files?pfad=" + encodeURIComponent(path));
+    explorer.cache.set(path, eintraege.filter(e => e.ordner).map(e => e.name));
+  }
+  return explorer.cache.get(path);
+}
+function contextMenu(x, y, items) {
+  document.querySelectorAll(".ctx").forEach(n => n.remove());
+  const menu = h("div", { class: "ctx", role: "menu" }, items.map(item => item === "-" ? h("hr", {})
+    : h("button", { class: "ctxitem" + (item.danger ? " danger" : ""), role: "menuitem", disabled: item.disabled, onclick: () => { menu.remove(); item.action(); } },
+      item.icon ? icon(item.icon, 16) : h("span", { class: "ph" }), item.label, item.key ? h("em", {}, item.key) : null)));
+  document.body.append(menu);
+  const box = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(x, innerWidth - box.width - 8)) + "px";
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - box.height - 8)) + "px";
+  const close = event => { if (!menu.contains(event.target) || event.type === "keydown") { menu.remove(); document.removeEventListener("pointerdown", close, true); document.removeEventListener("keydown", close, true); } };
+  setTimeout(() => { document.addEventListener("pointerdown", close, true); document.addEventListener("keydown", close, true); }, 0);
+}
+// Ordner wählen (Verschieben und Kopieren)
+function pickFolder({ title, confirm, start }) {
+  return new Promise(resolve => {
+    let chosen = start || "";
+    const body = h("div", { class: "pick", role: "tree" });
+    const ok = h("button", { class: "btn primary", type: "button", disabled: !chosen }, confirm);
+    const label = h("div", { class: "muted small" });
+    const dialog = h("dialog", { "aria-label": title });
+    const select = path => { chosen = path; ok.disabled = !path; label.textContent = path ? "Ziel: " + path : "Wähle einen Ordner."; body.querySelectorAll(".pn.on").forEach(n => n.classList.remove("on")); const n = body.querySelector('[data-p="' + CSS.escape(path) + '"]'); if (n) n.classList.add("on"); };
+    const node = async (path, name, depth) => {
+      const wrap = h("div", {});
+      const kids = h("div", {});
+      let opened = false;
+      const toggle = async () => { opened = !opened; arrow.classList.toggle("open", opened); if (opened && !kids.childElementCount) for (const child of await folders(path)) kids.append(await node(join(path, child), child, depth + 1)); kids.hidden = !opened; };
+      const arrow = h("button", { class: "arrow", type: "button", "aria-label": "Aufklappen", onclick: toggle }, icon("chevron", 14));
+      wrap.append(h("div", { class: "pn", "data-p": path, style: null }, arrow, h("button", { class: "pname", type: "button", onclick: () => select(path) }, icon("folder", 16), name)), kids);
+      wrap.firstChild.style.paddingLeft = 6 + depth * 18 + "px";
+      kids.hidden = true;
+      if (start && (start === path || start.startsWith(path + "/"))) { await toggle(); }
+      return wrap;
+    };
+    (async () => { for (const top of await folders("")) body.append(await node(top, top, 0)); select(chosen); })().catch(report);
+    const finish = value => { dialog.close(); resolve(value); };
+    ok.addEventListener("click", () => finish(chosen));
+    dialog.append(h("div", { class: "form" }, h("h2", {}, title), body, label, h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => finish(null) }, "Abbrechen"), ok)));
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(null); });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
 async function files(token, path) {
   const { eintraege, recht } = await api("/api/files?pfad=" + encodeURIComponent(path));
   if (token !== view) return;
-  // normale Benutzer ändern nur innerhalb einer Freigabe mit Schreibrecht
   const writable = isAdmin() || (recht === "schreiben" && path !== "");
   current = writable ? path : "";
+  const canEdit = writable && path !== "";                  // im obersten Ordner gibt es nur Freigaben
   const parts = path ? path.split("/") : [];
-  const crumbs = h("div", { class: "crumbs" }, h("a", { href: "#dateien" }, "Dateien"), parts.map((p, i) => [" / ", h("a", { href: dirLink(parts.slice(0, i + 1).join("/")) }, p)]).flat());
-  const details = h("aside", { class: "card", "aria-label": "Details", hidden: true });
-  const reload = () => route();
-  function select(entry, row) {
-    main.querySelectorAll(".item.sel").forEach(n => n.classList.remove("sel"));
-    row.classList.add("sel");
-    const full = join(path, entry.name);
-    const kv = (a, b) => h("div", { class: "kv" }, h("span", {}, a), h("span", {}, b));
-    show(details, 
-      !entry.ordner && PREVIEW.test(entry.name) && entry.groesse < 25e6 ? h("img", { src: fileUrl(full, true), alt: "Vorschau von " + entry.name }) : null,
-      h("h2", {}, entry.name), kv("Art", entry.ordner ? "Ordner" : "Datei"), kv("Größe", size(entry.groesse)), kv("Geändert", when(entry.zeit)),
-      entry.ordner ? h("a", { class: "btn primary", href: dirLink(full) }, "Öffnen") : h("a", { class: "btn primary", href: fileUrl(full), download: entry.name }, icon("download"), "Herunterladen"),
-      writable ? [h("button", { class: "btn", onclick: () => ask({ title: "Umbenennen", value: entry.name, confirm: "Umbenennen", action: async name => { await api("/api/rename", { pfad: full, name }); reload(); } }) }, "Umbenennen"),
-      h("button", { class: "btn danger", onclick: () => ask({ title: "In den Papierkorb legen?", text: entry.name + " kann später wiederhergestellt werden.", confirm: "In den Papierkorb", danger: true, action: async () => { await api("/api/delete", { pfad: full }); reload(); } }) }, icon("trash"), "Löschen")] : null);
-    details.hidden = false;
-  }
-  const rows = eintraege.map(entry => {
-    const row = h("div", { class: "item" });
-    row.append(h("button", { class: "open", onclick: () => entry.ordner ? location.hash = dirLink(join(path, entry.name)) : select(entry, row) },
-      fileIcon(entry), h("span", { class: "n" }, entry.name), h("span", { class: "s" }, size(entry.groesse)), h("span", { class: "d" }, when(entry.zeit))),
-      h("button", { class: "more", "aria-label": "Details zu " + entry.name, onclick: () => select(entry, row) }, "⋯"));
+  const shareName = parts[0] || "";
+  try { explorer.mode = explorer.mode || localStorage.getItem("basalt-ansicht") || "liste"; } catch { explorer.mode = explorer.mode || "liste"; }
+  let selected = new Set(), anchor = null;
+  const byName = new Map(eintraege.map(e => [e.name, e]));
+  const full = name => join(path, name);
+  const sorted = () => {
+    const { key, dir } = explorer.sort;
+    const get = e => key === "zeit" ? e.zeit : key === "groesse" ? (e.groesse || 0) : key === "art" ? kindOf(e) : e.name.toLocaleLowerCase("de");
+    return [...eintraege].sort((a, b) => (b.ordner - a.ordner) || (get(a) > get(b) ? 1 : get(a) < get(b) ? -1 : 0) * dir || a.name.localeCompare(b.name, "de"));
+  };
+  const reload = () => { explorer.cache.clear(); route(); };
+  const names = () => [...selected];
+  const paths = () => names().map(full);
+
+  // ---- Aktionen ----
+  const transfer = async (kind, list, target) => {
+    try {
+      const result = await api(kind === "move" ? "/api/move" : "/api/copy", { pfade: list, ziel: target });
+      explorer.cache.clear();
+      const n = list.length, what = n === 1 ? "1 Element" : n + " Elemente";
+      if (kind === "move") {
+        const parents = list.map(p => p.split("/").slice(0, -1).join("/"));
+        undoToast(what + " nach „" + (target.split("/").pop()) + "“ verschoben.", async () => { for (let i = 0; i < result.neu.length; i++) await api("/api/move", { pfade: [result.neu[i]], ziel: parents[i] }); reload(); });
+      } else toast(what + " nach „" + (target.split("/").pop()) + "“ kopiert.");
+      route();
+    } catch (error) { report(error); }
+  };
+  const remove = async list => {
+    try {
+      const { ids } = await api("/api/delete-many", { pfade: list });
+      explorer.cache.clear();
+      undoToast((list.length === 1 ? "1 Element" : list.length + " Elemente") + " in den Papierkorb gelegt.", async () => { for (const id of ids) await api("/api/trash/restore", { id }); reload(); });
+      route();
+    } catch (error) { report(error); }
+  };
+  const choose = async kind => {
+    const target = await pickFolder({ title: (kind === "move" ? "Verschieben nach …" : "Kopieren nach …"), confirm: kind === "move" ? "Hierher verschieben" : "Hierher kopieren", start: path });
+    if (target) transfer(kind, paths(), target);
+  };
+  const rename = name => ask({ title: "Umbenennen", value: name, confirm: "Umbenennen", action: async value => { await api("/api/rename", { pfad: full(name), name: value }); reload(); } });
+  const copyToClip = mode => { explorer.clip = { mode, paths: paths() }; toast((mode === "cut" ? "Ausgeschnitten: " : "Kopiert: ") + selected.size + (selected.size === 1 ? " Element" : " Elemente")); paint(); };
+  const paste = () => {
+    if (!explorer.clip || !canEdit) return;
+    const { mode, paths: list } = explorer.clip;
+    if (mode === "cut") explorer.clip = null;
+    transfer(mode === "cut" ? "move" : "copy", list, path);
+  };
+  const open = entry => { if (entry.ordner) location.hash = dirLink(full(entry.name)); else window.open(fileUrl(full(entry.name), PREVIEW.test(entry.name)), "_blank", "noopener"); };
+  const zipUrl = list => "/api/zip?pfade=" + encodeURIComponent(list.join("|"));
+  const newFolder = () => ask({ title: "Neuer Ordner", value: "", confirm: "Anlegen", action: async name => { await api("/api/folder", { pfad: path, name }); reload(); } });
+
+  const menuFor = entry => {
+    if (!selected.has(entry.name)) { selected = new Set([entry.name]); anchor = entry.name; paint(); }
+    const many = selected.size > 1;
+    return [
+      !many ? { label: entry.ordner ? "Öffnen" : "Ansehen", icon: "folder", key: "Enter", action: () => open(entry) } : null,
+      { label: many || entry.ordner ? "Als ZIP laden" : "Herunterladen", icon: "download", action: () => { const a = h("a", { href: many || entry.ordner ? zipUrl(paths()) : fileUrl(full(entry.name)), download: "" }); document.body.append(a); a.click(); a.remove(); } },
+      "-",
+      canEdit && !many ? { label: "Umbenennen", icon: "edit", key: "F2", action: () => rename(entry.name) } : null,
+      { label: "Kopieren", icon: "copy", key: "⌘C", action: () => copyToClip("copy") },
+      canEdit ? { label: "Ausschneiden", icon: "cut", key: "⌘X", action: () => copyToClip("cut") } : null,
+      canEdit && explorer.clip ? { label: "Einfügen", icon: "paste", key: "⌘V", action: paste } : null,
+      canEdit ? { label: "Verschieben nach …", icon: "move", action: () => choose("move") } : null,
+      canEdit ? { label: "Kopieren nach …", icon: "copy", action: () => choose("copy") } : null,
+      shareName ? "-" : null,
+      shareName ? { label: "Frühere Versionen (Zeitreise)", icon: "clock", action: () => { location.hash = "zeitreise/" + encodeURIComponent(shareName); } } : null,
+      canEdit ? "-" : null,
+      canEdit ? { label: "In den Papierkorb", icon: "trash", key: "⌫", danger: true, action: () => remove(paths()) } : null
+    ].filter(Boolean);
+  };
+
+  // ---- Auswahl ----
+  const select = (entry, event) => {
+    const list = sorted().map(e => e.name);
+    if (event && event.shiftKey && anchor && list.includes(anchor)) {
+      const [a, b] = [list.indexOf(anchor), list.indexOf(entry.name)].sort((x, y) => x - y);
+      selected = new Set(list.slice(a, b + 1));
+    } else if (event && (event.metaKey || event.ctrlKey || event.target.closest(".ck"))) {
+      if (selected.has(entry.name)) selected.delete(entry.name); else selected.add(entry.name);
+      anchor = entry.name;
+    } else { selected = new Set([entry.name]); anchor = entry.name; }
+    paint();
+  };
+
+  // ---- Ziehen und Ablegen ----
+  const acceptsDrop = event => explorer.drag || [...(event.dataTransfer?.types || [])].includes("Files");
+  const dropTarget = (node, target, writableTarget = canEdit) => {
+    node.addEventListener("dragover", event => { if (!writableTarget || !acceptsDrop(event)) return; event.preventDefault(); event.stopPropagation(); node.classList.add("drop"); });
+    node.addEventListener("dragleave", () => node.classList.remove("drop"));
+    node.addEventListener("drop", event => {
+      node.classList.remove("drop");
+      if (!writableTarget || !acceptsDrop(event)) return;
+      event.preventDefault(); event.stopPropagation();
+      if (explorer.drag) { const list = explorer.drag; explorer.drag = null; if (!list.includes(target)) transfer(event.altKey ? "copy" : "move", list, target); }
+      else { if ([...event.dataTransfer.items].some(i => i.webkitGetAsEntry && i.webkitGetAsEntry()?.isDirectory)) return toast("Ordner bitte über die Netzwerkfreigabe kopieren.", true); upload([...event.dataTransfer.files], target); }
+    });
+  };
+  const draggable = (node, entry) => {
+    if (!canEdit) return;
+    node.draggable = true;
+    node.addEventListener("dragstart", event => {
+      if (!selected.has(entry.name)) { selected = new Set([entry.name]); anchor = entry.name; paint(); }
+      explorer.drag = paths();
+      event.dataTransfer.effectAllowed = "copyMove"; event.dataTransfer.setData("text/plain", names().join("\n"));
+    });
+    node.addEventListener("dragend", () => { explorer.drag = null; });
+  };
+
+  // ---- Darstellung ----
+  const rootLink = h("a", { href: "#dateien" }, "Dateien");
+  const crumbs = h("div", { class: "crumbs path" }, rootLink, parts.map((p, i) => [h("span", { class: "sep" }, "›"), (() => { const a = h("a", { href: dirLink(parts.slice(0, i + 1).join("/")) }, p); dropTarget(a, parts.slice(0, i + 1).join("/"), isAdmin() || recht === "schreiben"); return a; })()]));
+  const toolbar = h("div", { class: "xtool" },
+    h("a", { class: "btn s icon", href: path ? (parts.length > 1 ? dirLink(parts.slice(0, -1).join("/")) : "#dateien") : "#dateien", "aria-label": "Eine Ebene nach oben", title: "Nach oben" }, icon("up", 18)),
+    crumbs,
+    h("div", { class: "seg", role: "group", "aria-label": "Ansicht" },
+      ["liste", "kacheln"].map(mode => h("button", { class: explorer.mode === mode ? "on" : "", "aria-pressed": String(explorer.mode === mode), title: mode === "liste" ? "Liste" : "Kacheln", onclick: () => { explorer.mode = mode; try { localStorage.setItem("basalt-ansicht", mode); } catch { /* egal */ } paint(); } }, icon(mode === "liste" ? "list" : "grid", 16), h("span", { class: "lbl" }, mode === "liste" ? "Liste" : "Kacheln")))),
+    canEdit ? h("button", { class: "btn s", onclick: newFolder }, icon("plus", 16), "Neuer Ordner") : null,
+    canEdit && explorer.clip ? h("button", { class: "btn s", onclick: paste }, icon("paste", 16), "Einfügen (" + explorer.clip.paths.length + ")") : null,
+    path && !writable ? h("span", { class: "tag" }, "nur lesen") : null);
+  const selbar = h("div", { class: "selbar", hidden: true });
+  const body = h("div", { class: "xbody" });
+  const details = h("aside", { class: "card xdetails", "aria-label": "Details", hidden: true });
+  const listBox = h("section", { class: "xlist" }, body);
+  dropTarget(listBox, path, canEdit);
+
+  const rowFor = entry => {
+    const on = selected.has(entry.name), cut = explorer.clip?.mode === "cut" && explorer.clip.paths.includes(full(entry.name));
+    const check = h("span", { class: "ck" + (on ? " on" : ""), role: "checkbox", "aria-checked": String(on), "aria-label": entry.name + " auswählen" }, on ? icon("check", 12) : null);
+    const more = h("button", { class: "more", "aria-label": "Menü für " + entry.name, onclick: event => { event.stopPropagation(); const r = event.currentTarget.getBoundingClientRect(); contextMenu(r.left - 190, r.bottom, menuFor(entry)); } }, icon("more", 18));
+    const name = entry.ordner ? h("a", { class: "n", href: dirLink(full(entry.name)), onclick: event => event.stopPropagation() }, entry.name) : h("span", { class: "n" }, entry.name);
+    const row = h("div", { class: "xrow" + (on ? " on" : "") + (cut ? " cut" : ""), role: "row", "data-name": entry.name, tabindex: "-1" },
+      check, h("span", { class: "f" }, fileIcon(entry), name), h("span", { class: "d" }, when(entry.zeit)), h("span", { class: "s" }, entry.ordner ? "–" : size(entry.groesse)), h("span", { class: "k" }, kindOf(entry)), more);
+    row.addEventListener("click", event => select(entry, event));
+    row.addEventListener("dblclick", () => open(entry));
+    row.addEventListener("contextmenu", event => { event.preventDefault(); contextMenu(event.clientX, event.clientY, menuFor(entry)); });
+    draggable(row, entry);
+    if (entry.ordner) dropTarget(row, full(entry.name));
     return row;
-  });
-  const list = h("section", { class: "card grow pane" }, rows.length ? h("div", { class: "list" }, rows) : h("div", { class: "empty" }, !path ? (isAdmin() ? "Noch kein Ordner vorhanden." : "Dir ist noch kein Ordner freigegeben.") : writable ? "Dieser Ordner ist leer. Dateien hierher ziehen oder oben „Hochladen“ wählen." : "Dieser Ordner ist leer."));
-  list.addEventListener("dragover", e => { e.preventDefault(); list.classList.add("drop"); });
-  list.addEventListener("dragleave", () => list.classList.remove("drop"));
-  list.addEventListener("drop", e => {
-    e.preventDefault(); list.classList.remove("drop");
-    if (!writable) return toast(path ? "Hier darfst du nur lesen." : "Öffne zuerst einen Ordner.", true);
-    const dropped = [...e.dataTransfer.items].filter(i => i.kind === "file");
-    if (dropped.some(i => i.webkitGetAsEntry && i.webkitGetAsEntry()?.isDirectory)) return toast("Ordner bitte über die Netzwerkfreigabe kopieren.", true);
-    upload([...e.dataTransfer.files], path);
-  });
-  show(main, h("div", { class: "cardhead" }, h("div", {}, crumbs, h("h1", {}, parts.at(-1) || (isAdmin() ? "Alle Dateien" : "Meine Ordner"))),
-    h("div", { class: "actions" }, path && !writable ? h("span", { class: "tag" }, "nur lesen") : null,
-      h("a", { class: "btn", href: "#papierkorb" }, icon("trash"), "Papierkorb"),
-      writable ? h("button", { class: "btn", onclick: () => ask({ title: "Neuer Ordner", value: "", confirm: "Anlegen", action: async name => { await api("/api/folder", { pfad: path, name }); reload(); } }) }, icon("plus"), "Neuer Ordner") : null)),
-    h("div", { class: "files" }, list, details));
+  };
+  const tileFor = entry => {
+    const on = selected.has(entry.name);
+    const thumb = !entry.ordner && PREVIEW.test(entry.name) && entry.groesse < 8e6
+      ? h("img", { src: fileUrl(full(entry.name), true), alt: "", loading: "lazy", draggable: "false" }) : fileIcon(entry);
+    const tile = h("div", { class: "tile2" + (on ? " on" : ""), role: "gridcell", "data-name": entry.name, tabindex: "-1" },
+      h("div", { class: "th" }, thumb), h("b", {}, entry.name), h("small", {}, entry.ordner ? "Ordner" : size(entry.groesse)),
+      h("button", { class: "more", "aria-label": "Menü für " + entry.name, onclick: event => { event.stopPropagation(); const r = event.currentTarget.getBoundingClientRect(); contextMenu(r.left - 190, r.bottom, menuFor(entry)); } }, icon("more", 18)));
+    tile.addEventListener("click", event => select(entry, event));
+    tile.addEventListener("dblclick", () => open(entry));
+    tile.addEventListener("contextmenu", event => { event.preventDefault(); contextMenu(event.clientX, event.clientY, menuFor(entry)); });
+    draggable(tile, entry);
+    if (entry.ordner) dropTarget(tile, full(entry.name));
+    return tile;
+  };
+  const header = () => h("div", { class: "xrow head", role: "row" }, h("span", {}),
+    [["name", "Name", "f"], ["zeit", "Geändert", "d"], ["groesse", "Größe", "s"], ["art", "Art", "k"]].map(([key, label, cls]) =>
+      h("button", { class: cls, onclick: () => { explorer.sort = { key, dir: explorer.sort.key === key ? -explorer.sort.dir : 1 }; paint(); } }, label, explorer.sort.key === key ? (explorer.sort.dir > 0 ? " ▴" : " ▾") : "")), h("span", {}));
+  const paint = () => {
+    selected = new Set([...selected].filter(n => byName.has(n)));
+    const list = sorted();
+    show(body, !list.length ? h("div", { class: "empty" }, !path ? (isAdmin() ? "Noch kein Ordner vorhanden." : "Dir ist noch kein Ordner freigegeben.") : canEdit ? "Dieser Ordner ist leer. Dateien hierher ziehen oder oben „Hochladen“ wählen." : "Dieser Ordner ist leer.")
+      : explorer.mode === "kacheln" ? h("div", { class: "xgrid", role: "grid" }, list.map(tileFor)) : [header(), list.map(rowFor)]);
+    // Auswahlleiste
+    const items = names().map(n => byName.get(n)), total = items.reduce((s, e) => s + (e.groesse || 0), 0);
+    selbar.hidden = !items.length;
+    show(selbar, h("b", {}, items.length + (items.length === 1 ? " ausgewählt" : " ausgewählt")), h("span", { class: "muted small" }, total ? size(total) : ""), h("span", { class: "grow" }),
+      h("a", { class: "btn s", href: zipUrl(paths()), download: "" }, icon("download", 16), items.length === 1 && !items[0].ordner ? "Laden" : "Als ZIP"),
+      h("button", { class: "btn s", onclick: () => copyToClip("copy") }, icon("copy", 16), "Kopieren"),
+      canEdit ? [h("button", { class: "btn s", onclick: () => choose("move") }, icon("move", 16), "Verschieben"),
+        h("button", { class: "btn s danger", onclick: () => remove(paths()) }, icon("trash", 16), "Löschen")] : null,
+      h("button", { class: "btn s icon", "aria-label": "Auswahl aufheben", onclick: () => { selected = new Set(); paint(); } }, "✕"));
+    // Details
+    details.hidden = items.length !== 1;
+    if (items.length === 1) {
+      const entry = items[0], p = full(entry.name), kv = (a, b) => h("div", { class: "kv" }, h("span", {}, a), h("span", {}, b));
+      show(details, !entry.ordner && PREVIEW.test(entry.name) && entry.groesse < 25e6 ? h("img", { src: fileUrl(p, true), alt: "Vorschau von " + entry.name }) : null,
+        h("h2", {}, entry.name), kv("Art", entry.ordner ? "Ordner" : kindOf(entry) + "-Datei"), kv("Größe", entry.ordner ? "–" : size(entry.groesse)), kv("Geändert", when(entry.zeit)), kv("Ort", path || "Hauptordner"),
+        entry.ordner ? h("a", { class: "btn primary", href: dirLink(p) }, "Öffnen") : h("a", { class: "btn primary", href: fileUrl(p), download: entry.name }, icon("download"), "Herunterladen"),
+        canEdit ? h("button", { class: "btn", onclick: () => rename(entry.name) }, icon("edit"), "Umbenennen") : null);
+    }
+    show(toolbar.querySelector(".seg"), ["liste", "kacheln"].map(mode => h("button", { class: explorer.mode === mode ? "on" : "", "aria-pressed": String(explorer.mode === mode), title: mode === "liste" ? "Liste" : "Kacheln", onclick: () => { explorer.mode = mode; try { localStorage.setItem("basalt-ansicht", mode); } catch { /* egal */ } paint(); } }, icon(mode === "liste" ? "list" : "grid", 16), h("span", { class: "lbl" }, mode === "liste" ? "Liste" : "Kacheln"))));
+  };
+  listBox.addEventListener("click", event => { if (event.target === listBox || event.target === body || event.target.classList.contains("xgrid")) { selected = new Set(); paint(); } });
+
+  // ---- Ordnerbaum ----
+  const tree = h("div", { class: "xtree", role: "navigation", "aria-label": "Ordner" });
+  const treeNode = async (nodePath, name, depth) => {
+    const wrap = h("div", { role: "treeitem" });
+    const here = nodePath === path, inside = path.startsWith(nodePath + "/");
+    const kids = h("div", { role: "group" });
+    let opened = explorer.open.has(nodePath) || inside || here;
+    const load = async () => { if (!kids.childElementCount) for (const child of await folders(nodePath)) kids.append(await treeNode(join(nodePath, child), child, depth + 1)); };
+    const arrow = h("button", { class: "arrow" + (opened ? " open" : ""), "aria-label": "Auf- oder zuklappen", onclick: async event => {
+      event.preventDefault(); opened = !opened; if (opened) { explorer.open.add(nodePath); await load(); } else explorer.open.delete(nodePath);
+      arrow.classList.toggle("open", opened); kids.hidden = !opened; } }, icon("chevron", 14));
+    const label = h("a", { class: "tn" + (here ? " on" : ""), href: dirLink(nodePath) }, icon("folder", 16), name);
+    const line = h("div", { class: "tline" }, arrow, label);
+    line.style.paddingLeft = 4 + depth * 16 + "px";
+    dropTarget(line, nodePath, isAdmin() || (nodePath.split("/")[0] && true));
+    wrap.append(line, kids);
+    if (opened) await load(); else kids.hidden = true;
+    return wrap;
+  };
+  (async () => {
+    const top = await folders("");
+    if (token !== view) return;
+    tree.append(h("div", { class: "thead" }, "Freigaben"));
+    for (const name of top) tree.append(await treeNode(name, name, 0));
+    tree.append(h("div", { class: "thead" }, "Orte"), h("a", { class: "tn", href: "#papierkorb" }, icon("trash", 16), "Papierkorb"), h("a", { class: "tn", href: "#zeitreise" }, icon("clock", 16), "Zeitreise"));
+  })().catch(() => {});
+
+  show(main, h("div", { class: "explorer" }, tree, h("div", { class: "xmain" }, toolbar, selbar, h("div", { class: "xwrap" }, listBox, details))));
+  paint();
+
+  // ---- Tastatur ----
+  if (explorer.keys) document.removeEventListener("keydown", explorer.keys);
+  explorer.keys = event => {
+    if (token !== view) { document.removeEventListener("keydown", explorer.keys); return; }
+    if (document.querySelector("dialog[open], .ctx") || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+    const mod = event.metaKey || event.ctrlKey, key = event.key.toLowerCase();
+    if (mod && key === "a") { event.preventDefault(); selected = new Set(eintraege.map(e => e.name)); paint(); }
+    else if (mod && key === "c" && selected.size) { event.preventDefault(); copyToClip("copy"); }
+    else if (mod && key === "x" && selected.size && canEdit) { event.preventDefault(); copyToClip("cut"); }
+    else if (mod && key === "v") { event.preventDefault(); paste(); }
+    else if (key === "escape") { selected = new Set(); paint(); }
+    else if (key === "enter" && selected.size === 1) open(byName.get(names()[0]));
+    else if (key === "f2" && selected.size === 1 && canEdit) { event.preventDefault(); rename(names()[0]); }
+    else if ((key === "delete" || key === "backspace") && selected.size && canEdit) { event.preventDefault(); remove(paths()); }
+  };
+  document.addEventListener("keydown", explorer.keys);
 }
 
 function needFolder() {

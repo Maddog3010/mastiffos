@@ -6,6 +6,7 @@ import shutil
 import stat
 import threading
 import time
+import zipfile
 
 MARKER = ".basalt-daten"
 TRASH = ".papierkorb"
@@ -200,6 +201,119 @@ class Store:
         except OSError as error:
             shutil.rmtree(box, ignore_errors=True)
             raise FileError("Löschen fehlgeschlagen: %s" % error.strerror) from None
+        return ident
+
+    # ---- Verschieben, Kopieren, ZIP -----------------------------------
+    MAX_COPY_ITEMS = 20000
+
+    def _inside(self, folder, source):
+        """Liegt folder in source (oder ist es source selbst)?"""
+        return folder == source or folder.startswith(source.rstrip("/") + "/")
+
+    def move(self, rel, target_rel):
+        """Verschiebt in einen anderen Ordner. Bei gleichem Namen kommt ein Zusatz an den Namen. Gibt den neuen Pfad zurück."""
+        source = self.resolve(rel)
+        if source == self.root or len([p for p in rel.split("/") if p]) < 1:
+            raise FileError("Der Hauptordner kann nicht verschoben werden.")
+        folder = self._directory(target_rel)
+        if self._inside(folder, source):
+            raise FileError("Ein Ordner lässt sich nicht in sich selbst verschieben.")
+        with self._lock:
+            if os.path.dirname(source) == folder:
+                return os.path.relpath(source, self.root)       # schon dort
+            name = self._free_name(folder, os.path.basename(source))
+            try:
+                os.rename(source, os.path.join(folder, name))
+            except OSError as error:
+                raise FileError("Verschieben fehlgeschlagen: %s" % error.strerror) from None
+        return os.path.relpath(os.path.join(folder, name), self.root)
+
+    def _walk_copy(self, source):
+        """Zählt Einträge und Bytes, die ein Kopieren bräuchte (ohne Verknüpfungen und versteckte Dateien)."""
+        count, total = 0, 0
+        stack = [source]
+        while stack:
+            path = stack.pop()
+            info = os.lstat(path)
+            if stat.S_ISLNK(info.st_mode):
+                continue
+            count += 1
+            if count > self.MAX_COPY_ITEMS:
+                raise FileError("Das sind zu viele Dateien für einmal Kopieren.", 413)
+            if stat.S_ISDIR(info.st_mode):
+                with os.scandir(path) as items:
+                    stack.extend(os.path.join(path, i.name) for i in items if not i.name.startswith("."))
+            elif stat.S_ISREG(info.st_mode):
+                total += info.st_size
+        return count, total
+
+    def copy(self, rel, target_rel):
+        """Kopiert in einen Ordner (auch in denselben: dann mit Zusatz im Namen). Gibt den neuen Pfad zurück."""
+        source = self.resolve(rel)
+        if source == self.root:
+            raise FileError("Der Hauptordner kann nicht kopiert werden.")
+        folder = self._directory(target_rel)
+        if os.path.isdir(source) and self._inside(folder, source):
+            raise FileError("Ein Ordner lässt sich nicht in sich selbst kopieren.")
+        count, total = self._walk_copy(source)
+        if total > self.free_bytes() - RESERVE:
+            raise FileError("Nicht genug freier Speicher.", 507)
+        with self._lock:
+            name = self._free_name(folder, os.path.basename(source))
+            target = os.path.join(folder, name)
+            try:
+                self._copy_tree(source, target)
+            except OSError as error:
+                shutil.rmtree(target, ignore_errors=True) if os.path.isdir(target) else None
+                raise FileError("Kopieren fehlgeschlagen: %s" % (error.strerror or "Fehler")) from None
+        return os.path.relpath(target, self.root)
+
+    def _copy_tree(self, source, target):
+        info = os.lstat(source)
+        if stat.S_ISDIR(info.st_mode):
+            os.mkdir(target, 0o770)
+            with os.scandir(source) as items:
+                for item in sorted(items, key=lambda i: i.name):
+                    if item.name.startswith(".") or item.is_symlink():
+                        continue
+                    self._copy_tree(os.path.join(source, item.name), os.path.join(target, item.name))
+        elif stat.S_ISREG(info.st_mode):
+            fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as src, open(target, "xb") as dst:
+                shutil.copyfileobj(src, dst, CHUNK)
+            os.chmod(target, 0o660)
+
+    def zip_to(self, rels, out):
+        """Schreibt die Pfade als ZIP (ohne Komprimierung, schont den Prozessor) in einen Strom. Ohne Verknüpfungen."""
+        sources = []
+        for rel in rels:
+            path = self.resolve(rel)
+            if path == self.root:
+                raise FileError("Der Hauptordner lässt sich nicht als ZIP laden.")
+            sources.append(path)
+        count = 0
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED, allowZip64=True) as archive:
+            for path in sources:
+                base = os.path.dirname(path)
+                stack = [path]
+                while stack:
+                    current = stack.pop()
+                    info = os.lstat(current)
+                    if stat.S_ISLNK(info.st_mode):
+                        continue
+                    arcname = os.path.relpath(current, base)
+                    if stat.S_ISDIR(info.st_mode):
+                        archive.writestr(arcname + "/", b"")
+                        with os.scandir(current) as items:
+                            stack.extend(sorted((os.path.join(current, i.name) for i in items if not i.name.startswith(".")), reverse=True))
+                    elif stat.S_ISREG(info.st_mode):
+                        count += 1
+                        if count > 50000:
+                            raise FileError("Das sind zu viele Dateien für ein ZIP.", 413)
+                        try:
+                            archive.write(current, arcname)
+                        except PermissionError:
+                            continue
 
     def trash_list(self):
         result = []
