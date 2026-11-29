@@ -91,9 +91,12 @@ if [ "$UPDATE" -eq 0 ] || [ -n "$missing" ]; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $PACKAGES
 fi
 
-# Plattenzustand (SMART): optional, ohne läuft alles andere.
-command -v smartctl >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends smartmontools >/dev/null 2>&1 ||
-  warn "smartmontools fehlt. Der Plattenzustand bleibt leer. Nachholen: sudo apt install smartmontools"
+# Plattenzustand (SMART): nur bei der Erstinstallation, nie bei einem Update (apt kann dort minutenlang warten).
+# Optional: ohne smartmontools läuft alles andere.
+if [ "$UPDATE" -eq 0 ] && ! command -v smartctl >/dev/null; then
+  timeout 120 env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends smartmontools >/dev/null 2>&1 ||
+    warn "smartmontools fehlt. Der Plattenzustand bleibt leer. Nachholen: sudo apt install smartmontools"
+fi
 
 # Für die Update-Suche (HTTPS). Fehlt das Netz, läuft alles andere trotzdem.
 if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then

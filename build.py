@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Update-Anzeige: Knopf „Seite neu laden“ und automatisches Neuladen nach 45 Sekunden Ausfall"]
+NOTES = ["Updates warten nicht mehr auf die Paketverwaltung: smartmontools wird nur noch bei der Erstinstallation eingerichtet"]
 
 
 def keep(info):
