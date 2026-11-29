@@ -20,11 +20,11 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Dateien als Explorer: Ordnerbaum, Liste und Kacheln mit Vorschaubildern, Sortierung",
-         "Mehrfachauswahl, Verschieben, Kopieren, Ausschneiden und Einfügen, Ziehen und Ablegen, Tastenkürzel",
-         "Mehrere Dateien oder ganze Ordner als ZIP laden",
-         "Löschen und Verschieben lassen sich direkt rückgängig machen",
-         "Einstellungen passen auch mit Update-Hinweis auf den iPad-Bildschirm"]
+NOTES = ["Freigaben liegen jetzt in „Dateien“ als Karten, mit Rechten, Zeitreise und Netzwerkadresse",
+         "Neuer Reiter USB: Stick oder Kamera nur lesend einbinden, ansehen und mit Prüfsumme auf das NAS importieren",
+         "Neuer Reiter Fotos: Zeitleiste nach Tag, Monat und Jahr, Alben, Favoriten, Suche, Doppelte, EXIF-Angaben",
+         "Neuer Reiter Apps: iCloud-Fotos herunterladen (nur lesen), iPhone-App-Kopplung, weitere Apps folgen",
+         "Weniger Reiter: Gesundheit und Prüfung stehen unter Speicher"]
 
 
 def keep(info):

@@ -23,6 +23,9 @@ from .mail import Mailer
 from .meldungen import Taeglich
 from .platten import Platten
 from .power import Power
+from .usb import Usb
+from .fotos import Fotos
+from .icloud import ICloud
 from .shares import Shares
 from .update import Updates
 from .online import Search
@@ -148,6 +151,9 @@ class App:
         self.zeitreise = Zeitreise(cfg, self.store)
         self.verlauf = prognose.Verlauf(os.path.join(cfg["state_dir"], "speicherverlauf.json"))
         self.geraete = Geraete(cfg["state_dir"])
+        self.usb = Usb(cfg, self.store)
+        self.fotos = Fotos(cfg, self.store)
+        self.icloud = ICloud(cfg, self.store)
         self.gemeldet = Taeglich(os.path.join(cfg["state_dir"], "gemeldet.json"))
         self.monitor = system.Monitor()
         self.tls = Tls(cfg["tls_dir"])
@@ -228,6 +234,7 @@ class App:
 
     # ---- Hintergrundarbeit: Verlauf festhalten, Platten und Zeitreise beobachten ----
     def wartung(self):
+        self.icloud.tick()
         if self.store.available():
             disk = system.disk(self.store.root)
             if disk:
@@ -548,6 +555,23 @@ class Handler(BaseHTTPRequestHandler):
             self.json(app.platten.overview())
         elif path == "/api/gesundheit":
             self.json(app.health())
+        elif path == "/api/icloud":
+            self.json(app.icloud.status())
+        elif path == "/api/fotos":
+            self.json(app.fotos.listing(query.get("ansicht", "monat"), query.get("art", "alle"), query.get("q", ""),
+                                        query.get("album", "")))
+        elif path == "/api/fotos/detail":
+            self.json(app.fotos.detail(query.get("pfad", "")))
+        elif path == "/api/fotos/doppelte":
+            self.json(app.fotos.duplicates())
+        elif path == "/api/fotos/vorschau":
+            rel = query.get("pfad", "")
+            thumb = app.fotos.thumbnail(rel) if query.get("klein") == "1" else None
+            self._send_file(thumb or app.store.resolve(rel), True)
+        elif path == "/api/usb":
+            self.json(app.usb.overview())
+        elif path == "/api/usb/ordner":
+            self.json(app.usb.browse(query.get("geraet", ""), query.get("pfad", ""), query.get("ziel") if "ziel" in query else None))
         elif path == "/api/geraete":
             self.json({"geraete": app.geraete.listing(), "kopplung": app.geraete.pending()})
         elif path == "/api/zeitreise":
@@ -730,7 +754,7 @@ class Handler(BaseHTTPRequestHandler):
                        user=access.name)
             self.json({"ok": True})
             return
-        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/geraete/")):
+        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/")):
             self._admin_actions(access, path, data)
             return
         if path in ("/api/move", "/api/copy", "/api/delete-many"):
@@ -912,6 +936,75 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("Kopplungscode für ein neues Gerät erzeugt", user=access.name)
             self.json({"code": "%s-%s" % (code[:5], code[5:]), "ablauf": expires, "adresse": uri,
                        "qr": ["".join("1" if cell else "0" for cell in row) for row in matrix]})
+            return
+        if path in ("/api/usb/einbinden", "/api/usb/loesen", "/api/usb/auswerfen"):
+            word = path.rsplit("/", 1)[1]
+            app.usb.request(word, self._text(data, "geraet"))
+            self.audit("USB-Datenträger %s: %s" % ({"einbinden": "einbinden", "loesen": "lösen", "auswerfen": "auswerfen"}[word],
+                                                    self._text(data, "geraet")), user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/usb/import":
+            target = self._text(data, "ziel").strip("/")
+            access.require(target, write=True, inside=True)
+            if not target:
+                raise FileError("Bitte einen Ordner in einer Freigabe wählen.")
+            count, size = app.usb.start_import(self._text(data, "geraet"), data.get("pfade"), target,
+                                               only_new=data.get("nur_neue") is not False,
+                                               only_media=bool(data.get("nur_medien")))
+            self.audit("USB-Import gestartet: %d Dateien nach /%s" % (count, target), user=access.name)
+            self.json({"ok": True, "dateien": count, "bytes": size})
+            return
+        if path == "/api/icloud/anmelden":
+            result = app.icloud.sign_in(self._text(data, "apple_id"), self._text(data, "passwort")[:256])
+            self.audit("iCloud-Anmeldung %s" % ("braucht Code" if result == "code" else "erfolgreich"), user=access.name)
+            self.json({"ok": True, "code_noetig": result == "code"})
+            return
+        if path == "/api/icloud/code":
+            app.icloud.enter_code(self._text(data, "code"))
+            self.audit("iCloud verbunden", user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/icloud/einstellung":
+            target = self._text(data, "ziel").strip("/")
+            access.require(target, write=True)
+            if not target:
+                raise FileError("Bitte einen Ordner in einer Freigabe wählen.")
+            app.icloud.configure(target, data.get("nur_neue") is not False, data.get("videos") is not False,
+                                 self._text(data, "plan") or "aus")
+            self.json({"ok": True})
+            return
+        if path == "/api/icloud/abbrechen":
+            app.icloud.cancel_login()
+            self.json({"ok": True})
+            return
+        if path == "/api/icloud/abrufen":
+            app.icloud.start_sync()
+            self.audit("iCloud-Abruf gestartet", user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/icloud/abmelden":
+            app.icloud.sign_out()
+            self.audit("iCloud getrennt", "warnung", user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/fotos/einstellung":
+            app.fotos.set_folder(self._text(data, "ordner"))
+            self.audit("Foto-Ordner festgelegt: /%s" % self._text(data, "ordner").strip("/"), user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/fotos/scannen":
+            app.fotos.scan()
+            self.json({"ok": True})
+            return
+        if path == "/api/fotos/favorit":
+            app.fotos.favorite(self._text(data, "pfad"), bool(data.get("an")))
+            self.json({"ok": True})
+            return
+        if path == "/api/fotos/album":
+            app.fotos.album(self._text(data, "name"), self._paths(data.get("pfade")) if data.get("pfade") else [],
+                            remove=bool(data.get("entfernen")), delete=bool(data.get("loeschen")))
+            self.json({"ok": True})
             return
         if path == "/api/geraete/abbrechen":
             app.geraete.cancel()
