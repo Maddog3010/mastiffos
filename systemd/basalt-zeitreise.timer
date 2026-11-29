@@ -1,0 +1,10 @@
+[Unit]
+Description=MastiffOS: stündlich Schnappschüsse
+
+[Timer]
+OnBootSec=5min
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

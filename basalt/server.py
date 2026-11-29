@@ -12,18 +12,22 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlsplit
 
-from . import backup, config, system
+from . import backup, config, gesundheit, prognose, qr, system
 from .access import Access
 from .auth import Auth
 from .checks import Checker
 from .events import ARTEN, Events
 from .files import CHUNK, FileError, Store
+from .geraete import Geraete, pairing_uri
 from .mail import Mailer
+from .meldungen import Taeglich
+from .platten import Platten
 from .power import Power
 from .shares import Shares
 from .update import Updates
 from .online import Search
 from .users import ADMIN, MAIN, USER, Users
+from .zeitreise import Zeitreise
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
@@ -40,9 +44,14 @@ SCAN_SECONDS = 300
 ROLE_TEXT = {"admin": "Administrator", "benutzer": "Benutzer"}
 CA_PATH = "/mastiffos-zertifikat.crt"        # öffentlich: nur das Zertifikat der Zertifizierungsstelle
 # Nur das dürfen normale Benutzer. Alles andere ist Administratoren vorbehalten.
-USER_GET = {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download"}
+USER_GET = {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/zeitreise/freigaben",
+            "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei"}
 USER_POST = {"/api/upload", "/api/folder", "/api/rename", "/api/delete", "/api/trash/restore",
-             "/api/trash/net-restore", "/api/password", "/api/logout"}
+             "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck"}
+
+
+def _percent(part, whole):
+    return round(part * 100 / whole) if whole else 0
 
 
 def allowed_client(host):
@@ -135,6 +144,11 @@ class App:
         self.online = Search(cfg, self.updates, log=self.events.add)
         self.checks = Checker(self.store, cfg["state_dir"], log=self.events.add)
         self.power = Power(cfg, self.updates)
+        self.platten = Platten(cfg)
+        self.zeitreise = Zeitreise(cfg, self.store)
+        self.verlauf = prognose.Verlauf(os.path.join(cfg["state_dir"], "speicherverlauf.json"))
+        self.geraete = Geraete(cfg["state_dir"])
+        self.gemeldet = Taeglich(os.path.join(cfg["state_dir"], "gemeldet.json"))
         self.monitor = system.Monitor()
         self.tls = Tls(cfg["tls_dir"])
         self.encrypted = False              # setzt main(), sobald die verschlüsselte Oberfläche läuft
@@ -168,7 +182,91 @@ class App:
             volumes[0]["zweck"] = "System und Daten"
         return {"volumes": volumes, "container": container,
                 "laufwerke": None if container else system.block_devices(),
-                "datentraeger_da": self.store.available()}
+                "datentraeger_da": self.store.available(),
+                "platten": self.platten.overview(), "prognose": self.forecast()}
+
+    def forecast(self):
+        disk = system.disk(self.store.root) if self.store.available() else None
+        if not disk:
+            return {"zustand": "unbekannt", "tage": None, "pro_tag": None}
+        return prognose.forecast(self.verlauf.points(), disk["gesamt"])
+
+    def health(self):
+        """Gesundheitsring: sammelt die Tatsachen und lässt gesundheit.py rechnen."""
+        disk = system.disk(self.store.root) if self.store.available() else None
+        cert = _read_json(os.path.join(self.cfg["status_dir"], "zertifikat.json")) or {}
+        mail = self.mailer.configured()
+        day_ago = time.time() - 86400
+        errors = sum(1 for e in self.events.recent("fehler", 100) if e.get("t", 0) >= day_ago)
+        zeit = self.zeitreise.overview(sizes=False)
+        facts = {"container": system.machine()["art"] == "container", "platten": self.platten.overview(),
+                 "zeitreise": zeit, "pruefung": self.checks.summary(),
+                 "belegt_prozent": _percent(disk["belegt"], disk["gesamt"]) if disk else None,
+                 "prognose": self.forecast(), "https": self.encrypted, "zertifikat_ablauf": cert.get("server_ablauf"),
+                 "ungenutzte_geraete": len(self.geraete.unused()), "neue_version": self.online.available(),
+                 "strom": self.monitor.power, "temperatur": system.temperature(),
+                 "auto_suche": self.online.overview().get("auto"), "mail": mail, "fehler_24h": errors}
+        return gesundheit.bewerten(facts)
+
+    def app_status(self):
+        """Was die iOS-App sehen darf: nur Lesbares, keine Dateinamen."""
+        health = self.health()
+        disk = system.disk(self.store.root) if self.store.available() else None
+        platten = self.platten.overview()
+        zeit = self.zeitreise.overview(sizes=False)
+        return {"version": config.VERSION, "hostname": self.hostname, "laufzeit": system.uptime(),
+                "gesundheit": {"punkte": health["punkte"], "stufe": health["stufe"], "text": health["text"],
+                               "offen": [{"stufe": c["stufe"], "titel": c["titel"], "text": c["text"]} for c in health["offen"]]},
+                "speicher": {"gesamt": disk["gesamt"], "frei": disk["frei"], "belegt": disk["belegt"]} if disk else None,
+                "prognose": self.forecast(),
+                "platten": [{"modell": p.get("modell"), "art": p.get("art"), "zustand": p.get("zustand"),
+                             "temperatur": p.get("temperatur")} for p in platten["platten"]],
+                "zeitreise": {"aktiv": zeit["einstellungen"]["aktiv"],
+                              "freigaben": [{"name": f["name"], "anzahl": f["anzahl"], "letzter": f["letzter"]}
+                                            for f in zeit["freigaben"] if f["an"]]},
+                "ereignisse": [e for e in self.events.recent(None, 20)]}
+
+    # ---- Hintergrundarbeit: Verlauf festhalten, Platten und Zeitreise beobachten ----
+    def wartung(self):
+        if self.store.available():
+            disk = system.disk(self.store.root)
+            if disk:
+                self.verlauf.add(disk["belegt"])
+        keys = set()
+        for disk in self.platten.overview()["platten"]:
+            if disk.get("zustand") not in ("beobachten", "kritisch"):
+                continue
+            key = "platte:%s:%s" % (disk.get("kennung") or disk.get("geraet"), disk["zustand"])
+            keys.add(key)
+            critical = disk["zustand"] == "kritisch"
+            if self.gemeldet.due(key, 12 if critical else 24):
+                note = disk["hinweise"][0]["text"] if disk.get("hinweise") else ""
+                self.events.add("fehler" if critical else "warnung",
+                                "Platte %s: %s" % (disk.get("modell") or disk.get("geraet"), note), mail=True)
+        self.gemeldet.keep_only("platte:", keys)
+        keys = set()
+        zeit = self.zeitreise.overview(sizes=False)
+        for share in zeit["freigaben"]:
+            if share["an"] and share.get("ergebnis") == "fehler":
+                key = "zeit:" + share["name"]
+                keys.add(key)
+                if self.gemeldet.due(key, 24):
+                    self.events.add("warnung", "Zeitreise für „%s“: %s" % (share["name"], share.get("meldung") or "Fehler"),
+                                    mail=True)
+        if zeit["veraltet"]:
+            keys.add("zeit:lauf")
+            if self.gemeldet.due("zeit:lauf", 24):
+                self.events.add("warnung", "Zeitreise: Seit Stunden gab es keinen Lauf. Zeitgeber „basalt-zeitreise“ prüfen.",
+                                mail=True)
+        self.gemeldet.keep_only("zeit:", keys)
+
+    def wartung_schleife(self):
+        while True:
+            try:
+                self.wartung()
+            except Exception as error:      # Wartung darf den Dienst nie beenden
+                print("Wartungsfehler:", error, file=sys.stderr)
+            time.sleep(300)
 
     def security(self):
         """Angaben zur verschlüsselten Verbindung für Einstellungen und Übersicht."""
@@ -371,10 +469,29 @@ class Handler(BaseHTTPRequestHandler):
                        "benutzer": user["name"] if user else None, "rolle": user["rolle"] if user else None,
                        "verschluesselt": self.secure, "https": self.app.encrypted,
                        "https_port": self.app.cfg["https_port"]})
+        elif path.startswith("/api/app/"):
+            self._get_app(path)
         elif not path.startswith("/api/"):
             self.fail("Nicht gefunden.", 404)
         else:
             self._get_api(path, query)
+
+    def _device(self):
+        """Gekoppeltes Gerät (Geräteschlüssel im Kopf „Authorization“) oder None. Nur über HTTPS."""
+        if not self.secure:
+            raise FileError("Die App-Schnittstelle gibt es nur über die verschlüsselte Verbindung (HTTPS).", 403)
+        header = self.headers.get("Authorization", "")
+        return self.app.geraete.check(header[7:].strip() if header.startswith("Bearer ") else "")
+
+    def _get_app(self, path):
+        """Nur lesen, nur Zusammenfassungen, keine Dateinamen. Für die iOS-App."""
+        device = self._device()
+        if not device:
+            self.fail("Dieses Gerät ist nicht gekoppelt.", 401)
+        elif path == "/api/app/status":
+            self.json(dict(self.app.app_status(), geraet=device["name"]))
+        else:
+            self.fail("Nicht gefunden.", 404)
 
     def _access(self):
         user = self.app.auth.check(self.token())
@@ -427,6 +544,32 @@ class Handler(BaseHTTPRequestHandler):
             self.json(app.mailer.public())
         elif path == "/api/storage":
             self.json(self.app.storage())
+        elif path == "/api/platten":
+            self.json(app.platten.overview())
+        elif path == "/api/gesundheit":
+            self.json(app.health())
+        elif path == "/api/geraete":
+            self.json({"geraete": app.geraete.listing(), "kopplung": app.geraete.pending()})
+        elif path == "/api/zeitreise":
+            self.json(app.zeitreise.overview())
+        elif path == "/api/zeitreise/freigaben":
+            mine = {n: r for n, r in access.visible()}
+            overview = app.zeitreise.overview(sizes=False)
+            self.json({"freigaben": [dict(f, recht="schreiben" if access.admin else mine[f["name"]])
+                                     for f in overview["freigaben"] if f["anzahl"] and (access.admin or f["name"] in mine)]})
+        elif path == "/api/zeitreise/punkte":
+            access.require(query.get("freigabe", ""))
+            self.json({"punkte": app.zeitreise.points(query.get("freigabe", ""))})
+        elif path == "/api/zeitreise/ordner":
+            access.require(query.get("freigabe", ""))
+            self.json(app.zeitreise.browse(query.get("freigabe", ""), query.get("punkt", ""), query.get("pfad", "")))
+        elif path == "/api/zeitreise/unterschiede":
+            access.require(query.get("freigabe", ""))
+            self.json(app.zeitreise.differences(query.get("freigabe", ""), query.get("punkt", "")))
+        elif path == "/api/zeitreise/datei":
+            access.require(query.get("freigabe", ""))
+            real = app.zeitreise.file_path(query.get("freigabe", ""), query.get("punkt", ""), query.get("pfad", ""))
+            self._send_file(real, query.get("ansicht") == "1")
         elif path == "/api/updates":
             self.json(dict(self.app.updates.overview(), suche=self.app.online.overview()))
         elif path == "/api/check":
@@ -438,7 +581,9 @@ class Handler(BaseHTTPRequestHandler):
             self.fail("Nicht gefunden.", 404)
 
     def _download(self, rel, preview):
-        real = self.app.store.resolve(rel)
+        self._send_file(self.app.store.resolve(rel), preview)
+
+    def _send_file(self, real, preview):
         if not os.path.isfile(real):
             raise FileError("Nur Dateien können heruntergeladen werden.")
         name = os.path.basename(real)
@@ -491,6 +636,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.audit("Falsches Passwort für „%s“" % name, "anmeldung", once=("falsch:" + address, 10))
                 self.fail("Benutzername oder Passwort stimmt nicht.", 401)
             return
+        if path == "/api/app/koppeln":
+            if not self.secure:
+                raise FileError("Das Koppeln geht nur über die verschlüsselte Verbindung (HTTPS).", 403)
+            body = self._body()
+            token, ident, admin = app.geraete.pair(self._text(body, "code"), self._text(body, "name"))
+            self.audit("Gerät „%s“ wurde gekoppelt" % self._text(body, "name").strip()[:40], user=admin, mail=True)
+            self.json({"schluessel": token, "id": ident, "hostname": app.hostname, "version": config.VERSION})
+            return
         access = self._access()
         if not access:
             raise FileError("Bitte anmelden.", 401)
@@ -541,8 +694,38 @@ class Handler(BaseHTTPRequestHandler):
                        user=access.name)
             self.json({"ok": True})
             return
-        if path.startswith(("/api/backup/", "/api/mail/", "/api/power")):
+        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/geraete/")):
             self._admin_actions(access, path, data)
+            return
+        if path == "/api/zeitreise/zurueck":
+            share = self._text(data, "freigabe")
+            access.require(share, write=True)
+            result = app.zeitreise.restore(share, self._text(data, "punkt"), self._text(data, "pfad"))
+            self.audit("Aus der Zeitreise zurückgeholt: %d Datei(en) in „%s“" % (result["dateien"], share), user=access.name)
+            app.dirty = True
+            self.json(dict(result, ok=True))
+            return
+        if path == "/api/zeitreise/einstellungen":
+            app.zeitreise.save_settings(data)
+            now = app.zeitreise.settings()
+            self.audit("Zeitreise %s (%d Freigabe(n))" % ("eingeschaltet" if now["aktiv"] else "ausgeschaltet",
+                                                          len(now["freigaben"])), user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/zeitreise/jetzt":
+            app.zeitreise.request_now()
+            self.audit("Schnappschuss von Hand angefordert", user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/platten/test":
+            app.platten.request_test(self._text(data, "art"))
+            self.audit("Plattentest angefordert (%s)" % self._text(data, "art"), user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/platten/einstellungen":
+            app.platten.save_settings(data)
+            self.audit("Einstellungen der Plattenüberwachung geändert", user=access.name)
+            self.json({"ok": True})
             return
         if path == "/api/updates/discard":
             if app.updates.running():
@@ -654,6 +837,28 @@ class Handler(BaseHTTPRequestHandler):
             app.power.request(action)
             self.audit("%s wurde angefordert" % {"neustart": "Neustart", "herunterfahren": "Herunterfahren"}[action],
                        "warnung", user=access.name, mail=True)
+            self.json({"ok": True})
+            return
+        if path == "/api/geraete/koppeln-start":
+            self._confirm(access, self._text(data, "passwort"))
+            if not app.encrypted:
+                raise FileError("Koppeln geht nur mit verschlüsselter Oberfläche (HTTPS).", 409)
+            code, expires = app.geraete.start(access.name)
+            cert = _read_json(os.path.join(app.cfg["status_dir"], "zertifikat.json")) or {}
+            uri = pairing_uri(app.hostname + ".local", system.address(), app.cfg["https_port"],
+                              cert.get("ca_fingerabdruck") or "", code)
+            matrix = qr.encode(uri)
+            self.audit("Kopplungscode für ein neues Gerät erzeugt", user=access.name)
+            self.json({"code": "%s-%s" % (code[:5], code[5:]), "ablauf": expires, "adresse": uri,
+                       "qr": ["".join("1" if cell else "0" for cell in row) for row in matrix]})
+            return
+        if path == "/api/geraete/abbrechen":
+            app.geraete.cancel()
+            self.json({"ok": True})
+            return
+        if path == "/api/geraete/entfernen":
+            name = app.geraete.remove(self._text(data, "id"))
+            self.audit("Gerät „%s“ wurde entfernt" % name, "warnung", user=access.name, mail=True)
             self.json({"ok": True})
             return
         raise FileError("Nicht gefunden.", 404)
@@ -833,6 +1038,7 @@ def main():
     app.checks.start()                  # setzt auch unterbrochene Prüfungen fort
     app.online.start()                  # sucht täglich nach neuen Versionen, abschaltbar
     app.shares.request_apply()          # nach jedem Start Samba abgleichen
+    threading.Thread(target=app.wartung_schleife, daemon=True).start()
     if app.tls.ready():
         app.encrypted = True
         server = Server((cfg["bind"], cfg["https_port"]), app, app.tls)

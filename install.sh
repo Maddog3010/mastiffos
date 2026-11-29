@@ -91,6 +91,10 @@ if [ "$UPDATE" -eq 0 ] || [ -n "$missing" ]; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $PACKAGES
 fi
 
+# Plattenzustand (SMART): optional, ohne läuft alles andere.
+command -v smartctl >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends smartmontools >/dev/null 2>&1 ||
+  warn "smartmontools fehlt. Der Plattenzustand bleibt leer. Nachholen: sudo apt install smartmontools"
+
 # Für die Update-Suche (HTTPS). Fehlt das Netz, läuft alles andere trotzdem.
 if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates >/dev/null 2>&1 ||
@@ -201,6 +205,8 @@ systemctl enable --now smbd
 systemctl enable --now basalt-freigaben.path
 systemctl enable --now basalt-update.path
 systemctl enable --now basalt-power.path
+systemctl enable --now basalt-platten.path basalt-platten.timer
+systemctl enable --now basalt-zeitreise.path basalt-zeitreise.timer
 systemctl enable --now basalt-zertifikat.timer
 systemctl enable basalt.service
 systemctl reset-failed basalt.service 2>/dev/null || true   # sonst kann ein Rücksetzen blockiert sein

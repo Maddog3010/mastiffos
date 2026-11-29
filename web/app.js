@@ -172,9 +172,9 @@ function showLogin() {
 // ---------- Rahmen ----------
 let main, deviceInfo, deviceState, navLinks, searchBox, filePicker;
 let current = "";      // Ordner, in den hochgeladen wird
-const TABS = [["uebersicht", "Übersicht"], ["speicher", "Speicher"], ["dateien", "Dateien"], ["freigaben", "Freigaben"], ["benutzer", "Benutzer"], ["pruefung", "Prüfung"], ["protokoll", "Protokoll"],
+const TABS = [["uebersicht", "Übersicht"], ["gesundheit", "Gesundheit"], ["speicher", "Speicher"], ["dateien", "Dateien"], ["zeitreise", "Zeitreise"], ["freigaben", "Freigaben"], ["benutzer", "Benutzer"], ["geraete", "Geräte"], ["pruefung", "Prüfung"], ["protokoll", "Protokoll"],
   [null, "Docker"], [null, "VMs"], [null, "Apps"], ["einstellungen", "Einstellungen"]];
-const USER_TABS = [["uebersicht", "Start"], ["dateien", "Dateien"], ["konto", "Mein Konto"]];
+const USER_TABS = [["uebersicht", "Start"], ["dateien", "Dateien"], ["zeitreise", "Zeitreise"], ["konto", "Mein Konto"]];
 function buildShell() {
   deviceInfo = h("small", {}, hostname);
   deviceState = h("div", { class: "state" });
@@ -373,6 +373,7 @@ function duration(seconds) {
 // ---------- Speicher ----------
 async function storagePage(token) {
   const [data, status] = await Promise.all([api("/api/storage"), api("/api/status")]);
+  const reload = () => { if (token === view) route(); };
   if (token !== view) return;
   deviceBox(status);
   const volumes = data.volumes.filter(v => v.gesamt).map(v => h("tr", {}, h("td", {}, h("b", {}, v.zweck)), h("td", {}, h("code", {}, v.geraet || "–")), h("td", {}, v.format || "–"),
@@ -385,6 +386,7 @@ async function storagePage(token) {
   show(main, h("h1", {}, "Speicher"), data.datentraeger_da ? null : h("div", { class: "banner bad" }, "Das Datenlaufwerk ist nicht verfügbar."),
     card("", "Belegung", null, table(["Zweck", "Gerät", "Dateisystem", "Größe", "Belegt", "Frei"], volumes)),
     card("pane", "Laufwerke", h("span", { class: "muted small" }, "nur Anzeige, es wird nichts verändert"), disks),
+    forecastCard(data.prognose), disksCard(data.platten, reload),
     card("", "Array und Parität", h("span", { class: "muted small" }, "noch nicht vorhanden"), h("div", { class: "muted" }, "Parität und Spiegelung kommen in einer späteren Version. Zurzeit schützt MastiffOS nicht vor dem Ausfall eines Laufwerks. Die Dateiprüfung findet Schäden, repariert sie aber nicht.")));
 }
 
@@ -926,6 +928,158 @@ async function trash(token) {
     h("div", { class: "muted small" }, "Der Papierkorb leert sich nicht von selbst." + (isAdmin() ? "" : " Leeren kann ihn nur ein Administrator.")));
 }
 
+// ---------- Gesundheit, Platten, Zeitreise, Geräte (0.8.0) ----------
+const LEVEL_TEXT = { sehr_gut: "Sehr gut", gut: "Gut", mittel: "Mittel", schlecht: "Schlecht" };
+function ring(points, level, big) {
+  const ns = "http://www.w3.org/2000/svg", radius = 52, length = 2 * Math.PI * radius;
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 120 120"); svg.setAttribute("class", "ring " + level + (big ? " big" : "")); svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Gesundheit " + points + " von 100");
+  const circle = cls => { const c = document.createElementNS(ns, "circle"); for (const [k, v] of Object.entries({ cx: 60, cy: 60, r: radius, class: cls })) c.setAttribute(k, v); return c; };
+  const arc = circle("arc");
+  arc.setAttribute("stroke-dasharray", (length * points / 100).toFixed(1) + " " + length.toFixed(1));
+  arc.setAttribute("transform", "rotate(-90 60 60)");
+  const text = document.createElementNS(ns, "text");
+  for (const [k, v] of Object.entries({ x: 60, y: 68, "text-anchor": "middle", class: "num" })) text.setAttribute(k, v);
+  text.textContent = String(points);
+  svg.append(circle("track"), arc, text);
+  return svg;
+}
+const TARGET = { speicher: "#speicher", einstellungen: "#einstellungen", benutzer: "#benutzer", freigaben: "#freigaben", pruefung: "#pruefung", zeitreise: "#zeitreise", geraete: "#geraete", protokoll: "#protokoll" };
+async function healthPage(token) {
+  const data = await api("/api/gesundheit");
+  if (token !== view) return;
+  const areas = data.bereiche.map(a => h("div", { class: "kv" }, h("span", {}, a.name), h("span", {}, a.erreicht + " / " + a.max)));
+  const open = data.offen.map(c => h("div", { class: "todo " + c.stufe }, icon("alert", 18),
+    h("div", {}, h("b", {}, c.titel), h("div", { class: "muted small" }, c.text), c.ziel && TARGET[c.ziel] ? h("a", { class: "small", href: TARGET[c.ziel] }, "Jetzt ansehen") : null)));
+  const all = data.bereiche.flatMap(a => a.pruefungen).filter(c => c.stufe === "ok" || c.stufe === "info").map(c => h("div", { class: "kv" }, h("span", {}, c.titel), h("span", { class: "muted" }, c.stufe === "info" ? "Hinweis" : "in Ordnung")));
+  show(main, h("h1", {}, "Gesundheit"),
+    h("div", { class: "dash" }, card("healthcard", LEVEL_TEXT[data.stufe] || "Gesundheit", null, h("div", { class: "ringbox" }, ring(data.punkte, data.stufe, true), h("div", {}, h("b", {}, data.text), h("div", { class: "muted small" }, data.anzahl_offen ? count(data.anzahl_offen, "offener Punkt", "offene Punkte") : "Nichts zu tun")))),
+      card("", "Bereiche", null, h("div", { class: "rows" }, areas)),
+      card("span2", "Das solltest du tun", null, open.length ? h("div", { class: "todos" }, open) : h("div", { class: "empty" }, "Alles in Ordnung.")),
+      all.length ? card("", "In Ordnung", null, h("div", { class: "rows" }, all)) : null));
+}
+
+const DISK_STATE = { gesund: ["ok", "Gesund"], beobachten: ["warn", "Beobachten"], kritisch: ["bad", "Kritisch"], unbekannt: ["muted", "Unbekannt"] };
+function disksCard(p, reload) {
+  const start = async kind => { try { await api("/api/platten/test", { art: kind }); toast("Test angefordert. Das Ergebnis erscheint nach einigen Minuten."); setTimeout(reload, 4000); } catch (error) { report(error); } };
+  const body = [];
+  if (!p.vorhanden) body.push(h("div", { class: "empty" }, "Noch keine Messung. Sie läuft alle 30 Minuten."));
+  else if (!p.smartctl) body.push(h("div", { class: "muted" }, "smartctl ist nicht installiert oder nicht erreichbar. Auf dem Raspberry Pi: sudo apt install smartmontools."));
+  else if (!p.platten.length) body.push(h("div", { class: "empty" }, "Keine Platte meldet Werte."));
+  for (const d of p.platten) {
+    const [cls, label] = DISK_STATE[d.zustand] || DISK_STATE.unbekannt;
+    body.push(h("div", { class: "disk" }, h("div", { class: "cardhead" }, h("b", {}, (d.modell || d.geraet) + (d.seriennummer_ende ? " · …" + d.seriennummer_ende : "")), h("span", { class: "pill " + cls }, label)),
+      h("div", { class: "muted small" }, [d.art, d.groesse ? size(d.groesse) : null, d.temperatur !== null && d.temperatur !== undefined ? d.temperatur + " °C" : null, d.jahre !== null && d.jahre !== undefined ? decimal.format(d.jahre) + " Jahre in Betrieb" : null].filter(Boolean).join(" · ")),
+      (d.hinweise || []).map(n => h("div", { class: "small " + (n.stufe === "gesund" ? "muted" : "") }, n.text)),
+      d.schlaeft ? h("div", { class: "muted small" }, "Die Platte schläft, die Werte sind vom letzten Mal.") : null,
+      d.test_laeuft ? h("div", { class: "muted small" }, "Ein Selbsttest läuft.") : null));
+  }
+  const buttons = isAdmin() && p.smartctl ? h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => start("kurz") }, "Kurztest starten"), h("button", { class: "btn", onclick: () => start("lang") }, "Langtest starten")) : null;
+  return card("pane", "Plattenzustand", p.zeit ? h("span", { class: "muted small" }, "gemessen " + when(p.zeit)) : null, body, buttons);
+}
+function forecastCard(f) {
+  let text;
+  if (!f) text = "Noch zu wenige Messwerte. Die Prognose erscheint nach einigen Tagen.";
+  else if (f.zustand === "voll") text = "Der Speicher ist praktisch voll.";
+  else if (f.zustand === "waechst_nicht") text = "Der belegte Platz wächst zurzeit nicht.";
+  else text = "Bei jetzigem Tempo (" + size(f.pro_tag) + " pro Tag) ist der Speicher in etwa " + count(f.tage, "Tag", "Tagen") + " voll.";
+  return card("", "Prognose", null, h("div", {}, text));
+}
+
+const STATE_TEXT = { geaendert: "geändert", geloescht: "gelöscht", gleich: "" };
+async function timePage(token, rest) {
+  const list = (await api("/api/zeitreise/freigaben")).freigaben;
+  if (token !== view) return;
+  const admin = isAdmin() ? await api("/api/zeitreise") : null;
+  if (token !== view) return;
+  const [share = "", point = "", ...path] = rest.map(decodeURIComponent);
+  const here = path.join("/");
+  const settingsCard = admin ? timeSettings(admin) : null;
+  const chooser = list.length ? h("div", { class: "rows" }, list.map(f => h("div", { class: "kv" }, h("a", { href: "#zeitreise/" + encodeURIComponent(f.name) }, f.name),
+    h("span", { class: "muted" }, count(f.anzahl, "Zeitpunkt", "Zeitpunkte") + (f.letzter ? ", zuletzt " + when(f.letzter) : ""))))) : h("div", { class: "empty" }, "Es gibt noch keine gesicherten Zeitpunkte." + (isAdmin() ? " Schalte unten die Zeitreise ein." : ""));
+  if (!share) return show(main, h("h1", {}, "Zeitreise"), card("", "Freigabe wählen", null, chooser), settingsCard);
+  const meta = list.find(f => f.name === share);
+  if (!meta) return show(main, h("h1", {}, "Zeitreise"), h("div", { class: "banner bad" }, "Diese Freigabe gibt es nicht oder du hast keinen Zugriff."), h("a", { href: "#zeitreise" }, "Zurück"));
+  const points = (await api("/api/zeitreise/punkte?freigabe=" + encodeURIComponent(share))).punkte;
+  if (token !== view) return;
+  const when2 = p => new Date(p.zeit * 1000).toLocaleString("de-DE", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const picker = h("div", { class: "points" }, points.map(p => h("a", { class: "point" + (p.id === point ? " on" : ""), href: "#zeitreise/" + encodeURIComponent(share) + "/" + encodeURIComponent(p.id) }, when2(p))));
+  const crumbs = [h("a", { href: "#zeitreise" }, "Zeitreise"), " / ", h("a", { href: "#zeitreise/" + encodeURIComponent(share) + (point ? "/" + encodeURIComponent(point) : "") }, share)];
+  path.forEach((part, i) => crumbs.push(" / ", h("a", { href: "#zeitreise/" + encodeURIComponent(share) + "/" + encodeURIComponent(point) + "/" + path.slice(0, i + 1).map(encodeURIComponent).join("/") }, part)));
+  let listing = h("div", { class: "empty" }, "Wähle oben einen Zeitpunkt.");
+  let diff = null;
+  if (point) {
+    const query = "freigabe=" + encodeURIComponent(share) + "&punkt=" + encodeURIComponent(point);
+    const [dir, changes] = await Promise.all([api("/api/zeitreise/ordner?" + query + "&pfad=" + encodeURIComponent(here)), here ? Promise.resolve(null) : api("/api/zeitreise/unterschiede?" + query)]);
+    if (token !== view) return;
+    const canWrite = meta.recht === "schreiben";
+    const restore = async (name, folder) => {
+      const target = join(here, name);
+      ask({ title: (folder ? "Ordner „" : "Datei „") + name + "“ zurückholen?", text: "Eine bestehende Datei wird nie überschrieben. Die alte Fassung kommt mit einem Zusatz im Namen neben die aktuelle.", confirm: "Zurückholen",
+        action: async () => { const r = await api("/api/zeitreise/zurueck", { freigabe: share, punkt: point, pfad: target }); toast(count(r.dateien, "Datei", "Dateien") + " zurückgeholt."); } });
+    };
+    const rows = dir.eintraege.map(e => h("tr", {}, h("td", {}, e.ordner ? h("a", { href: "#zeitreise/" + encodeURIComponent(share) + "/" + encodeURIComponent(point) + "/" + join(here, e.name).split("/").map(encodeURIComponent).join("/") }, "📁 " + e.name) : h("span", {}, e.name)),
+      h("td", { class: "optional" }, e.ordner ? "" : size(e.groesse)), h("td", { class: "muted" }, STATE_TEXT[e.status] || ""),
+      h("td", { class: "right" }, e.ordner ? null : h("a", { class: "btn", href: "/api/zeitreise/datei?" + query + "&pfad=" + encodeURIComponent(join(here, e.name)) }, icon("download", 16), "Laden"),
+        canWrite ? h("button", { class: "btn", onclick: () => restore(e.name, e.ordner) }, "Zurückholen") : null)));
+    listing = dir.eintraege.length ? h("div", { class: "scroll" }, h("table", {}, h("tr", {}, ["Name", "Größe", "Heute", ""].map(t => h("th", { class: t === "Größe" ? "optional" : "" }, t))), rows)) : h("div", { class: "empty" }, "Der Ordner war damals leer.");
+    if (changes) diff = h("div", { class: "muted small" }, "Seit diesem Zeitpunkt: " + count(changes.geaendert, "Datei", "Dateien") + " geändert, " + count(changes.geloescht, "Datei", "Dateien") + " gelöscht" + (changes.unvollstaendig ? " (Zählung unvollständig)" : "") + ".");
+  }
+  show(main, h("h1", {}, "Zeitreise"), card("", "Zeitpunkt", h("span", { class: "muted small" }, count(points.length, "Zeitpunkt", "Zeitpunkte")), picker),
+    card("pane", h("span", {}, crumbs), null, diff, listing,
+      meta.recht === "schreiben" ? null : h("div", { class: "muted small" }, "Du darfst hier nur ansehen und laden. Zurückholen braucht Schreibrecht.")), settingsCard);
+}
+function timeSettings(data) {
+  const s = data.einstellungen;
+  const save = async body => { try { await api("/api/zeitreise/einstellungen", body); route(); } catch (error) { report(error); } };
+  const on = new Set(s.freigaben);
+  const rows = data.freigaben.map(f => h("div", { class: "kv" }, h("span", {}, f.name, f.ergebnis === "fehler" ? h("span", { class: "pill bad" }, "Fehler") : null),
+    toggle("Zeitreise für " + f.name, on.has(f.name), () => { const next = new Set(on); if (on.has(f.name)) next.delete(f.name); else next.add(f.name); save({ aktiv: s.aktiv || next.size > 0, freigaben: [...next] }); }, !s.aktiv && false)));
+  return card("", "Zeitreise einrichten", data.lauf ? h("span", { class: "muted small" }, "letzter Lauf " + when(data.lauf)) : null,
+    h("div", { class: "autorow" }, toggle("Zeitreise einschalten", s.aktiv, () => save({ aktiv: !s.aktiv, freigaben: s.freigaben.length ? s.freigaben : data.freigaben.map(f => f.name) })), h("span", {}, "Stündlich sichern")),
+    data.veraltet ? h("div", { class: "banner" }, icon("alert", 18), "Der letzte Lauf ist schon eine Weile her.") : null,
+    h("div", { class: "rows" }, rows),
+    h("div", { class: "muted small" }, "Behalten werden 24 Stunden-, 14 Tages- und 8 Wochenstände. Unveränderte Dateien brauchen keinen zusätzlichen Platz. Belegt: " + (data.platz_bytes === null ? "–" : size(data.platz_bytes)) + ". Ein Schnappschuss ersetzt keine Sicherung auf einem zweiten Gerät."),
+    h("div", { class: "actions" }, h("button", { class: "btn", disabled: !s.aktiv, onclick: async () => { try { await api("/api/zeitreise/jetzt", {}); toast("Läuft. Der neue Stand erscheint gleich."); } catch (error) { report(error); } } }, "Jetzt sichern")));
+}
+
+function drawQr(rows) {
+  const canvas = h("canvas", { class: "qr", role: "img", "aria-label": "QR-Code zum Koppeln" });
+  const quiet = 4, cell = 6, n = rows.length;
+  canvas.width = canvas.height = (n + quiet * 2) * cell;
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#fff"; c.fillRect(0, 0, canvas.width, canvas.height);
+  c.fillStyle = "#000";
+  rows.forEach((line, y) => [...line].forEach((bit, x) => { if (bit === "1") c.fillRect((x + quiet) * cell, (y + quiet) * cell, cell, cell); }));
+  return canvas;
+}
+function pairDialog(data) {
+  const dialog = h("dialog", { "aria-label": "Neues Gerät koppeln" });
+  let poll;
+  const close = async () => { clearInterval(poll); await api("/api/geraete/abbrechen", {}).catch(() => {}); dialog.close(); };
+  const left = h("b", {});
+  const tick = () => { const s = Math.max(0, data.ablauf - Math.floor(Date.now() / 1000)); left.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); if (!s) close(); };
+  tick(); poll = setInterval(tick, 1000);
+  dialog.append(h("div", { class: "pairbox" }, h("h2", {}, "Neues Gerät koppeln"), h("p", { class: "muted" }, "Öffne die MastiffOS-App und scanne den Code. Er gilt 5 Minuten und nur einmal."),
+    drawQr(data.qr), h("div", { class: "code" }, data.code), h("p", { class: "muted small" }, "Gültig noch ", left),
+    h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: close }, "Fertig"))));
+  dialog.addEventListener("close", () => { clearInterval(poll); dialog.remove(); route(); });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+async function devicesPage(token) {
+  const data = await api("/api/geraete");
+  if (token !== view) return;
+  const rows = data.geraete.map(g => h("tr", {}, h("td", {}, h("b", {}, g.name)), h("td", { class: "muted" }, "gekoppelt " + dateOnly(g.erstellt)), h("td", { class: "muted optional" }, "zuletzt " + when(g.zuletzt)),
+    h("td", { class: "right" }, h("button", { class: "btn danger", onclick: () => ask({ title: "„" + g.name + "“ entfernen?", text: "Das Gerät verliert sofort den Zugriff.", confirm: "Entfernen", danger: true, action: async () => { await api("/api/geraete/entfernen", { id: g.id }); route(); } }) }, "Entfernen"))));
+  const pair = () => askForm({ title: "Neues Gerät koppeln", text: "Zur Sicherheit noch einmal dein Passwort.", confirm: "Code erzeugen", fields: [{ key: "passwort", label: "Passwort", type: "password", auto: "current-password" }],
+    action: async v => { const r = await api("/api/geraete/koppeln-start", { passwort: v.passwort }); setTimeout(() => pairDialog(r), 50); } });
+  show(main, h("h1", {}, "Geräte"), card("", "Gekoppelte Geräte", h("button", { class: "btn primary", onclick: pair }, icon("plus"), "Neues Gerät koppeln"),
+    rows.length ? h("div", { class: "scroll" }, h("table", {}, rows)) : h("div", { class: "empty" }, "Noch kein Gerät gekoppelt."),
+    h("div", { class: "muted small" }, "Die iOS-App darf nur lesen: Zustand, Speicher und Warnungen, keine Dateinamen. Gekoppelt wird nur über HTTPS.")));
+}
+
 // ---------- Wegweiser ----------
 async function route() {
   if (!main || !main.isConnected) return;
@@ -936,9 +1090,12 @@ async function route() {
   const tab = { papierkorb: "dateien", suche: "dateien" }[key] || key;
   navLinks.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.dataset.key === tab));
   try {
-    if (!isAdmin() && !["dateien", "suche", "papierkorb", "konto"].includes(key)) await home(token);
+    if (!isAdmin() && !["dateien", "suche", "papierkorb", "konto", "zeitreise"].includes(key)) await home(token);
     else if (key === "dateien") await files(token, rest.filter(Boolean).map(decodeURIComponent).join("/"));
     else if (key === "suche") await search(token, decodeURIComponent(rest.join("/")));
+    else if (key === "zeitreise") await timePage(token, rest.filter(Boolean));
+    else if (key === "gesundheit") await healthPage(token);
+    else if (key === "geraete") await devicesPage(token);
     else if (key === "freigaben") await shares(token);
     else if (key === "benutzer") await usersPage(token);
     else if (key === "konto") await account(token);
