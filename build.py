@@ -20,7 +20,8 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Updates warten nicht mehr auf die Paketverwaltung: smartmontools wird nur noch bei der Erstinstallation eingerichtet"]
+NOTES = ["Menü passt auf das iPad: nichts mehr abgeschnitten",
+         "Einstellungen kompakter: die vier unteren Karten stehen nebeneinander"]
 
 
 def keep(info):

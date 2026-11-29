@@ -495,7 +495,7 @@ async function settings(token) {
     card("w1", "System", null, kv("Rechnername", status.hostname), kv("Adresse", status.adresse || "–"), kv("Modell", status.geraet.name), kv("Version", status.version),
       h("a", { class: "small", href: "#konto" }, "Eigenes Passwort ändern"),
       h("div", { class: "muted small" }, "Passwort des Hauptadministrators vergessen: auf dem Server „basalt-passwort“ ausführen."))),
-    h("div", { class: "row" }, securityCard(sec), backupCard(), powerCard(status)), h("div", { class: "row" }, mailCard(mail)));
+    h("div", { class: "row quad" }, securityCard(sec), backupCard(), powerCard(status), mailCard(mail)));
   if (u.laeuft) waitForUpdate(u.bereit ? u.bereit.version : "neue Version", null);
 }
 
