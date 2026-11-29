@@ -1,0 +1,399 @@
+"""Alle Zugriffe auf den Datenordner laufen über diese Klasse."""
+import json
+import os
+import secrets
+import shutil
+import stat
+import threading
+import time
+
+MARKER = ".basalt-daten"
+TRASH = ".papierkorb"
+NET_TRASH = ".papierkorb-netz"     # je Freigabe, von Samba gefüllt
+CHUNK = 256 * 1024
+FORBIDDEN = '<>:"/\\|?*'
+RESERVE = 200 * 1024 * 1024      # so viel bleibt beim Hochladen mindestens frei
+
+
+class FileError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+def _printable(name):
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def check_new_name(name):
+    if not isinstance(name, str) or not name or not _printable(name):
+        raise FileError("Der Name fehlt oder ist ungültig.")
+    if name.startswith(".") or name.endswith((".", " ")) or name.startswith(" "):
+        raise FileError("Der Name darf nicht mit Punkt oder Leerzeichen beginnen oder enden.")
+    if any(c in FORBIDDEN or ord(c) < 32 or ord(c) == 127 for c in name):
+        raise FileError("Diese Zeichen sind nicht erlaubt: " + FORBIDDEN)
+    if len(name.encode("utf-8")) > 240:
+        raise FileError("Der Name ist zu lang.")
+    return name
+
+
+def clean_upload_name(name):
+    name = "".join("_" if c in FORBIDDEN or ord(c) < 32 or ord(c) == 127 else c for c in str(name))
+    name = name.strip(" .")
+    while len(name.encode("utf-8", "replace")) > 240:
+        stem, ext = os.path.splitext(name)
+        if not stem:
+            name = name[:-1]
+        else:
+            name = stem[:-1] + ext
+    return check_new_name(name)
+
+
+class Store:
+    def __init__(self, root):
+        self.root = os.path.abspath(root)
+        self._lock = threading.Lock()
+
+    # ---- Grundlagen -------------------------------------------------
+    def available(self):
+        """Falsch, wenn z. B. die Festplatte nicht eingebunden ist."""
+        return os.path.isfile(os.path.join(self.root, MARKER))
+
+    def resolve(self, rel):
+        """Relativer Pfad -> echter Pfad. Keine Ausbrüche, keine Verknüpfungen."""
+        if not self.available():
+            raise FileError("Der Datenträger ist nicht verfügbar.", 503)
+        if not isinstance(rel, str) or "\0" in rel or not _printable(rel):
+            raise FileError("Ungültiger Pfad.")
+        path = self.root
+        for part in [p for p in rel.split("/") if p != ""]:
+            if part.startswith("."):
+                raise FileError("Ungültiger Pfad.")
+            path = os.path.join(path, part)
+            try:
+                info = os.lstat(path)
+            except OSError:
+                raise FileError("Nicht gefunden.", 404) from None
+            if stat.S_ISLNK(info.st_mode):
+                raise FileError("Verknüpfungen werden nicht geöffnet.", 403)
+        return path
+
+    def _directory(self, rel):
+        path = self.resolve(rel)
+        if not os.path.isdir(path):
+            raise FileError("Das ist kein Ordner.")
+        return path
+
+    @staticmethod
+    def _entry(name, info):
+        folder = stat.S_ISDIR(info.st_mode)
+        return {"name": name, "ordner": folder,
+                "groesse": None if folder else info.st_size, "zeit": int(info.st_mtime)}
+
+    def listdir(self, rel):
+        path = self._directory(rel)
+        entries = []
+        try:
+            with os.scandir(path) as items:
+                for item in items:
+                    if item.name.startswith(".") or not _printable(item.name) or item.is_symlink():
+                        continue
+                    try:
+                        entries.append(self._entry(item.name, item.stat(follow_symlinks=False)))
+                    except OSError:
+                        continue
+        except PermissionError:
+            raise FileError("Keine Berechtigung für diesen Ordner.", 403) from None
+        entries.sort(key=lambda e: (not e["ordner"], e["name"].casefold()))
+        return entries
+
+    def mkdir(self, rel, name):
+        target = os.path.join(self._directory(rel), check_new_name(name))
+        try:
+            os.mkdir(target, 0o770)
+        except FileExistsError:
+            raise FileError("Der Name ist schon vergeben.", 409) from None
+        except OSError as error:
+            raise FileError("Ordner konnte nicht angelegt werden: %s" % error.strerror) from None
+
+    def rename(self, rel, name):
+        source = self.resolve(rel)
+        if source == self.root:
+            raise FileError("Der Hauptordner kann nicht umbenannt werden.")
+        target = os.path.join(os.path.dirname(source), check_new_name(name))
+        with self._lock:
+            if os.path.lexists(target):
+                raise FileError("Der Name ist schon vergeben.", 409)
+            try:
+                os.rename(source, target)
+            except OSError as error:
+                raise FileError("Umbenennen fehlgeschlagen: %s" % error.strerror) from None
+
+    @staticmethod
+    def _free_name(folder, name):
+        stem, ext = os.path.splitext(name)
+        candidate, number = name, 1
+        while os.path.lexists(os.path.join(folder, candidate)):
+            number += 1
+            candidate = "%s (%d)%s" % (stem, number, ext)
+        return candidate
+
+    def free_bytes(self):
+        info = os.statvfs(self.root)
+        return info.f_bavail * info.f_frsize
+
+    def save_upload(self, rel, name, stream, length):
+        """Erst in eine Zwischendatei schreiben, dann umbenennen. Überschreibt nie."""
+        folder = self._directory(rel)
+        name = clean_upload_name(name)
+        if length > self.free_bytes() - RESERVE:
+            raise FileError("Nicht genug freier Speicher.", 507)
+        temp = os.path.join(folder, ".upload-" + secrets.token_hex(8))
+        try:
+            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o660)
+            with os.fdopen(fd, "wb") as handle:
+                left = length
+                while left:
+                    block = stream.read(min(CHUNK, left))
+                    if not block:
+                        raise FileError("Die Übertragung wurde abgebrochen.")
+                    handle.write(block)
+                    left -= len(block)
+                handle.flush()
+                os.fsync(handle.fileno())
+            with self._lock:
+                final = self._free_name(folder, name)
+                os.rename(temp, os.path.join(folder, final))
+            return final
+        except PermissionError:
+            raise FileError("Keine Schreibrechte in diesem Ordner.", 403) from None
+        except OSError as error:
+            raise FileError("Speichern fehlgeschlagen: %s" % error.strerror, 500) from None
+        finally:
+            if os.path.lexists(temp):
+                os.unlink(temp)
+
+    # ---- Papierkorb -------------------------------------------------
+    def _trash_dir(self):
+        self.resolve("")
+        path = os.path.join(self.root, TRASH)
+        os.makedirs(path, mode=0o770, exist_ok=True)
+        return path
+
+    def trash(self, rel):
+        source = self.resolve(rel)
+        if source == self.root:
+            raise FileError("Der Hauptordner kann nicht gelöscht werden.")
+        ident = "%d-%s" % (time.time(), secrets.token_hex(4))
+        box = os.path.join(self._trash_dir(), ident)
+        os.mkdir(box, 0o770)
+        meta = {"pfad": os.path.relpath(source, self.root), "zeit": int(time.time())}
+        try:
+            with open(os.path.join(box, "info.json"), "w", encoding="utf-8") as handle:
+                json.dump(meta, handle)
+            os.rename(source, os.path.join(box, "inhalt"))
+        except OSError as error:
+            shutil.rmtree(box, ignore_errors=True)
+            raise FileError("Löschen fehlgeschlagen: %s" % error.strerror) from None
+
+    def trash_list(self):
+        result = []
+        folder = self._trash_dir()
+        for ident in os.listdir(folder):
+            try:
+                with open(os.path.join(folder, ident, "info.json"), encoding="utf-8") as handle:
+                    meta = json.load(handle)
+                info = os.lstat(os.path.join(folder, ident, "inhalt"))
+            except (OSError, ValueError):
+                continue
+            result.append({"id": ident, "pfad": meta["pfad"], "zeit": meta["zeit"],
+                           "ordner": stat.S_ISDIR(info.st_mode)})
+        result.sort(key=lambda e: e["zeit"], reverse=True)
+        return result
+
+    def restore(self, ident):
+        entry = next((e for e in self.trash_list() if e["id"] == ident), None)
+        if not entry:
+            raise FileError("Nicht im Papierkorb.", 404)
+        parts = entry["pfad"].split("/")
+        if any(p in ("", ".", "..") or p.startswith(".") for p in parts):
+            raise FileError("Ungültiger Eintrag.")
+        folder = self.root
+        for part in parts[:-1]:            # fehlende Ordner wieder anlegen
+            folder = os.path.join(folder, part)
+            if os.path.islink(folder):
+                raise FileError("Wiederherstellen nicht möglich.", 403)
+            if not os.path.isdir(folder):
+                if os.path.exists(folder):
+                    raise FileError("Wiederherstellen nicht möglich: Eine Datei ist im Weg.", 409)
+                os.mkdir(folder, 0o770)
+        box = os.path.join(self._trash_dir(), ident)
+        with self._lock:
+            name = self._free_name(folder, parts[-1])
+            os.rename(os.path.join(box, "inhalt"), os.path.join(folder, name))
+        shutil.rmtree(box, ignore_errors=True)
+        return os.path.relpath(os.path.join(folder, name), self.root)
+
+    def empty_trash(self):
+        folder = self._trash_dir()
+        failed = 0
+        for ident in os.listdir(folder):
+            try:
+                shutil.rmtree(os.path.join(folder, ident))
+            except OSError:
+                failed += 1
+        if failed:
+            raise FileError("%d Einträge konnten nicht gelöscht werden." % failed, 500)
+
+    # ---- Netzwerk-Papierkorb ----------------------------------------
+    def _net_base(self, share):
+        """Pfad des Netzwerk-Papierkorbs einer Freigabe oder None."""
+        if not share or "/" in share:
+            raise FileError("Ungültiger Pfad.")
+        base = os.path.join(self.resolve(share), NET_TRASH)
+        return base if os.path.isdir(base) and not os.path.islink(base) else None
+
+    def net_trash(self, shares, limit=500):
+        """(Einträge, gekürzt, Bytes) aller über das Netzwerk gelöschten Dateien."""
+        entries, total, cut, count = [], 0, False, 0
+        for share in shares:
+            try:
+                base = self._net_base(share)
+            except FileError:
+                continue
+            stack = [""] if base else []
+            while stack and not cut:
+                rel = stack.pop()
+                try:
+                    with os.scandir(os.path.join(base, rel)) as items:
+                        for item in items:
+                            if item.is_symlink() or not _printable(item.name):
+                                continue
+                            child = rel + "/" + item.name if rel else item.name
+                            info = item.stat(follow_symlinks=False)
+                            if stat.S_ISDIR(info.st_mode):
+                                stack.append(child)
+                                continue
+                            count += 1
+                            cut = count > 100000
+                            total += info.st_size
+                            # Samba setzt beim Löschen die Zugriffszeit
+                            entries.append({"freigabe": share, "pfad": child, "groesse": info.st_size,
+                                            "zeit": int(info.st_atime)})
+                except OSError:
+                    continue
+        entries.sort(key=lambda e: e["zeit"], reverse=True)
+        return entries[:limit], cut or len(entries) > limit, total
+
+    def net_restore(self, share, rel):
+        base = self._net_base(share)
+        parts = rel.split("/")
+        if not base or "\0" in rel or not _printable(rel) or any(p in ("", ".", "..") for p in parts):
+            raise FileError("Nicht im Papierkorb.", 404)
+        source = base
+        for part in parts:
+            source = os.path.join(source, part)
+            if os.path.islink(source):
+                raise FileError("Wiederherstellen nicht möglich.", 403)
+        if not os.path.isfile(source):
+            raise FileError("Nicht im Papierkorb.", 404)
+        folder = os.path.dirname(base)
+        for part in parts[:-1]:
+            folder = os.path.join(folder, part)
+            if os.path.islink(folder) or (os.path.exists(folder) and not os.path.isdir(folder)):
+                raise FileError("Wiederherstellen nicht möglich.", 409)
+            if not os.path.isdir(folder):
+                os.mkdir(folder, 0o770)
+        try:
+            with self._lock:
+                name = self._free_name(folder, parts[-1])
+                os.rename(source, os.path.join(folder, name))
+        except OSError as error:
+            raise FileError("Wiederherstellen fehlgeschlagen: %s" % error.strerror, 500) from None
+        parent = os.path.dirname(source)
+        while parent != base:                   # leere Ordner im Papierkorb aufräumen
+            try:
+                os.rmdir(parent)
+            except OSError:
+                break
+            parent = os.path.dirname(parent)
+        return "/".join([share] + parts[:-1] + [name])
+
+    def empty_net_trash(self, shares):
+        failed = 0
+        for share in shares:
+            try:
+                base = self._net_base(share)
+                if base:
+                    shutil.rmtree(base)
+            except (OSError, FileError):
+                failed += 1
+        if failed:
+            raise FileError("Nicht alles ließ sich löschen.", 500)
+
+    # ---- Suchen und zählen ------------------------------------------
+    def _walk(self, starts=("",)):
+        """Liefert (relativer Pfad, stat) aller sichtbaren Dateien und Ordner."""
+        stack = list(starts)
+        while stack:
+            rel = stack.pop()
+            try:
+                with os.scandir(os.path.join(self.root, rel)) as items:
+                    for item in items:
+                        if item.name.startswith(".") or not _printable(item.name) or item.is_symlink():
+                            continue
+                        child = rel + "/" + item.name if rel else item.name
+                        try:
+                            info = item.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        yield child, info
+                        if stat.S_ISDIR(info.st_mode):
+                            stack.append(child)
+            except OSError:
+                continue
+
+    def search(self, query, limit=100, seconds=8, roots=None):
+        """roots: nur diese Hauptordner durchsuchen (None = alles)."""
+        self.resolve("")
+        if roots is not None:
+            roots = [r for r in roots if os.path.isdir(os.path.join(self.root, r))
+                     and not os.path.islink(os.path.join(self.root, r))]
+        query = query.casefold().strip()
+        hits, deadline = [], time.monotonic() + seconds
+        if not query:
+            return hits, False
+        for rel, info in self._walk(("",) if roots is None else roots):
+            if query in rel.rsplit("/", 1)[-1].casefold():
+                entry = self._entry(rel.rsplit("/", 1)[-1], info)
+                entry["pfad"] = rel
+                hits.append(entry)
+            if len(hits) >= limit or time.monotonic() > deadline:
+                return hits, True
+        return hits, False
+
+    def scan(self, recent=6, limit=200000):
+        """Größe je Hauptordner und zuletzt geänderte Dateien."""
+        if not self.available():
+            return {"ordner": {}, "neu": [], "unvollstaendig": False}
+        sizes = {e["name"]: 0 for e in self.listdir("") if e["ordner"]}
+        newest, count = [], 0
+        for rel, info in self._walk():
+            count += 1
+            if count > limit:
+                break
+            if stat.S_ISREG(info.st_mode):
+                top = rel.split("/", 1)[0]
+                if top in sizes:
+                    sizes[top] += info.st_size
+                newest.append((info.st_mtime, rel, info.st_size))
+                if len(newest) > 500:
+                    newest = sorted(newest, reverse=True)[:recent]
+        newest = sorted(newest, reverse=True)[:recent]
+        return {"ordner": sizes, "unvollstaendig": count > limit,
+                "neu": [{"pfad": r, "groesse": s, "zeit": int(t)} for t, r, s in newest]}

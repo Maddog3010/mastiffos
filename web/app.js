@@ -1,0 +1,809 @@
+"use strict";
+// Alle Inhalte werden als Text eingesetzt, nie als HTML.
+const app = document.getElementById("app");
+const ICONS = {
+  home: "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10",
+  folder: "M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  share: "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 10.5l6.8-4M8.6 13.5l6.8 4",
+  check: "M20 6L9 17l-5-5", alert: "M12 4l9 16H3zM12 10v4M12 17h.01",
+  book: "M6 3h8l5 5v13H6zM14 3v5h5M9 13h7M9 17h7", search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
+  upload: "M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3", download: "M12 4v12M7 11l5 5 5-5M4 20h16",
+  image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01", film: "M4 5h16v14H4zM10 9l5 3-5 3z",
+  box: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9", plus: "M12 5v14M5 12h14",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14", user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6", out: "M10 4H5v16h5M15 8l4 4-4 4M19 12H9"
+};
+const PREVIEW = /\.(jpe?g|png|gif|webp)$/i;
+let view = 0;          // erhöht sich bei jedem Seitenwechsel
+let timer = null;
+let hostname = "basalt";
+let me = { name: "", rolle: "benutzer" };    // angemeldetes Konto; die Rechte prüft immer der Server
+const isAdmin = () => me.rolle === "admin";
+const ROLE = { admin: "Administrator", benutzer: "Benutzer" };
+const RIGHT = { "": "kein Zugriff", lesen: "nur lesen", schreiben: "lesen und schreiben" };
+
+function h(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "value") node.value = value;
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  node.append(...children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false));
+  return node;
+}
+// replaceChildren würde "null" als Text einsetzen, deshalb vorher aussortieren
+function show(node, ...children) {
+  node.replaceChildren(...children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false));
+}
+function icon(name, size = 20) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  for (const [k, v] of Object.entries({ class: "ic", width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+function logo() {
+  return h("div", { class: "logo stacked" }, h("img", { src: "/logo.png", width: 176, height: 176, alt: "Logo Maddog3010" }),
+    h("div", {}, h("b", {}, "Mastiff", h("span", {}, "OS")), h("small", {}, "NAS-System")));
+}
+const decimal = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
+function size(bytes) {
+  if (bytes === null || bytes === undefined) return "–";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (bytes >= 1000 && i < units.length - 1) { bytes /= 1000; i++; }
+  return decimal.format(bytes) + " " + units[i];
+}
+function when(seconds) {
+  const date = new Date(seconds * 1000);
+  const time = date.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  return date.toDateString() === new Date().toDateString() ? "heute, " + time : date.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+}
+const join = (...parts) => parts.filter(Boolean).join("/");
+const fileUrl = (path, preview) => "/api/download?pfad=" + encodeURIComponent(path) + (preview ? "&ansicht=1" : "");
+const dirLink = path => "#dateien/" + path.split("/").map(encodeURIComponent).join("/");
+
+async function api(path, body) {
+  const options = body === undefined ? {} : { method: "POST", headers: { "X-Basalt": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  let response;
+  try { response = await fetch(path, options); }
+  catch { throw new Error("MastiffOS ist nicht erreichbar."); }
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401 && path !== "/api/login") { showLogin(); throw new Error("Bitte anmelden."); }
+  if (!response.ok) throw new Error(data.fehler || "Fehler " + response.status);
+  return data;
+}
+function toast(message, bad) {
+  document.querySelectorAll(".toast").forEach(n => n.remove());
+  const node = h("div", { class: "toast" + (bad ? " bad" : ""), role: bad ? "alert" : "status" }, message);
+  document.body.append(node);
+  setTimeout(() => node.remove(), bad ? 7000 : 3500);
+}
+const report = error => toast(error.message, true);
+
+// Dialog mit optionalem Eingabefeld
+function ask({ title, text, value, type, confirm, danger, action }) {
+  const input = value === undefined ? null : h("input", { class: "field", type: type || "text", value, "aria-label": type === "password" ? "Passwort" : title, maxlength: type === "password" ? 1024 : 120, autocomplete: type === "password" ? "current-password" : "off", required: true });
+  const message = h("div", { class: "error", role: "alert" });
+  const ok = h("button", { class: "btn " + (danger ? "danger" : "primary"), type: "submit" }, confirm);
+  const dialog = h("dialog", { "aria-label": title });
+  dialog.append(h("form", { onsubmit: async event => {
+    event.preventDefault(); ok.disabled = true;
+    try { await action(input ? input.value : undefined); dialog.close(); }
+    catch (error) { message.textContent = error.message; ok.disabled = false; }
+  } }, h("h2", {}, title), text ? h("p", { class: "muted" }, text) : null, input, message,
+    h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"), ok)));
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  if (input) { input.focus(); const dot = value.lastIndexOf("."); input.setSelectionRange(0, dot > 0 ? dot : value.length); }
+}
+
+// Dialog mit mehreren Feldern. fields: [{ key, label, type, options, value, shown(values) }]
+function askForm({ title, text, fields, confirm, danger, action }) {
+  const message = h("div", { class: "error", role: "alert" });
+  const ok = h("button", { class: "btn " + (danger ? "danger" : "primary"), type: "submit" }, confirm);
+  const rows = fields.map(f => {
+    const input = f.options ? h("select", { class: "field" }, f.options.map(([value, label]) => h("option", { value }, label)))
+      : h("input", { class: "field", type: f.type || "text", maxlength: f.type === "password" ? 1024 : 31, autocomplete: f.auto || (f.type === "password" ? "new-password" : "off"), autocapitalize: "none", spellcheck: "false" });
+    if (f.value !== undefined) input.value = f.value;
+    return { field: f, input, row: h("label", { class: "label" }, h("span", {}, f.label), input) };
+  });
+  const values = () => Object.fromEntries(rows.map(r => [r.field.key, r.input.value]));
+  const update = () => rows.forEach(r => {
+    const visible = !r.field.shown || r.field.shown(values());
+    r.row.hidden = !visible; r.input.disabled = !visible; r.input.required = visible;
+  });
+  const dialog = h("dialog", { "aria-label": title });
+  dialog.append(h("form", { onchange: update, onsubmit: async event => {
+    event.preventDefault(); message.textContent = "";
+    const data = values();
+    if ("wieder" in data && data.wieder !== data[fields.find(f => f.key === "wieder").of]) { message.textContent = "Die beiden Passwörter stimmen nicht überein."; return; }
+    ok.disabled = true;
+    try { await action(data); dialog.close(); }
+    catch (error) { message.textContent = error.message; ok.disabled = false; }
+  } }, h("h2", {}, title), text ? h("p", { class: "muted" }, text) : null, rows.map(r => r.row), message,
+    h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"), ok)));
+  update();
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+  rows[0].input.focus();
+}
+const toggle = (label, on, action, disabled) => h("button", { class: "switch", role: "switch", "aria-checked": String(on), "aria-label": label, disabled, onclick: action }, h("span", {}));
+
+// Erklärungen öffnen sich auf Wunsch, damit jede Seite auf einen Bildschirm passt
+function info(title, ...body) {
+  const dialog = h("dialog", { "aria-label": title });
+  dialog.append(h("div", { class: "form" }, h("h2", {}, title), body, h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => dialog.close() }, "Schließen"))));
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+// ---------- Anmeldung ----------
+function showLogin() {
+  view++; clearInterval(timer);
+  document.querySelectorAll("dialog, .uploads, .overlay").forEach(n => n.remove());
+  const notice = remember("basalt-update");
+  const changed = remember("basalt-passwort");
+  forget("basalt-passwort");
+  const user = h("input", { class: "field", autocomplete: "username", autocapitalize: "none", spellcheck: "false", maxlength: 64, "aria-label": "Benutzername", placeholder: "Benutzername" });
+  const password = h("input", { class: "field", type: "password", autocomplete: "current-password", "aria-label": "Passwort", placeholder: "Passwort", required: true });
+  const message = h("div", { class: "error", role: "alert" });
+  app.replaceChildren(h("div", { class: "login" }, h("form", { class: "card", onsubmit: async event => {
+    event.preventDefault(); message.textContent = "";
+    try { await api("/api/login", { benutzer: user.value, passwort: password.value }); if (notice) { forget("basalt-update"); location.hash = "einstellungen"; } start(); }
+    catch (error) { message.textContent = error.message; password.select(); }
+  } }, logo(), h("div", { class: "muted" }, "Anmeldung an " + hostname),
+    notice ? h("div", { class: "banner" }, "MastiffOS wurde neu gestartet. Bitte neu anmelden.") : null,
+    changed ? h("div", { class: "banner good" }, "Passwort geändert. Bitte neu anmelden.") : null, user, password, message,
+    h("button", { class: "btn primary", type: "submit" }, "Anmelden"),
+    h("div", { class: "muted small" }, "Benutzername leer lassen für den Hauptadministrator."))));
+  user.focus();
+}
+
+// ---------- Rahmen ----------
+let main, deviceInfo, deviceState, navLinks, searchBox, filePicker;
+let current = "";      // Ordner, in den hochgeladen wird
+const TABS = [["uebersicht", "Übersicht"], ["speicher", "Speicher"], ["dateien", "Dateien"], ["freigaben", "Freigaben"], ["benutzer", "Benutzer"], ["pruefung", "Prüfung"],
+  [null, "Docker"], [null, "VMs"], [null, "Apps"], ["einstellungen", "Einstellungen"]];
+const USER_TABS = [["uebersicht", "Start"], ["dateien", "Dateien"], ["konto", "Mein Konto"]];
+function buildShell() {
+  deviceInfo = h("small", {}, hostname);
+  deviceState = h("div", { class: "state" });
+  navLinks = h("nav", { "aria-label": "Hauptmenü" }, (isAdmin() ? TABS : USER_TABS).map(([key, label]) => key ? h("a", { href: "#" + key, "data-key": key }, label)
+    : h("span", { class: "soon", title: "Kommt in einer späteren Version" }, label, h("em", {}, "bald"))));
+  searchBox = h("input", { type: "search", placeholder: "Dateien suchen", "aria-label": "Dateien suchen" });
+  filePicker = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { upload([...filePicker.files], current); filePicker.value = ""; } });
+  main = h("main", {});
+  const brand = h("div", { class: "logo" }, h("img", { src: "/icon.png", width: 48, height: 48, alt: "" }),
+    h("div", {}, h("b", {}, "Mastiff", h("span", {}, "OS")), deviceInfo));
+  app.replaceChildren(h("header", {}, h("div", { class: "top" }, brand, h("div", { class: "tools" }, deviceState,
+    h("form", { class: "search", role: "search", onsubmit: e => { e.preventDefault(); if (searchBox.value.trim()) location.hash = "suche/" + encodeURIComponent(searchBox.value.trim()); } }, icon("search"), searchBox),
+    h("button", { class: "btn primary", onclick: () => current ? filePicker.click() : needFolder() }, icon("upload"), "Hochladen"),
+    h("a", { class: "btn", href: "#konto", title: "Mein Konto" }, icon("user"), me.name),
+    h("button", { class: "btn", onclick: async () => { await api("/api/logout", {}).catch(() => {}); showLogin(); } }, icon("out"), "Abmelden"), filePicker)), navLinks), main);
+}
+function uptime(seconds) {
+  const days = Math.floor((seconds || 0) / 86400), hours = Math.floor((seconds || 0) % 86400 / 3600);
+  return days ? days + (days === 1 ? " Tag" : " Tagen") : hours ? hours + " Std." : Math.floor((seconds || 0) / 60) + " Min.";
+}
+function deviceBox(s) {
+  show(deviceInfo, s.hostname + (s.adresse ? " · " + s.adresse : ""));
+  show(deviceState, h("span", { class: "dot" + (s.datentraeger_da ? "" : " off") }),
+    h("span", {}, s.datentraeger_da ? "Datenlaufwerk bereit" : "Datenlaufwerk fehlt"), s.laufzeit === undefined ? null : h("span", { class: "muted" }, "Läuft seit " + uptime(s.laufzeit)));
+}
+
+// ---------- Übersicht ----------
+const NO_NET_TRASH = "Über das Netzwerk Gelöschtes ist sofort weg: Das Samba-Modul „recycle“ fehlt auf diesem System.";
+const CATEGORY = { Fotos: "image", Videos: "film", Dokumente: "book", Backups: "box" };
+function warnings(s) {
+  const list = [];
+  const banner = (text, bad) => list.push(h("div", { class: "banner" + (bad ? " bad" : "") }, icon("alert"), h("span", {}, text)));
+  if (!s.datentraeger_da) banner("Der Datenträger mit deinen Dateien ist nicht verfügbar. Bitte Laufwerk prüfen.", true);
+  if (s.strom && s.strom.unterspannung_jetzt) banner("Unterspannung: Das Netzteil liefert gerade zu wenig Strom. Daten sind gefährdet.", true);
+  else if (s.strom && s.strom.unterspannung_frueher) banner("Seit dem letzten Start gab es Unterspannung. Bitte Netzteil prüfen.");
+  if (s.freigaben.fehler) banner(s.freigaben.fehler, true);
+  if (s.freigaben.netz_papierkorb === false) banner(NO_NET_TRASH);
+  if (s.pruefung.funde) list.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Dateiprüfung: " + findings(s.pruefung.funde) + ". ", h("a", { href: "#pruefung" }, "Ansehen"))));
+  if (s.neue_version) list.push(h("div", { class: "banner" }, icon("upload"), h("span", {}, "MastiffOS " + s.neue_version + " ist verfügbar. ", h("a", { href: "#einstellungen" }, "Ansehen"))));
+  if (s.update && s.update.zustand === "fehler" && Date.now() / 1000 - s.update.zeit < 86400) banner("Update: " + s.update.meldung, true);
+  if (s.datentraeger && !s.datentraeger.eigenes) banner(s.geraet.art === "pi" ? "Deine Daten liegen auf der SD-Karte. Für wichtige Dateien bitte ein USB-Laufwerk verwenden." : "Deine Daten liegen auf dem Systemlaufwerk, nicht auf einem eigenen Datenlaufwerk.");
+  return list;
+}
+function chart(canvas, history) {
+  const w = canvas.width = canvas.clientWidth * devicePixelRatio, ht = canvas.height = Math.max(40, canvas.clientHeight) * devicePixelRatio;
+  const c = canvas.getContext("2d");
+  const top = Math.max(100000, ...history.flat()) * 1.15;
+  c.strokeStyle = "#2a2a32";
+  for (const y of [1, ht / 2, ht - 1]) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
+  [["#ff434b", 0], ["#d9d9e0", 1]].forEach(([color, index]) => {
+    c.beginPath(); c.strokeStyle = color; c.lineWidth = 2 * devicePixelRatio;
+    history.forEach((value, i) => {
+      const x = w - (history.length - 1 - i) * w / 59, y = ht - 2 - value[index] / top * (ht - 4);
+      i ? c.lineTo(x, y) : c.moveTo(x, y);
+    });
+    c.stroke();
+  });
+}
+const kv = (a, b) => h("div", { class: "kv" }, h("span", {}, a), h("span", {}, b));
+const card = (cls, title, right, ...body) => h("section", { class: "card " + cls }, h("div", { class: "cardhead" }, h("h2", {}, title), right), body);
+function fill(percent, cls) {
+  const inner = h("div", { class: cls || "f0" });
+  inner.style.width = Math.max(0, Math.min(100, percent)) + "%";
+  return h("div", { class: "gauge" }, inner);
+}
+const percent = (part, whole) => whole ? Math.round(part / whole * 100) : 0;
+function renderOverview(s) {
+  const link = (href, text) => h("a", { href, class: "small" }, text);
+
+  const system = card("", "System", link("#einstellungen", "Updates"), kv("Modell", s.geraet.name), kv("Rechnername", s.hostname), kv("Läuft seit", uptime(s.laufzeit)),
+    kv("MastiffOS", s.version), s.temperatur === null ? null : kv("Temperatur", decimal.format(s.temperatur) + " °C"));
+  const shown = s.kerne.slice(0, 8);
+  const cores = shown.map((value, i) => h("div", { class: "core" }, h("span", { class: "muted" }, "Kern " + (i + 1)), fill(value), h("span", {}, value + " %")));
+  const load = card("load", "Prozessor", h("b", { class: "value" }, s.cpu === null ? "–" : s.cpu + " %"),
+    cores.length ? h("div", { class: "cores" + (cores.length > 4 ? " two" : "") }, cores) : h("div", { class: "muted small" }, "Messung läuft …"),
+    s.kerne.length > shown.length ? h("div", { class: "muted small" }, "Angezeigt werden " + shown.length + " von " + s.kerne.length + " Kernen.") : null,
+    h("div", { class: "cardhead part" }, h("h2", {}, "Arbeitsspeicher"), h("b", { class: "value" }, s.ram ? percent(s.ram.belegt, s.ram.gesamt) + " %" : "–")),
+    s.ram ? [fill(percent(s.ram.belegt, s.ram.gesamt), "f1"), h("div", { class: "muted small" }, size(s.ram.belegt) + " belegt von " + size(s.ram.gesamt))] : h("div", { class: "muted small" }, "Keine Messwerte."));
+
+  const d = s.datentraeger;
+  let storage;
+  if (d) {
+    const folders = Object.entries(s.inhalt.ordner).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const bar = h("div", { class: "bar", role: "img", "aria-label": size(d.belegt) + " belegt" });
+    let counted = 0;
+    folders.forEach(([, bytes], i) => { const part = h("div", { class: "f" + i }); part.style.width = bytes / d.gesamt * 100 + "%"; counted += bytes; bar.append(part); });
+    const rest = h("div", {}); rest.style.background = "#55555f"; rest.style.width = Math.max(0, d.belegt - counted) / d.gesamt * 100 + "%"; bar.append(rest);
+    const tiles = folders.map(([name, bytes], i) => h("a", { class: "tile", href: dirLink(name) }, h("div", { class: "sq c" + i }, icon(CATEGORY[name] || "folder", 18)), h("div", {}, h("span", {}, name), h("b", {}, size(bytes)))));
+    storage = card("span2", "Speicher", link("#speicher", "Details"), h("div", {}, h("span", { class: "big" }, size(d.frei)), h("span", { class: "muted" }, "  frei von " + size(d.gesamt))),
+      bar, h("div", { class: "tiles" }, tiles), h("div", { class: "muted small" }, s.inhalt.unvollstaendig ? "Zählung unvollständig." : "Ordnergrößen werden alle paar Minuten gezählt."));
+  } else storage = card("span2", "Speicher", null, h("div", { class: "empty" }, "Datenlaufwerk nicht verfügbar."));
+  const shareRows = s.freigaben.freigaben.map(f => h("div", { class: "kv" }, h("span", {}, f.name), h("span", {}, shareState(f, s.freigaben))));
+  const shareCard = card("", "Freigaben", link("#freigaben", "Verwalten"), shareRows.length ? h("div", { class: "rows" }, shareRows) : h("div", { class: "empty" }, "Noch keine Freigabe."));
+
+  const latest = s.netz[s.netz.length - 1] || [0, 0];
+  const canvas = h("canvas", { role: "img", "aria-label": "Verlauf der Netzwerkübertragung" });
+  const network = card("", "Netzwerk", null, h("div", { class: "plot" }, canvas), kv(h("span", { class: "accent" }, "■ Empfangen"), size(latest[0]) + "/s"), kv(h("span", { class: "second" }, "■ Gesendet"), size(latest[1]) + "/s"));
+  const recent = (s.inhalt ? s.inhalt.neu : []).map(f => h("div", { class: "kv" }, h("span", {}, h("a", { href: dirLink(f.pfad.split("/").slice(0, -1).join("/")) }, f.pfad)), h("span", {}, size(f.groesse))));
+  const changed = card("", "Zuletzt geändert", null, recent.length ? h("div", { class: "rows" }, recent) : h("div", { class: "empty" }, "Noch keine Dateien."));
+  const p = s.pruefung, state = checkState(p);
+  const check = card("", "Dateiprüfung", link("#pruefung", "Details"), h("div", { class: "verdict " + state.cls }, icon(state.icon, 22), h("b", {}, state.title)),
+    h("div", { class: "muted small" }, state.text), p.lauf ? runProgress(p.lauf) : null);
+  const notes = warnings(s);
+  show(main, notes.length ? h("div", { class: "notes" }, notes) : null, h("div", { class: "dash" }, system, load, network, check, storage, shareCard, changed));
+  chart(canvas, s.netz);
+}
+
+// ---------- Dateiprüfung ----------
+const count = (n, one, many) => n.toLocaleString("de-DE") + " " + (n === 1 ? one : many);
+const findings = n => count(n, "Fund", "Funde");
+const day = seconds => new Date(seconds * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+// Grün gibt es nur, wenn der Dienst „bewiesen“ meldet.
+function checkState(p) {
+  const last = p.letzter;
+  const compared = last ? last.verglichen.toLocaleString("de-DE") + " von " + count(last.dateien, "Datei", "Dateien") + " verglichen" : "";
+  if (p.zustand === "stoerung") return { cls: "warn", icon: "alert", title: "Prüfung gestört", text: "Die gespeicherten Fingerabdrücke sind nicht lesbar. Freien Speicher prüfen und das System neu starten." };
+  if (p.zustand === "gebrochen") return { cls: "bad", icon: "alert", title: findings(p.funde), text: "Mindestens eine Datei oder ein Ordner ist beschädigt oder nicht lesbar." };
+  if (p.zustand === "bewiesen") return { cls: "good", icon: "check", title: compared + " und unverändert",
+    text: "Geprüft am " + day(last.ende) + ", gültig bis " + day(p.gueltig_bis) + "." };
+  if (p.zustand === "abgelaufen") return { cls: "warn", icon: "alert", title: "Prüfung veraltet", text: "Die letzte Prüfung war am " + day(last.ende) + ". Bitte neu prüfen." };
+  if (p.zustand === "erfasst") return { cls: "warn", icon: "book", title: "Noch nicht bewiesen", text: last.verglichen ? "Die meisten Dateien sind neu oder geändert (" + compared + "). Die nächste Prüfung kann sie vergleichen."
+    : "Fingerabdrücke sind gemerkt. Erst die nächste Prüfung kann vergleichen." };
+  if (p.lauf && !last) return { cls: "", icon: "search", title: "Erste Prüfung läuft", text: "Fingerabdrücke werden gemerkt." };
+  return { cls: "", icon: "search", title: "Noch nicht geprüft", text: last ? "Bei der letzten Prüfung gab es keine Dateien." : "Starte die erste Prüfung, damit Fingerabdrücke gemerkt werden." };
+}
+function runProgress(run) {
+  const known = run.bytes > 0;
+  const bar = h("progress", { "aria-label": "Fortschritt der Prüfung", max: known ? run.bytes : null, value: known ? Math.min(run.fertig_bytes, run.bytes) : null });
+  return h("div", { class: "run" }, bar, h("div", { class: "muted small" }, run.dateien ? "Prüfung läuft: " + run.fertig_dateien.toLocaleString("de-DE") + " von " + count(run.dateien, "Datei", "Dateien") + ", " + size(run.fertig_bytes) + " von " + size(run.bytes) : "Prüfung läuft: Dateien werden gezählt …"));
+}
+const PROBLEM = { beschaedigt: ["Beschädigt", "Inhalt verändert, obwohl Größe und Datum gleich waren."], unlesbar: ["Nicht lesbar", "Die Datei ließ sich nicht lesen."], ordner: ["Ordner nicht lesbar", "Dateien darin konnten nicht geprüft werden."] };
+async function checkPage(token) {
+  let signature = "";
+  const load = async () => {
+    const [p, status] = await Promise.all([api("/api/check"), api("/api/status")]);
+    if (token !== view) return;
+    deviceBox(status);
+    const next = JSON.stringify(p);
+    if (next === signature || document.querySelector("dialog") || document.activeElement?.tagName === "SELECT") return;
+    signature = next;
+    renderCheck(p, () => { signature = ""; return load().catch(report); });
+    clearInterval(timer);
+    timer = setInterval(() => { if (!document.hidden) load().catch(report); }, p.lauf ? 1500 : 10000);
+  };
+  await load();
+}
+function renderCheck(p, reload) {
+  const state = checkState(p);
+  const act = async (path, body) => { try { await api(path, body || {}); } catch (error) { report(error); } reload(); };
+  const button = p.lauf ? h("button", { class: "btn", onclick: () => act("/api/check/stop") }, "Abbrechen")
+    : h("button", { class: "btn primary", onclick: () => act("/api/check/start") }, icon("search"), "Jetzt prüfen");
+  const select = h("select", { class: "field", "aria-label": "Automatisch prüfen", onchange: e => { e.target.blur(); act("/api/check/settings", { intervall: Number(e.target.value) }); } },
+    [[7, "jede Woche"], [30, "jeden Monat"], [0, "nie, nur von Hand"]].map(([value, label]) => h("option", { value, selected: value === p.intervall }, label)));
+  const aborted = p.verlauf.length && p.verlauf[0].zustand === "abgebrochen" && !p.lauf ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Die letzte Prüfung wurde nicht beendet: " + p.verlauf[0].grund)) : null;
+  const last = p.letzter;
+  const summary = last ? [kv("Verglichen und unverändert", last.verglichen.toLocaleString("de-DE")), kv("Neu erfasst, noch nicht verglichen", last.neu.toLocaleString("de-DE")),
+    kv("Geändert seit der Prüfung davor", last.geaendert.toLocaleString("de-DE")), kv("Nicht mehr vorhanden", last.entfernt.toLocaleString("de-DE")),
+    kv("Übersprungen, weil gerade in Benutzung", last.uebersprungen.toLocaleString("de-DE")), kv("Dauer", duration(last.ende - last.beginn))] : h("div", { class: "empty" }, "Noch keine beendete Prüfung.");
+  const problems = p.probleme.map(f => {
+    const [label, why] = PROBLEM[f.art] || ["Fund", ""];
+    const folder = f.art === "ordner" ? f.pfad : f.pfad.split("/").slice(0, -1).join("/");
+    return h("tr", {}, h("td", {}, h("div", { class: "name" }, h("a", { href: dirLink(folder) }, f.pfad || "Datenordner"))),
+      h("td", {}, h("b", { class: "error" }, label), h("div", { class: "muted small" }, why)),
+      h("td", {}, f.geprueft ? day(f.geprueft) : "–"), h("td", {}, day(f.gefunden)),
+      h("td", {}, h("button", { class: "btn", onclick: () => ask({ title: "Fund verwerfen?", text: "Nur wenn du sicher bist, dass die Datei so richtig ist. Der alte Fingerabdruck wird gelöscht, ein Schaden wäre dann nicht mehr erkennbar. Besser: die Datei aus einer Kopie zurückholen und neu prüfen.",
+        confirm: "Fund verwerfen", danger: true, action: async () => { await api("/api/check/accept", { pfad: f.pfad }); reload(); } }) }, "Verwerfen")));
+  });
+  const history = p.verlauf.map(r => h("tr", {}, h("td", {}, when(r.beginn)), h("td", {}, r.zustand === "fertig" ? "beendet" : "nicht beendet"),
+    h("td", {}, r.funde.toLocaleString("de-DE"))));
+  const table = (head, rows) => h("div", { class: "scroll" }, h("table", {}, h("tr", {}, head.map(t => h("th", {}, t))), rows));
+  const limits = () => info("Was die Prüfung kann und was nicht", h("ul", { class: "limits muted" },
+    h("li", {}, "Sie merkt sich von jeder Datei einen Fingerabdruck und vergleicht ihn beim nächsten Mal."),
+    h("li", {}, "Schäden, die vor dem ersten Merken entstanden sind, erkennt sie nicht."),
+    h("li", {}, "Änderungen mit neuem Datum gelten als gewollt. Ein Trojaner lässt sich so nicht von dir unterscheiden."),
+    h("li", {}, "Sie repariert nichts und ersetzt keine Zweitkopie."),
+    h("li", {}, "Versteckte Dateien, Verknüpfungen und der Papierkorb werden nicht geprüft."),
+    h("li", {}, "Ein Ergebnis zählt " + p.gueltig_tage + " Tage. Während der Prüfung werden alle Dateien gelesen; das kann bei großen Ordnern Stunden dauern.")));
+  show(main, h("div", { class: "cardhead" }, h("h1", {}, "Dateiprüfung"), h("div", { class: "actions" }, h("button", { class: "btn", onclick: limits }, "Was wird geprüft?"), button)), aborted,
+    h("section", { class: "card hero " + state.cls }, h("div", { class: "verdict big-verdict " + state.cls }, icon(state.icon, 34), h("b", {}, state.title)),
+      h("div", { class: "muted" }, state.text), p.lauf ? runProgress(p.lauf) : null),
+    p.funde ? card("pane", findings(p.funde), p.funde > problems.length ? h("span", { class: "muted small" }, "gezeigt: " + problems.length) : null,
+      h("div", { class: "muted" }, "So reparierst du: Datei aus deiner Zweitkopie an dieselbe Stelle zurückkopieren und erneut prüfen. MastiffOS selbst ändert deine Dateien nicht."),
+      table(["Datei", "Befund", "Zuletzt in Ordnung", "Gefunden", ""], problems)) : null,
+    h("div", { class: "trio" + (p.funde ? " low" : "") }, card("pane", "Letzte beendete Prüfung", last ? h("span", { class: "muted small" }, when(last.ende)) : null, h("div", { class: "rows" }, summary)),
+      card("pane", "Verlauf", null, history.length ? table(["Beginn", "Ergebnis", "Funde"], history) : h("div", { class: "empty" }, "Noch kein Verlauf.")),
+      card("pane", "Zeitplan", null, h("label", { class: "muted small" }, "Automatisch prüfen (Beginn nachts)"), select)));
+}
+function duration(seconds) {
+  if (seconds < 60) return "unter 1 Min.";
+  const minutes = Math.round(seconds / 60);
+  return minutes < 60 ? minutes + " Min." : Math.floor(minutes / 60) + " Std. " + minutes % 60 + " Min.";
+}
+
+// ---------- Speicher ----------
+async function storagePage(token) {
+  const [data, status] = await Promise.all([api("/api/storage"), api("/api/status")]);
+  if (token !== view) return;
+  deviceBox(status);
+  const volumes = data.volumes.filter(v => v.gesamt).map(v => h("tr", {}, h("td", {}, h("b", {}, v.zweck)), h("td", {}, h("code", {}, v.geraet || "–")), h("td", {}, v.format || "–"),
+    h("td", {}, size(v.gesamt)), h("td", {}, size(v.belegt)), h("td", { class: "usage" }, size(v.frei), fill(percent(v.belegt, v.gesamt)))));
+  const table = (head, rows) => h("div", { class: "scroll" }, h("table", {}, h("tr", {}, head.map(t => h("th", {}, t))), rows));
+  let disks;
+  if (data.container) disks = h("div", { class: "muted" }, "MastiffOS läuft in einem Container. Die echten Festplatten sieht nur der Host (bei Proxmox: Knoten → Disks).");
+  else if (!data.laufwerke.length) disks = h("div", { class: "empty" }, "Keine Laufwerke erkannt.");
+  else disks = table(["Laufwerk", "Art", "Modell", "Größe"], data.laufwerke.map(l => h("tr", {}, h("td", {}, h("code", {}, "/dev/" + l.name)), h("td", {}, l.art), h("td", {}, l.modell || "–"), h("td", {}, size(l.groesse)))));
+  show(main, h("h1", {}, "Speicher"), data.datentraeger_da ? null : h("div", { class: "banner bad" }, "Das Datenlaufwerk ist nicht verfügbar."),
+    card("", "Belegung", null, table(["Zweck", "Gerät", "Dateisystem", "Größe", "Belegt", "Frei"], volumes)),
+    card("pane", "Laufwerke", h("span", { class: "muted small" }, "nur Anzeige, es wird nichts verändert"), disks),
+    card("", "Array und Parität", h("span", { class: "muted small" }, "noch nicht vorhanden"), h("div", { class: "muted" }, "Parität und Spiegelung kommen in einer späteren Version. Zurzeit schützt MastiffOS nicht vor dem Ausfall eines Laufwerks. Die Dateiprüfung findet Schäden, repariert sie aber nicht.")));
+}
+
+// ---------- Einstellungen und Updates ----------
+function remember(key) { try { return sessionStorage.getItem(key); } catch { return null; } }
+function forget(key) { try { sessionStorage.removeItem(key); } catch { /* egal */ } }
+function waitForUpdate(version, previous) {
+  clearInterval(timer);
+  const text = h("p", { class: "muted" }, "Die Datei wird geprüft und installiert.");
+  const overlay = h("div", { class: "overlay", role: "alertdialog", "aria-label": "Update läuft" }, h("div", { class: "card" }, h("h2", {}, "Update auf " + version + " läuft"),
+    h("progress", { "aria-label": "Update läuft" }), text, h("p", { class: "muted small" }, "Bitte Gerät nicht ausschalten.")));
+  document.querySelectorAll(".overlay").forEach(n => n.remove());
+  document.body.append(overlay);
+  let busy = false;
+  const check = async () => {
+    if (!overlay.isConnected) return clearInterval(poll);
+    if (busy) return;
+    busy = true;
+    try {
+      const session = await (await fetch("/api/session", { signal: AbortSignal.timeout(4000) })).json();
+      if (!session.angemeldet) {          // der Dienst wurde neu gestartet
+        try { sessionStorage.setItem("basalt-update", "1"); } catch { /* ohne Hinweis */ }
+        clearInterval(poll); location.reload(); return;
+      }
+      const u = await (await fetch("/api/updates")).json();
+      if (!u.laeuft) {
+        clearInterval(poll); overlay.remove(); route();
+        if (!u.stand || u.stand.zeit === previous) toast("Der Update-Dienst hat nicht reagiert.", true);
+      }
+    } catch { text.textContent = "MastiffOS startet neu …"; }
+    finally { busy = false; }
+  };
+  const poll = setInterval(check, 1500);
+}
+async function settings(token) {
+  const [u, status] = await Promise.all([api("/api/updates"), api("/api/status")]);
+  if (token !== view) return;
+  deviceBox(status);
+  // kein accept-Filter: auf iPad und iPhone wäre die .sh-Datei sonst ausgegraut; der Server prüft die Signatur
+  const picker = h("input", { type: "file", hidden: true });
+  const message = h("div", { class: "error", role: "alert" });
+  const choose = h("button", { class: "btn" + (u.bereit ? "" : " primary"), onclick: () => picker.click() }, icon("upload"), u.bereit ? "Andere Datei wählen" : "Update-Datei auswählen");
+  picker.addEventListener("change", async () => {
+    const file = picker.files[0];
+    if (!file) return;
+    choose.disabled = true; message.className = "muted"; message.textContent = "Datei wird übertragen und geprüft …";
+    try {
+      const response = await fetch("/api/updates/upload", { method: "POST", headers: { "X-Basalt": "1" }, body: file });
+      const data = await response.json().catch(() => ({}));
+      if (response.status === 401) return showLogin();
+      if (!response.ok) throw new Error(data.fehler || "Fehler " + response.status);
+      route();
+    } catch (error) { message.className = "error"; message.textContent = error.message || "Übertragung fehlgeschlagen."; choose.disabled = false; picker.value = ""; }
+  });
+  const last = u.stand && u.stand.zustand !== "laeuft" ? h("div", { class: "banner " + (u.stand.zustand === "fertig" ? "good" : "bad") }, icon(u.stand.zustand === "fertig" ? "check" : "alert"),
+    h("span", {}, u.stand.meldung + " (" + when(u.stand.zeit) + ")")) : null;
+  const ready = u.bereit ? h("div", { class: "ready" }, h("b", {}, "Version " + u.bereit.version + " ist bereit"), h("div", { class: "muted small" }, "Signatur geprüft. Beim Installieren wird sie noch einmal geprüft."),
+    u.bereit.neu.length ? h("ul", {}, u.bereit.neu.map(n => h("li", {}, n))) : null,
+    h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: () => ask({ title: "Version " + u.bereit.version + " installieren?",
+      text: "MastiffOS startet kurz neu, danach meldest du dich neu an. Laufende Übertragungen brechen ab. Zur Bestätigung dein Passwort:", value: "", type: "password", confirm: "Jetzt installieren",
+      action: async passwort => { await api("/api/updates/install", { passwort }); setTimeout(() => waitForUpdate(u.bereit.version, u.stand ? u.stand.zeit : null), 0); } }) }, "Jetzt installieren"),
+      h("button", { class: "btn", onclick: async () => { try { await api("/api/updates/discard", {}); route(); } catch (error) { report(error); } } }, "Verwerfen"))) : null;
+  const search = u.suche;
+  const searchButton = h("button", { class: "btn", onclick: async () => {
+    searchButton.disabled = true; searchButton.textContent = "Suche läuft …";
+    try { await api("/api/updates/search", {}); } catch (error) { report(error); }
+    if (token === view) route();
+  } }, icon("search", 16), "Jetzt suchen");
+  const seen = search.erfolg ? "Zuletzt erfolgreich gesucht: " + when(search.erfolg) : "Noch nie erfolgreich gesucht.";
+  let found = null;
+  if (search.zustand === "neu" && !(u.bereit && u.bereit.version === search.angebot.version)) {
+    const load = h("button", { class: "btn primary", onclick: async () => {
+      load.disabled = true; load.textContent = "Wird geladen und geprüft …";
+      try { await api("/api/updates/download", {}); if (token === view) route(); }
+      catch (error) { report(error); load.disabled = false; load.textContent = "Herunterladen"; }
+    } }, "Herunterladen");
+    found = h("div", { class: "ready" }, h("b", {}, "MastiffOS " + search.angebot.version + " ist verfügbar"),
+      h("div", { class: "muted small" }, seen + (search.fehler ? " · Letzter Versuch: " + search.fehler : "")),
+      search.angebot.neu.length ? h("ul", {}, search.angebot.neu.map(n => h("li", {}, n))) : null, h("div", { class: "actions left" }, load));
+  } else if (search.zustand === "aktuell") {
+    found = h("div", { class: "banner good" }, icon("check"), h("span", {}, (search.veroeffentlicht === u.installiert ? u.installiert + " ist die neueste Version. " : "Keine neuere Version veröffentlicht. ") + seen));
+  } else if (search.zustand === "unbekannt") {
+    found = h("div", { class: "banner" }, icon("alert"), h("span", {}, (search.fehler || "Ob es eine neuere Version gibt, ist nicht bekannt.") + " " + seen));
+  }
+  const auto = h("div", { class: "autorow" }, toggle("Täglich automatisch suchen", search.auto, async () => { try { await api("/api/updates/auto", { an: !search.auto }); } catch (error) { report(error); } if (token === view) route(); }),
+    h("span", {}, "Täglich automatisch suchen"));
+  const how = () => info("So funktionieren Updates", h("ul", { class: "limits" },
+    h("li", {}, "MastiffOS fragt bei GitHub nach der neuesten Veröffentlichung. GitHub sieht dabei deine Internetadresse; Dateien, Namen oder eine Gerätekennung werden nicht gesendet."),
+    h("li", {}, "Angenommen werden nur neuere Versionen mit gültiger Signatur. Installiert wird erst nach deinem Passwort."),
+    h("li", {}, "Deine Dateien und Einstellungen bleiben erhalten. Startet die neue Version nicht, wird die alte wiederhergestellt."),
+    h("li", {}, "Ohne Internet: Update-Datei auf dieses Gerät laden und unten auswählen.")));
+  show(main, h("h1", {}, "Einstellungen"), h("div", { class: "row" },
+    card("w2", "Updates", h("span", { class: "muted small" }, "installiert: MastiffOS " + u.installiert), last, ready, found,
+      auto, h("div", { class: "actions left" }, searchButton, choose, picker, h("button", { class: "btn", onclick: how }, "Wie funktioniert das?")), message),
+    card("w1", "System", null, kv("Rechnername", status.hostname), kv("Adresse", status.adresse || "–"), kv("Modell", status.geraet.name), kv("Version", status.version),
+      h("a", { class: "small", href: "#konto" }, "Eigenes Passwort ändern"),
+      h("div", { class: "muted small" }, "Passwort des Hauptadministrators vergessen: auf dem Server „basalt-passwort“ ausführen."))));
+  if (u.laeuft) waitForUpdate(u.bereit ? u.bereit.version : "neue Version", null);
+}
+
+function shareState(f, all) {
+  if (!all.uebernommen) return h("span", { class: "muted" }, "wird übernommen …");
+  if (all.fehler) return h("span", { class: "error" }, "Fehler");
+  if (!f.aktiv) return h("span", { class: "muted" }, "aus");
+  if (f.problem || !f.vorhanden) return h("span", { class: "error" }, f.problem || "Ordner fehlt");
+  return h("span", {}, f.nur_lesen ? "aktiv, nur lesen" : "aktiv");
+}
+async function overview(token) {
+  const load = async () => {
+    if (document.hidden) return;
+    try { const s = await api("/api/status"); if (token === view) { deviceBox(s); renderOverview(s); } }
+    catch (error) { if (token === view) report(error); }
+  };
+  await load();
+  if (token === view) timer = setInterval(load, 5000);
+}
+
+// ---------- Dateien ----------
+function fileIcon(entry) {
+  if (entry.ordner) return h("div", { class: "sq c0" }, icon("folder", 18));
+  if (/\.(jpe?g|png|gif|webp|heic)$/i.test(entry.name)) return h("div", { class: "sq c2" }, icon("image", 18));
+  if (/\.(mp4|mkv|mov|avi|webm)$/i.test(entry.name)) return h("div", { class: "sq c1" }, icon("film", 18));
+  return h("div", { class: "sq c3" }, icon("book", 18));
+}
+async function files(token, path) {
+  const { eintraege, recht } = await api("/api/files?pfad=" + encodeURIComponent(path));
+  if (token !== view) return;
+  // normale Benutzer ändern nur innerhalb einer Freigabe mit Schreibrecht
+  const writable = isAdmin() || (recht === "schreiben" && path !== "");
+  current = writable ? path : "";
+  const parts = path ? path.split("/") : [];
+  const crumbs = h("div", { class: "crumbs" }, h("a", { href: "#dateien" }, "Dateien"), parts.map((p, i) => [" / ", h("a", { href: dirLink(parts.slice(0, i + 1).join("/")) }, p)]).flat());
+  const details = h("aside", { class: "card", "aria-label": "Details", hidden: true });
+  const reload = () => route();
+  function select(entry, row) {
+    main.querySelectorAll(".item.sel").forEach(n => n.classList.remove("sel"));
+    row.classList.add("sel");
+    const full = join(path, entry.name);
+    const kv = (a, b) => h("div", { class: "kv" }, h("span", {}, a), h("span", {}, b));
+    show(details, 
+      !entry.ordner && PREVIEW.test(entry.name) && entry.groesse < 25e6 ? h("img", { src: fileUrl(full, true), alt: "Vorschau von " + entry.name }) : null,
+      h("h2", {}, entry.name), kv("Art", entry.ordner ? "Ordner" : "Datei"), kv("Größe", size(entry.groesse)), kv("Geändert", when(entry.zeit)),
+      entry.ordner ? h("a", { class: "btn primary", href: dirLink(full) }, "Öffnen") : h("a", { class: "btn primary", href: fileUrl(full), download: entry.name }, icon("download"), "Herunterladen"),
+      writable ? [h("button", { class: "btn", onclick: () => ask({ title: "Umbenennen", value: entry.name, confirm: "Umbenennen", action: async name => { await api("/api/rename", { pfad: full, name }); reload(); } }) }, "Umbenennen"),
+      h("button", { class: "btn danger", onclick: () => ask({ title: "In den Papierkorb legen?", text: entry.name + " kann später wiederhergestellt werden.", confirm: "In den Papierkorb", danger: true, action: async () => { await api("/api/delete", { pfad: full }); reload(); } }) }, icon("trash"), "Löschen")] : null);
+    details.hidden = false;
+  }
+  const rows = eintraege.map(entry => {
+    const row = h("div", { class: "item" });
+    row.append(h("button", { class: "open", onclick: () => entry.ordner ? location.hash = dirLink(join(path, entry.name)) : select(entry, row) },
+      fileIcon(entry), h("span", { class: "n" }, entry.name), h("span", { class: "s" }, size(entry.groesse)), h("span", { class: "d" }, when(entry.zeit))),
+      h("button", { class: "more", "aria-label": "Details zu " + entry.name, onclick: () => select(entry, row) }, "⋯"));
+    return row;
+  });
+  const list = h("section", { class: "card grow pane" }, rows.length ? h("div", { class: "list" }, rows) : h("div", { class: "empty" }, !path ? (isAdmin() ? "Noch kein Ordner vorhanden." : "Dir ist noch kein Ordner freigegeben.") : writable ? "Dieser Ordner ist leer. Dateien hierher ziehen oder oben „Hochladen“ wählen." : "Dieser Ordner ist leer."));
+  list.addEventListener("dragover", e => { e.preventDefault(); list.classList.add("drop"); });
+  list.addEventListener("dragleave", () => list.classList.remove("drop"));
+  list.addEventListener("drop", e => {
+    e.preventDefault(); list.classList.remove("drop");
+    if (!writable) return toast(path ? "Hier darfst du nur lesen." : "Öffne zuerst einen Ordner.", true);
+    const dropped = [...e.dataTransfer.items].filter(i => i.kind === "file");
+    if (dropped.some(i => i.webkitGetAsEntry && i.webkitGetAsEntry()?.isDirectory)) return toast("Ordner bitte über die Netzwerkfreigabe kopieren.", true);
+    upload([...e.dataTransfer.files], path);
+  });
+  show(main, h("div", { class: "cardhead" }, h("div", {}, crumbs, h("h1", {}, parts.at(-1) || (isAdmin() ? "Alle Dateien" : "Meine Ordner"))),
+    h("div", { class: "actions" }, path && !writable ? h("span", { class: "tag" }, "nur lesen") : null,
+      h("a", { class: "btn", href: "#papierkorb" }, icon("trash"), "Papierkorb"),
+      writable ? h("button", { class: "btn", onclick: () => ask({ title: "Neuer Ordner", value: "", confirm: "Anlegen", action: async name => { await api("/api/folder", { pfad: path, name }); reload(); } }) }, icon("plus"), "Neuer Ordner") : null)),
+    h("div", { class: "files" }, list, details));
+}
+
+function needFolder() {
+  if (!location.hash.startsWith("#dateien")) location.hash = "dateien";
+  toast(isAdmin() ? "Öffne zuerst den Ordner, in den die Dateien sollen." : "Öffne zuerst einen Ordner, in dem du schreiben darfst.");
+}
+
+// ---------- Hochladen (nacheinander, damit der Pi nicht überlastet wird) ----------
+let queue = Promise.resolve();
+const showsFolder = folder => location.hash.replace(/\/$/, "") === dirLink(folder);
+function upload(list, folder) {
+  if (!list.length) return;
+  if (!folder) return needFolder();
+  let panel = document.querySelector(".uploads");
+  if (!panel) {
+    panel = h("div", { class: "card uploads", role: "status" }, h("div", { class: "cardhead" }, h("h2", {}, "Übertragungen"), h("button", { class: "btn", onclick: () => panel.hidden = true }, "Ausblenden")));
+    document.body.append(panel);
+  }
+  panel.hidden = false;
+  for (const file of list) {
+    const state = h("span", { class: "muted small" }, "wartet");
+    const progress = h("progress", { max: 1, value: 0 });
+    panel.append(h("div", {}, h("div", { class: "kv" }, h("span", {}, file.name), state), progress));
+    queue = queue.then(() => new Promise(done => {
+      const request = new XMLHttpRequest();
+      request.open("POST", "/api/upload?pfad=" + encodeURIComponent(folder) + "&name=" + encodeURIComponent(file.name));
+      request.setRequestHeader("X-Basalt", "1");
+      request.upload.onprogress = e => { if (e.lengthComputable) { progress.value = e.loaded / e.total; state.textContent = Math.round(progress.value * 100) + " %"; } };
+      request.onloadend = () => {
+        let data = {};
+        try { data = JSON.parse(request.responseText); } catch { /* keine Antwort */ }
+        if (request.status === 200) { progress.value = 1; state.textContent = data.name === file.name ? "fertig" : "gespeichert als " + data.name; if (showsFolder(folder)) route(); }
+        else { state.textContent = data.fehler || "Abgebrochen (Speicher voll oder Verbindung weg?)"; state.className = "error"; }
+        done();
+      };
+      request.send(file);
+    }));
+  }
+}
+window.addEventListener("beforeunload", e => {
+  if ([...document.querySelectorAll(".uploads progress")].some(p => p.value < 1 && !p.parentElement.querySelector(".error"))) e.preventDefault();
+});
+
+// ---------- Suche ----------
+async function search(token, query) {
+  show(main, h("div", { class: "muted" }, "Suche läuft …"));
+  const { treffer, gekuerzt } = await api("/api/search?q=" + encodeURIComponent(query));
+  if (token !== view) return;
+  const rows = treffer.map(t => h("div", { class: "item" }, h("a", { class: "open", href: dirLink(t.ordner ? t.pfad : t.pfad.split("/").slice(0, -1).join("/")) },
+    fileIcon(t), h("span", { class: "n" }, t.pfad), h("span", { class: "s" }, size(t.groesse)), h("span", { class: "d" }, when(t.zeit)))));
+  show(main, h("h1", {}, "Suche: " + query), gekuerzt ? h("div", { class: "banner" }, "Nicht alle Treffer werden angezeigt. Bitte genauer suchen.") : null,
+    h("section", { class: "card pane" }, rows.length ? h("div", { class: "list" }, rows) : h("div", { class: "empty" }, "Nichts gefunden.")));
+}
+
+// ---------- Freigaben ----------
+function connectLines(host, name) {
+  return [h("div", { class: "muted" }, "Windows: Adresse in die Adresszeile des Explorers eingeben. Mac: Finder, „Gehe zu“, „Mit Server verbinden“."),
+    h("div", { class: "muted" }, name ? "Benutzername: " + name + ". Passwort: dasselbe wie hier." : "Jeder meldet sich mit seinem MastiffOS-Namen und Passwort an. Der Hauptadministrator heißt basalt."),
+    h("div", { class: "muted small" }, "Windows merkt sich je Server nur eine Anmeldung. Für einen anderen Benutzer erst abmelden oder die Verbindung trennen."),
+    name ? null : h("div", { class: "muted small" }, "Adresse: \\\\" + host + "\\Ordnername oder smb://" + host + "/Ordnername")];
+}
+function rightsText(share, users) {
+  const normal = users.filter(u => u.rolle === "benutzer");
+  const count = right => normal.filter(u => share.rechte[u.name] === right).length;
+  const parts = [];
+  if (count("schreiben")) parts.push(count("schreiben") + " schreiben");
+  if (count("lesen")) parts.push(count("lesen") + " lesen");
+  return parts.length ? "Admins, " + parts.join(", ") : "nur Admins";
+}
+function rightsDialog(share, users) {
+  const normal = users.filter(u => u.rolle === "benutzer");
+  const message = h("div", { class: "error", role: "alert" });
+  const rows = normal.map(u => {
+    let saved = share.rechte[u.name] || "";
+    const select = h("select", { class: "field", "aria-label": "Recht für " + u.name }, Object.entries(RIGHT).map(([value, label]) => h("option", { value }, label)));
+    select.value = saved;
+    select.addEventListener("change", async () => {
+      message.className = "muted small"; message.textContent = "Wird gespeichert …";
+      try { await api("/api/shares/rights", { freigabe: share.name, benutzer: u.name, recht: select.value }); saved = select.value; message.textContent = "Gespeichert."; }
+      catch (error) { select.value = saved; message.className = "error"; message.textContent = error.message; }
+    });
+    return h("label", { class: "right" }, h("span", {}, u.name, u.aktiv ? null : h("em", {}, " gesperrt")), select);
+  });
+  const dialog = h("dialog", { "aria-label": "Rechte für " + share.name });
+  dialog.append(h("div", { class: "form" }, h("h2", {}, "Wer darf auf „" + share.name + "“?"),
+    h("p", { class: "muted small" }, "Administratoren haben immer Zugriff. Änderungen gelten sofort; offene Netzwerkverbindungen zu dieser Freigabe werden dabei getrennt."),
+    share.nur_lesen ? h("div", { class: "banner" }, "Die Freigabe steht auf „nur lesen“. Normale Benutzer können deshalb nichts ändern.") : null,
+    rows.length ? rows : h("div", { class: "muted" }, "Es gibt noch keine normalen Benutzer. Lege sie auf der Seite „Benutzer“ an."),
+    message, h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => dialog.close() }, "Fertig"))));
+  dialog.addEventListener("close", () => { dialog.remove(); route(); });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function reloadUntilApplied(token, data) {
+  if (!data.uebernommen) setTimeout(() => { if (token === view && !document.querySelector("dialog")) route(); }, 2000);
+}
+async function shares(token) {
+  const [data, status, accounts] = [await api("/api/shares"), await api("/api/status"), await api("/api/users")];
+  if (token !== view) return;
+  deviceBox(status);
+  const host = status.adresse || status.hostname;
+  const change = async body => { try { await api("/api/shares/update", body); route(); } catch (error) { report(error); } };
+  const rows = data.freigaben.map(f => h("tr", {}, h("td", {}, h("div", { class: "name" }, h("a", { href: dirLink(f.name) }, f.name))),
+    h("td", { class: "optional" }, h("code", {}, "\\\\" + host + "\\" + f.name), h("br"), h("code", {}, "smb://" + host + "/" + encodeURIComponent(f.name))),
+    h("td", {}, h("button", { class: "btn", "aria-label": "Rechte für " + f.name, onclick: () => rightsDialog(f, accounts.benutzer) }, icon("user", 16), rightsText(f, accounts.benutzer))),
+    h("td", {}, toggle(f.name + " aktiv", f.aktiv, () => change({ name: f.name, aktiv: !f.aktiv }))),
+    h("td", {}, toggle(f.name + " nur lesen", f.nur_lesen, () => change({ name: f.name, nur_lesen: !f.nur_lesen }))),
+    h("td", {}, shareState(f, data)),
+    h("td", {}, h("button", { class: "btn", onclick: () => ask({ title: "Freigabe „" + f.name + "“ entfernen?", text: "Der Ordner und alle Dateien bleiben erhalten. Er ist dann nur nicht mehr im Netzwerk sichtbar, und die Rechte dafür werden vergessen.", confirm: "Entfernen", action: async () => { await api("/api/shares/remove", { name: f.name }); route(); } }) }, "Entfernen"))));
+  show(main, h("div", { class: "cardhead" }, h("h1", {}, "Netzwerkfreigaben"),
+    h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => info("So verbindest du dich", connectLines(host)) }, "So verbindest du dich"),
+      h("button", { class: "btn primary", onclick: () => ask({ title: "Neue Freigabe", text: "Name des Ordners. Ist er schon vorhanden, wird er freigegeben.", value: "", confirm: "Freigeben", action: async name => { await api("/api/shares/add", { name }); route(); } }) }, icon("plus"), "Neue Freigabe"))),
+    data.fehler ? h("div", { class: "banner bad" }, data.fehler) : null,
+    data.netz_papierkorb === false ? h("div", { class: "banner" }, icon("alert"), h("span", {}, NO_NET_TRASH)) : null,
+    h("section", { class: "card pane" }, rows.length ? h("div", { class: "scroll" }, h("table", { class: "nowrap shares" }, h("tr", {}, ["Ordner", "Adresse", "Zugriff", "Aktiv", "Nur lesen", "Status", ""].map(t => h("th", { class: t === "Adresse" ? "optional" : null }, t))), rows)) : h("div", { class: "empty" }, "Noch keine Freigabe.")));
+  reloadUntilApplied(token, data);
+}
+
+// ---------- Benutzer (nur Administratoren) ----------
+const NET = { ok: "bereit", ohne_passwort: "Passwort neu setzen", belegt: "Name vom System belegt", fehler: "Fehler", unbekannt: "nicht prüfbar" };
+function netState(user, data) {
+  if (!user.haupt && !data.uebernommen) return h("span", { class: "muted" }, "wird eingerichtet …");
+  if (!user.aktiv) return h("span", { class: "muted" }, "gesperrt");
+  if (user.netz === "ok") return h("span", {}, NET.ok);
+  return h("span", { class: "error" }, NET[user.netz] || "nicht eingerichtet");
+}
+const passwordFields = label => [{ key: "passwort", label: label || "Passwort (mindestens 8 Zeichen)", type: "password" },
+  { key: "wieder", of: "passwort", label: "Passwort wiederholen", type: "password" }];
+const ownPassword = shown => ({ key: "bestaetigung", label: "Dein eigenes Passwort zur Bestätigung", type: "password", auto: "current-password", shown });
+async function usersPage(token) {
+  const data = await api("/api/users");
+  if (token !== view) return;
+  const send = async (path, body) => { await api(path, body); route(); };
+  const add = () => askForm({ title: "Neuer Benutzer", confirm: "Anlegen", fields: [
+    { key: "name", label: "Benutzername (Kleinbuchstaben und Ziffern)" }, ...passwordFields(),
+    { key: "rolle", label: "Rolle", options: [["benutzer", "Benutzer – nur freigegebene Ordner"], ["admin", "Administrator – darf alles"]] },
+    ownPassword(v => v.rolle === "admin")],
+    action: v => send("/api/users/add", { name: v.name.trim().toLowerCase(), passwort: v.passwort, rolle: v.rolle, bestaetigung: v.bestaetigung }) });
+  const rows = data.benutzer.map(u => {
+    const own = u.name === me.name, locked = own || u.haupt;
+    const setPassword = () => askForm({ title: "Neues Passwort für " + u.name, text: "Gilt für Weboberfläche und Netzwerk. Der Benutzer wird abgemeldet.", confirm: "Speichern",
+      fields: [...passwordFields("Neues Passwort"), ...(u.rolle === "admin" ? [ownPassword()] : [])],
+      action: v => send("/api/users/password", { name: u.name, passwort: v.passwort, bestaetigung: v.bestaetigung }) });
+    const setRole = () => {
+      const next = u.rolle === "admin" ? "benutzer" : "admin";
+      const body = { name: u.name, rolle: next };
+      if (next === "admin") askForm({ title: u.name + " zum Administrator machen?", text: "Administratoren sehen alle Dateien und dürfen alles ändern, auch Benutzer und Updates.", confirm: "Zum Administrator machen",
+        fields: [ownPassword()], action: v => send("/api/users/update", { ...body, bestaetigung: v.bestaetigung }) });
+      else ask({ title: u.name + " zum normalen Benutzer machen?", text: "Danach sieht " + u.name + " nur noch die Ordner, für die ein Recht vergeben ist.", confirm: "Ändern", action: () => send("/api/users/update", body) });
+    };
+    const remove = () => ask({ title: "Benutzer „" + u.name + "“ löschen?", text: "Das Konto und seine Rechte werden entfernt. Dateien bleiben erhalten.", confirm: "Konto löschen", danger: true, action: () => send("/api/users/remove", { name: u.name }) });
+    const flip = async () => { try { await send("/api/users/update", { name: u.name, aktiv: !u.aktiv }); } catch (error) { report(error); } };
+    return h("tr", {}, h("td", {}, h("div", { class: "name" }, h("div", { class: "sq c0" }, icon("user", 18)), h("span", {}, u.name, own ? h("span", { class: "muted small" }, " (du)") : null))),
+      h("td", {}, u.haupt ? "Hauptadministrator" : ROLE[u.rolle]),
+      h("td", {}, netState(u, data)),
+      h("td", {}, toggle(u.name + " aktiv", u.aktiv, flip, locked)),
+      h("td", {}, h("div", { class: "actions left" }, own ? h("a", { class: "btn", href: "#konto" }, "Eigenes Passwort") : u.haupt ? h("span", { class: "muted small" }, "ändert nur er selbst")
+        : [h("button", { class: "btn", "aria-label": "Passwort von " + u.name, onclick: setPassword }, "Passwort"), h("button", { class: "btn", "aria-label": "Rolle von " + u.name, onclick: setRole }, "Rolle"),
+          h("button", { class: "btn danger", "aria-label": u.name + " löschen", onclick: remove }, "Löschen")])));
+  });
+  const help = () => info("So funktionieren die Rechte", h("ul", { class: "limits" }, h("li", {}, "Administratoren sehen und ändern alles."),
+    h("li", {}, "Benutzer sehen nur Ordner, für die unter „Freigaben“ ein Recht vergeben ist: lesen oder schreiben."), h("li", {}, "Neue Benutzer haben zunächst keinen Zugriff.")));
+  show(main, h("div", { class: "cardhead" }, h("h1", {}, "Benutzer"), h("div", { class: "actions" }, h("button", { class: "btn", onclick: help }, "Rechte erklärt"),
+      h("a", { class: "btn", href: "#freigaben" }, "Rechte vergeben"), h("button", { class: "btn primary", onclick: add }, icon("plus"), "Neuer Benutzer"))),
+    data.fehler ? h("div", { class: "banner bad" }, data.fehler) : null,
+    h("section", { class: "card pane" }, h("div", { class: "scroll" }, h("table", { class: "nowrap" }, h("tr", {}, ["Name", "Rolle", "Netzwerkzugang", "Aktiv", ""].map(t => h("th", {}, t))), rows))));
+  reloadUntilApplied(token, data);
+}
+
+// ---------- Mein Konto ----------
+async function account(token) {
+  if (token !== view) return;
+  const change = () => askForm({ title: "Eigenes Passwort ändern", text: "Gilt für Weboberfläche und Netzwerk. Danach meldest du dich neu an.", confirm: "Ändern",
+    fields: [{ key: "alt", label: "Bisheriges Passwort", type: "password", auto: "current-password" }, ...passwordFields("Neues Passwort (mindestens 8 Zeichen)")],
+    action: async v => {
+      await api("/api/password", { alt: v.alt, neu: v.passwort });
+      try { sessionStorage.setItem("basalt-passwort", "1"); } catch { /* ohne Hinweis */ }
+      showLogin();
+    } });
+  show(main, h("h1", {}, "Mein Konto"), h("div", { class: "row" }, card("w1", me.name, null, kv("Rolle", me.name === "basalt" ? "Hauptadministrator" : ROLE[me.rolle]),
+    h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: change }, "Passwort ändern")))));
+}
+
+// ---------- Startseite für normale Benutzer ----------
+async function home(token) {
+  const data = await api("/api/home");
+  if (token !== view) return;
+  deviceBox(data);
+  const host = data.adresse || data.hostname;
+  const tiles = data.freigaben.map(f => h("a", { class: "tile", href: dirLink(f.name) }, h("div", { class: "sq c0" }, icon("folder", 18)),
+    h("div", {}, h("b", {}, f.name), h("span", {}, RIGHT[f.recht]))));
+  show(main, h("h1", {}, "Hallo " + data.benutzer),
+    data.datentraeger_da ? null : h("div", { class: "banner bad" }, "Das Datenlaufwerk ist gerade nicht verfügbar. Bitte einem Administrator Bescheid geben."),
+    card("pane", "Meine Ordner", null, tiles.length ? h("div", { class: "tiles wide" }, tiles) : h("div", { class: "empty" }, "Dir ist noch kein Ordner freigegeben. Ein Administrator kann das unter „Freigaben“ ändern.")),
+    tiles.length ? h("div", { class: "pair" }, card("pane", "So verbindest du dich", null, h("div", { class: "rows" }, connectLines(host, data.benutzer))),
+      card("pane", "Netzwerkadressen", null, h("div", { class: "rows" }, data.freigaben.map(f => kv(f.name, h("code", {}, "\\\\" + host + "\\" + f.name)))))) : null);
+}
+
+// ---------- Papierkorb ----------
+async function trash(token) {
+  const data = await api("/api/trash");
+  if (token !== view) return;
+  const restore = async (path, body) => { try { await api(path, body); toast("Wiederhergestellt."); route(); } catch (error) { report(error); } };
+  const button = action => h("button", { class: "btn", onclick: action }, "Wiederherstellen");
+  const table = (titles, rows) => rows.length ? h("div", { class: "scroll" }, h("table", {}, h("tr", {}, titles.map(t => h("th", {}, t))), rows)) : h("div", { class: "empty" }, "Nichts vorhanden.");
+  const web = data.eintraege.map(e => h("tr", {}, h("td", {}, h("div", { class: "name" }, e.pfad)), h("td", {}, when(e.zeit)),
+    h("td", {}, button(() => restore("/api/trash/restore", { id: e.id })))));
+  const net = data.netz.map(e => h("tr", {}, h("td", {}, h("div", { class: "name" }, e.freigabe + "/" + e.pfad)), h("td", {}, size(e.groesse)), h("td", {}, when(e.zeit)),
+    h("td", {}, button(() => restore("/api/trash/net-restore", { freigabe: e.freigabe, pfad: e.pfad })))));
+  show(main, h("div", { class: "cardhead" }, h("h1", {}, "Papierkorb"),
+    isAdmin() ? h("button", { class: "btn danger", disabled: !web.length && !net.length, onclick: () => ask({ title: "Beide Papierkörbe endgültig leeren?", text: "Betrifft alle Benutzer und lässt sich nicht rückgängig machen.", confirm: "Endgültig löschen", danger: true, action: async () => { await api("/api/trash/empty", {}); route(); } }) }, "Alles leeren") : null),
+    data.netz_aktiv === false ? h("div", { class: "banner" }, icon("alert"), h("span", {}, NO_NET_TRASH)) : null,
+    card("pane", "In der Weboberfläche gelöscht", null, table(["Ursprünglicher Ort", "Gelöscht", ""], web)),
+    card("pane", "Über das Netzwerk gelöscht", h("span", { class: "muted small" }, data.netz_bytes ? "belegt " + size(data.netz_bytes) : ""),
+      data.netz_gekuerzt ? h("div", { class: "muted small" }, "Angezeigt werden nur die neuesten Einträge.") : null, table(["Ursprünglicher Ort", "Größe", "Gelöscht", ""], net)),
+    h("div", { class: "muted small" }, "Der Papierkorb leert sich nicht von selbst." + (isAdmin() ? "" : " Leeren kann ihn nur ein Administrator.")));
+}
+
+// ---------- Wegweiser ----------
+async function route() {
+  if (!main || !main.isConnected) return;
+  const token = ++view; clearInterval(timer); current = "";
+  document.querySelectorAll(".overlay").forEach(n => n.remove());
+  const [key, ...rest] = (location.hash.slice(1) || "uebersicht").split("/");
+  if (key !== "suche") searchBox.value = "";
+  const tab = { papierkorb: "dateien", suche: "dateien" }[key] || key;
+  navLinks.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.dataset.key === tab));
+  try {
+    if (!isAdmin() && !["dateien", "suche", "papierkorb", "konto"].includes(key)) await home(token);
+    else if (key === "dateien") await files(token, rest.filter(Boolean).map(decodeURIComponent).join("/"));
+    else if (key === "suche") await search(token, decodeURIComponent(rest.join("/")));
+    else if (key === "freigaben") await shares(token);
+    else if (key === "benutzer") await usersPage(token);
+    else if (key === "konto") await account(token);
+    else if (key === "papierkorb") await trash(token);
+    else if (key === "speicher") await storagePage(token);
+    else if (key === "pruefung") await checkPage(token);
+    else if (key === "einstellungen") await settings(token);
+    else await overview(token);
+  } catch (error) {
+    if (token !== view) return;
+    show(main, h("div", { class: "banner bad" }, error.message), h("a", { href: "#uebersicht" }, "Zur Übersicht"));
+  }
+}
+async function start() {
+  try {
+    const session = await api("/api/session");
+    hostname = session.hostname;
+    if (!session.angemeldet) return showLogin();
+    me = { name: session.benutzer, rolle: session.rolle };
+    buildShell();
+    api(isAdmin() ? "/api/status" : "/api/home").then(deviceBox).catch(() => {});
+    route();
+  } catch (error) { app.textContent = error.message; }
+}
+window.addEventListener("hashchange", route);
+start();
