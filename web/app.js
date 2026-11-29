@@ -976,7 +976,7 @@ function disksCard(p, reload) {
   const start = async kind => { try { await api("/api/platten/test", { art: kind }); toast("Test angefordert. Das Ergebnis erscheint nach einigen Minuten."); setTimeout(reload, 4000); } catch (error) { report(error); } };
   const body = [];
   if (!p.vorhanden) body.push(h("div", { class: "empty" }, "Noch keine Messung. Sie läuft alle 30 Minuten."));
-  else if (!p.smartctl) body.push(h("div", { class: "muted" }, "smartctl ist nicht installiert oder nicht erreichbar. Auf dem Raspberry Pi: sudo apt install smartmontools."));
+  else if (!p.smartctl) body.push(h("div", { class: "muted" }, "smartctl ist nicht installiert oder nicht erreichbar. Zum Nachholen auf dem Gerät: sudo apt install smartmontools"));
   else if (!p.platten.length) body.push(h("div", { class: "empty" }, "Keine Platte meldet Werte."));
   for (const d of p.platten) {
     const [cls, label] = DISK_STATE[d.zustand] || DISK_STATE.unbekannt;
