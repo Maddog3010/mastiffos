@@ -20,7 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Die Installation von icloudpd versucht es bei Netzabbrüchen bis zu dreimal und wartet länger auf das Netz"]
+NOTES = ["iCloud-Abruf und USB-Import lassen sich abbrechen",
+         "iCloud: Auswahl nach Anzahl, Datum, Album, Videos und Live-Fotos",
+         "iCloud einrichten: Der Zielordner wird angelegt, wenn nur er fehlt; fehlt die Freigabe, steht das klar da"]
 
 
 def keep(info):

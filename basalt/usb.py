@@ -288,9 +288,15 @@ class Usb:
             if self.job and self.job["zustand"] == "laeuft":
                 raise FileError("Es läuft schon ein Import.", 409)
             self.job = {"zustand": "laeuft", "gesamt_dateien": len(files), "gesamt_bytes": total, "fertig_dateien": 0,
-                        "fertig_bytes": 0, "uebersprungen": 0, "fehler": [], "ziel": target_rel.strip("/"), "start": int(time.time())}
+                        "fertig_bytes": 0, "uebersprungen": 0, "fehler": [], "abbruch": False, "ziel": target_rel.strip("/"), "start": int(time.time())}
         threading.Thread(target=self._run, args=(files, target, only_new), daemon=True).start()
         return len(files), total
+
+    def cancel(self):
+        with self._lock:
+            if not self.job or self.job["zustand"] != "laeuft":
+                raise FileError("Es läuft kein Import.", 409)
+            self.job["abbruch"] = True
 
     @staticmethod
     def _walk(source):
@@ -317,6 +323,8 @@ class Usb:
     def _run(self, files, target, only_new):
         try:
             for path, relative, size in files:
+                if self.job["abbruch"]:
+                    break
                 dest_dir = os.path.join(target, *relative.split("/")[:-1])
                 dest = os.path.join(dest_dir, relative.split("/")[-1])
                 try:
@@ -331,7 +339,7 @@ class Usb:
                 except (OSError, FileError) as error:
                     self._tick(error="%s: %s" % (relative, getattr(error, "message", None) or error.strerror or "Fehler"), size=size)
             with self._lock:
-                self.job["zustand"] = "fertig" if not self.job["fehler"] else "mit_fehlern"
+                self.job["zustand"] = "abgebrochen" if self.job["abbruch"] else "fertig" if not self.job["fehler"] else "mit_fehlern"
         except Exception as error:                      # der Import darf nie hängen bleiben
             with self._lock:
                 self.job["zustand"] = "fehler"

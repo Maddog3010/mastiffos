@@ -1449,11 +1449,12 @@ async function usbPage(token) {
 }
 function importCard(job, token) {
   const running = job.zustand === "laeuft";
-  const title = running ? "Import läuft" : job.zustand === "fertig" ? "Import fertig" : "Import beendet mit Fehlern";
+  const title = running ? "Import läuft" : job.zustand === "fertig" ? "Import fertig" : job.zustand === "abgebrochen" ? "Import abgebrochen" : "Import beendet mit Fehlern";
   return card("importcard", title, h("span", { class: "muted small" }, "nach /" + job.ziel),
     h("progress", { max: Math.max(1, job.gesamt_bytes), value: job.fertig_bytes, "aria-label": "Fortschritt" }),
     h("div", { class: "muted small" }, job.fertig_dateien + " von " + count(job.gesamt_dateien, "Datei", "Dateien") + " (" + size(job.fertig_bytes) + " von " + size(job.gesamt_bytes) + ")" + (job.uebersprungen ? ", " + job.uebersprungen + " schon vorhanden" : "")),
-    !running && !job.fehler.length ? h("div", { class: "small" }, "Alle Kopien wurden gegen das Original geprüft. Du kannst den Stick jetzt sicher auswerfen.") : null,
+    running ? h("div", { class: "actions left" }, h("button", { class: "btn danger", onclick: async () => { try { await api("/api/usb/abbrechen", {}); toast("Wird abgebrochen …"); } catch (error) { report(error); } } }, "Abbrechen")) : null,
+    !running && !job.fehler.length && job.zustand === "fertig" ? h("div", { class: "small" }, "Alle Kopien wurden gegen das Original geprüft. Du kannst den Stick jetzt sicher auswerfen.") : null,
     job.fehler.map(e => h("div", { class: "error small" }, e)));
 }
 async function usbBrowser(token, device) {
@@ -1567,9 +1568,11 @@ async function appsPage(token) {
     h("div", { class: "muted small" }, "Lädt deine Fotos aus iCloud auf das NAS. Nur herunterladen: in iCloud wird nie etwas gelöscht oder verändert."),
     !cloud.installiert ? installBox(cloud.installation) : null,
     configured ? [kv("Konto", cloud.konto), kv("Ziel", "/" + cloud.ziel), kv("Zeitplan", cloud.plan === "nachts" ? "nachts" : "von Hand"),
+      kv("Auswahl", [cloud.neueste ? "neueste " + cloud.neueste : "alle", cloud.ab ? "ab " + cloud.ab : null, cloud.album ? "Album " + cloud.album : null, cloud.videos ? null : "ohne Videos", cloud.live ? null : "ohne Live-Fotos"].filter(Boolean).join(", ")),
       last ? kv("Letzter Abruf", dateOnly2(last.zeit) + ": " + last.text) : null] : null, progress,
     h("div", { class: "actions left" }, cloud.installiert ? h("button", { class: "btn primary", onclick: () => icloudWizard(cloud) }, configured ? "Einstellungen" : cloud.konto ? "Neu anmelden" : "Einrichten") : null,
-      configured ? h("button", { class: "btn", disabled: cloud.laeuft, onclick: async () => { try { await api("/api/icloud/abrufen", {}); route(); } catch (error) { report(error); } } }, "Jetzt abrufen") : null,
+      configured && !cloud.laeuft ? h("button", { class: "btn", onclick: async () => { try { await api("/api/icloud/abrufen", {}); route(); } catch (error) { report(error); } } }, "Jetzt abrufen") : null,
+      cloud.laeuft ? h("button", { class: "btn danger", onclick: async () => { try { await api("/api/icloud/stoppen", {}); toast("Wird abgebrochen …"); setTimeout(route, 1500); } catch (error) { report(error); } } }, "Abbrechen") : null,
       cloud.konto ? h("button", { class: "btn danger", onclick: () => ask({ title: "iCloud trennen?", text: "Die gespeicherte Sitzung wird gelöscht. Bereits geladene Fotos bleiben.", confirm: "Trennen", danger: true, action: async () => { await api("/api/icloud/abmelden", {}); route(); } }) }, "Trennen") : null));
   const rows = devices.geraete.map(g => h("div", { class: "kv" }, h("span", {}, h("b", {}, g.name)), h("span", { class: "muted small" }, "zuletzt " + when(g.zuletzt), " ",
     h("button", { class: "link", onclick: () => ask({ title: "„" + g.name + "“ entfernen?", text: "Das Gerät verliert sofort den Zugriff.", confirm: "Entfernen", danger: true, action: async () => { await api("/api/geraete/entfernen", { id: g.id }); route(); } }) }, "Entfernen"))));
@@ -1593,7 +1596,7 @@ function installBox(inst) {
 function icloudWizard(cloud) {
   const dialog = h("dialog", { class: "wide", "aria-label": "iCloud einrichten" });
   const message = h("div", { class: "error", role: "alert" });
-  const state = { ziel: cloud.ziel, nur_neue: cloud.nur_neue, videos: cloud.videos, plan: cloud.plan };
+  const state = { ziel: cloud.ziel, nur_neue: cloud.nur_neue, videos: cloud.videos, plan: cloud.plan, neueste: cloud.neueste || 0, ab: cloud.ab || "", album: cloud.album || "", live: cloud.live !== false };
   const body = h("div", {});
   const steps = ["Anmelden", "Code", "Was laden", "Zeitplan"];
   const draw = n => show(body, h("ol", { class: "steps" }, steps.map((t, i) => h("li", { class: i === n ? "on" : i < n ? "done" : "" }, t))), message, pages[n]());
@@ -1614,11 +1617,23 @@ function icloudWizard(cloud) {
       return h("div", { class: "form" }, h("p", { class: "muted small" }, "Apple hat einen Code auf deine Geräte geschickt. Gib ihn hier ein (er gilt nur kurz)."), code, h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => dialog.close() }, "Abbrechen"), go));
     },
     () => {
-      const target = h("button", { class: "btn", onclick: async () => { const p = await pickFolder({ title: "Zielordner für iCloud-Fotos", confirm: "Diesen Ordner verwenden", start: state.ziel }); if (p) { state.ziel = p; target.textContent = "/" + p; } } }, "/" + state.ziel);
       const only = h("input", { type: "checkbox", checked: state.nur_neue, onchange: () => { state.nur_neue = only.checked; } });
       const vid = h("input", { type: "checkbox", checked: state.videos, onchange: () => { state.videos = vid.checked; } });
-      return h("div", { class: "form" }, h("div", { class: "kv" }, h("span", {}, "Zielordner"), target), h("label", { class: "check" }, only, " nur neue Fotos (hört nach 20 bekannten auf)"), h("label", { class: "check" }, vid, " Videos mitladen"),
-        h("div", { class: "muted small" }, "Der Ordner muss schon existieren (z. B. in der Freigabe „Fotos“ einen Ordner „iCloud“ anlegen)."), h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => draw(3) }, "Weiter")));
+      const live = h("input", { type: "checkbox", checked: state.live, onchange: () => { state.live = live.checked; } });
+      const ok = cloud.optionen_ok || {};
+      const mode = h("select", { class: "field", "aria-label": "Umfang", disabled: !ok.neueste }, h("option", { value: "alle" }, "Alle Fotos"), h("option", { value: "neueste" }, "Nur die neuesten …"));
+      mode.value = state.neueste ? "neueste" : "alle";
+      const number = h("input", { class: "field", type: "number", min: 1, max: 1000000, value: state.neueste || 100, "aria-label": "Anzahl", oninput: () => { if (mode.value === "neueste") state.neueste = Number(number.value) || 0; } });
+      mode.addEventListener("change", () => { state.neueste = mode.value === "neueste" ? Number(number.value) || 100 : 0; number.hidden = mode.value !== "neueste"; });
+      number.hidden = mode.value !== "neueste";
+      const from = h("input", { class: "field", type: "date", value: state.ab, "aria-label": "Fotos ab Datum", disabled: !ok.ab, onchange: () => { state.ab = from.value; } });
+      const album = h("input", { class: "field", type: "text", maxlength: 100, value: state.album, placeholder: "Albumname (leer = alle)", "aria-label": "Album", disabled: !ok.album, oninput: () => { state.album = album.value.trim(); } });
+      const target = h("button", { class: "btn", onclick: async () => { const p = await pickFolder({ title: "Zielordner für iCloud-Fotos", confirm: "Diesen Ordner verwenden", start: state.ziel.split("/").slice(0, -1).join("/") }); if (p) { state.ziel = p; target.textContent = "/" + p; } } }, "/" + state.ziel);
+      return h("div", { class: "form" }, h("div", { class: "kv" }, h("span", {}, "Zielordner"), target), h("div", { class: "kv" }, h("span", {}, "Welche Fotos"), mode), number,
+        h("div", { class: "kv" }, h("span", {}, "Nur ab Datum"), from), h("div", { class: "kv" }, h("span", {}, "Nur aus Album"), album),
+        h("label", { class: "check" }, only, " nur neue Fotos (hört nach 20 bekannten auf)"), h("label", { class: "check" }, vid, " Videos mitladen"), h("label", { class: "check" }, live, " Live-Fotos mitladen"),
+        Object.values(ok).every(Boolean) ? null : h("div", { class: "muted small" }, "Ausgegraute Auswahl kennt die installierte icloudpd-Version nicht."),
+        h("div", { class: "muted small" }, "Der Zielordner wird angelegt, wenn nur er fehlt. Die Freigabe (z. B. „Fotos“) muss es geben."), h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => draw(3) }, "Weiter")));
     },
     () => {
       const plan = h("select", { class: "field", "aria-label": "Zeitplan" }, h("option", { value: "aus" }, "Nur von Hand"), h("option", { value: "nachts" }, "Jede Nacht"));
