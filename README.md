@@ -6,7 +6,7 @@
 
 <p align="center">
   <b>Dein NAS im Browser – für Proxmox und Raspberry Pi.</b><br>
-  Dateien, Netzwerkfreigaben, Benutzer, Dateiprüfung und signierte Updates.
+  Dateien, Netzwerkfreigaben, Benutzer, Dateiprüfung, verschlüsselte Oberfläche und signierte Updates.
 </p>
 
 <p align="center">
@@ -20,13 +20,15 @@
   <a href="#-installation">Installation</a> ·
   <a href="#-einblicke">Einblicke</a> ·
   <a href="#-updates">Updates</a> ·
+  <a href="#-sicherheit-und-betrieb">Sicherheit</a> ·
   <a href="#-anleitungen">Anleitungen</a> ·
   <a href="#-fahrplan">Fahrplan</a>
 </p>
 
 > [!WARNING]
 > MastiffOS ist eine **frühe Testversion**. Bewahre hier nicht die einzige Kopie wichtiger Dateien auf.
-> Es ist **nur für das Heimnetz** gedacht (HTTP ohne Verschlüsselung). **Keine Portfreigabe im Router einrichten.**
+> Es ist **nur für das Heimnetz** gedacht. Die Oberfläche ist verschlüsselt (HTTPS), aber für den Zugriff aus dem Internet
+> nicht abgesichert. **Keine Portfreigabe im Router einrichten.**
 
 ![Übersicht von MastiffOS](docs/bilder/uebersicht.png)
 
@@ -43,6 +45,10 @@
 | 🗑️ **Papierkorb** | Auch für Dateien, die über das Netzwerk gelöscht werden¹ |
 | 🔍 **Dateiprüfung** | Vergleicht Fingerabdrücke und meldet beschädigte Dateien |
 | ⬆️ **Updates** | Tägliche Suche, nur signierte Versionen, Installation erst nach deinem Passwort |
+| 🔒 **Verschlüsselung** | Oberfläche per HTTPS mit eigenem Zertifikat, Anmeldepasswörter bleiben im Heimnetz unlesbar |
+| 📜 **Protokoll** | Wer hat sich wann angemeldet, was wurde geändert, was ist schiefgegangen |
+| 💾 **Sicherung** | Benutzer, Rechte, Freigaben und Einstellungen verschlüsselt sichern und zurückspielen |
+| ⏻ **Neustart** | Neu starten und Herunterfahren in der Oberfläche, optional Meldungen per E-Mail |
 
 <sub>¹ Dafür muss das Samba-Modul <code>recycle</code> vorhanden sein.</sub>
 
@@ -128,11 +134,14 @@ Die Ordner vorher selbst dorthin kopieren.
 
 | Zugang | Adresse |
 |---|---|
-| Oberfläche | `http://<IP>:8080` |
+| Oberfläche | `https://<IP>:8443` (`http://<IP>:8080` leitet dorthin weiter) |
 | Windows | `\\<IP>\Fotos` in die Adresszeile des Explorers |
 | Mac | Finder → Gehe zu → Mit Server verbinden → `smb://<IP>/Fotos` |
 
 Benutzername und Passwort sind im Netzwerk dieselben wie in der Oberfläche.
+
+Beim ersten Öffnen warnt der Browser, weil er das eigene Zertifikat nicht kennt. Wie du ihm einmal
+vertraust, steht [unten](#-sicherheit-und-betrieb) und unter **Einstellungen → Verschlüsselte Verbindung**.
 
 ## 👀 Einblicke
 
@@ -141,10 +150,12 @@ Benutzername und Passwort sind im Netzwerk dieselben wie in der Oberfläche.
 | ![Dateien im Browser](docs/bilder/dateien.png) | ![Netzwerkfreigaben](docs/bilder/freigaben.png) |
 | **Benutzer** | **Dateiprüfung** |
 | ![Benutzerverwaltung](docs/bilder/benutzer.png) | ![Dateiprüfung](docs/bilder/pruefung.png) |
+| **Protokoll** | |
+| ![Ereignisprotokoll](docs/bilder/protokoll.png) | |
 
 ## 🔄 Updates
 
-![Updates in den Einstellungen](docs/bilder/updates.png)
+![Einstellungen mit Updates, Verschlüsselung, Sicherung, Neustart und E-Mail](docs/bilder/updates.png)
 
 MastiffOS fragt einmal täglich bei GitHub nach der neuesten Veröffentlichung
 (abschaltbar unter **Einstellungen → Updates**, dort auch **Jetzt suchen**).
@@ -163,6 +174,11 @@ Ohne Internet: **Update-Datei auswählen** → **Jetzt installieren**.
 - „Neueste Version“ steht dort nur nach einer gelungenen Suche der letzten 48 Stunden.
 - Protokoll: `/var/lib/basalt-status/update.log`
 
+> [!NOTE]
+> **Update von 0.6.x auf 0.7.0:** Danach läuft die Oberfläche verschlüsselt. Öffne `https://<IP>:8443`; die alte Adresse
+> `http://<IP>:8080` leitet weiter. Der Browser warnt einmal wegen des eigenen Zertifikats (siehe
+> [Sicherheit](#-sicherheit-und-betrieb)).
+
 <details>
 <summary><b>Update über die Konsole (zum Beispiel nach einem Schlüsselwechsel)</b></summary>
 
@@ -178,6 +194,99 @@ Signatur geprüft.
 
 > [!IMPORTANT]
 > Wer den privaten Signaturschlüssel besitzt, kann Updates für dein System erstellen.
+
+## 🔒 Sicherheit und Betrieb
+
+<details>
+<summary><b>Verschlüsselte Oberfläche und Zertifikat</b></summary>
+
+<br>
+
+- Die Oberfläche läuft auf **Port 8443 per HTTPS** (mindestens TLS 1.2). Port 8080 nimmt keine Daten mehr an,
+  er leitet nur weiter. Das Sitzungs-Cookie bekommt über HTTPS zusätzlich das Merkmal `Secure`.
+- Das System legt beim Installieren **eine eigene kleine Zertifizierungsstelle** an (zehn Jahre) und daraus das
+  Zertifikat des Servers (gut zwei Jahre). Es wird täglich geprüft und bei neuer Adresse, neuem Namen oder
+  kurz vor dem Ablauf selbst erneuert, ohne Neustart.
+- Der **geheime Schlüssel der Zertifizierungsstelle** bleibt beim Systemverwalter (root) und verlässt das Gerät nie.
+  Die Zertifizierungsstelle darf nur für den Rechnernamen und **private Adressen** (Heimnetz) unterschreiben. Wird sie
+  gestohlen, taugt sie nicht, um sich als eine Bank auszugeben.
+- Damit die Browserwarnung verschwindet, installierst du **einmal** das Zertifikat der Zertifizierungsstelle
+  (`https://<IP>:8443/mastiffos-zertifikat.crt`; Anleitung für Windows, Mac, iPhone und iPad unter
+  **Einstellungen → Verschlüsselte Verbindung → Zertifikat installieren**). Vergleiche dabei den Fingerabdruck.
+- Ändert sich der **Rechnername**, entsteht eine neue Zertifizierungsstelle, und du installierst sie neu.
+- Fehlt das Zertifikat (zum Beispiel weil `openssl` fehlt), startet die Oberfläche **unverschlüsselt** auf Port 8080
+  und zeigt dir das deutlich an. Prüfen: `journalctl -u basalt-zertifikat`.
+- Ist Port 8443 belegt: in `/etc/basalt/basalt.conf` `"https_port"` ändern und `systemctl restart basalt`.
+- Samba (Windows- und Mac-Freigaben) ist davon nicht betroffen und bleibt wie bisher.
+
+</details>
+
+<details>
+<summary><b>📜 Ereignisprotokoll</b></summary>
+
+<br>
+
+Unter **Protokoll** (nur für Administratoren) stehen Anmeldungen, falsche Passwörter, gesperrte Anmeldungen,
+Änderungen an Benutzern, Rechten, Freigaben und Einstellungen, Updates, Neustarts, Prüfergebnisse und Fehler.
+
+- **Nie** protokolliert werden Passwörter und Dateinamen.
+- Mehrere falsche Passwörter von derselben Adresse kurz hintereinander ergeben nur einen Eintrag.
+- Die Datei liegt unter `/var/lib/basalt/ereignisse.log` und wächst nicht unbegrenzt (rund 2 MB).
+- Das Protokoll ist ein Hinweis, kein Beweis: Wer Administratorrechte hat, kann auf dem Server auch Dateien ändern.
+
+</details>
+
+<details>
+<summary><b>💾 Sicherung und Zurückspielen</b></summary>
+
+<br>
+
+**Einstellungen → Sicherung** schreibt Benutzer, Rechte, Freigaben und Einstellungen in **eine Datei**
+(`.sicherung`). Deine Dateien sind nicht darin.
+
+- Die Datei ist mit deiner **Passphrase verschlüsselt** (mindestens 10 Zeichen) und gegen Veränderung geschützt.
+  Ohne Passphrase lässt sie sich nicht öffnen. Wer sie vergisst, kann nichts wiederherstellen.
+- **Nicht enthalten:** das Passwort des Hauptadministrators, die **Netzwerkpasswörter** (sie liegen nur bei Samba) und
+  das E-Mail-Passwort.
+- Beim **Zurückspielen** siehst du zuerst, was in der Datei steht, und bestätigst dann mit deinem Passwort. Alle
+  jetzigen Benutzer, Rechte und Freigaben werden ersetzt. Geht beim Schreiben etwas schief, bleibt der alte Stand.
+- Auf einem **neuen System** melden sich die Benutzer sofort mit ihrem alten Passwort in der Oberfläche an. Für den
+  Zugriff über das Netzwerk (Windows, Mac) zeigt die Benutzerseite **„Passwort neu setzen“**: Dort einmal ein
+  Passwort vergeben.
+- Bewahre die Sicherung **nicht nur auf diesem Gerät** auf.
+
+</details>
+
+<details>
+<summary><b>⏻ Neustart und Herunterfahren</b></summary>
+
+<br>
+
+Beides verlangt dein Passwort. Ein Neustart ist während eines Updates gesperrt. Laufende Übertragungen brechen ab,
+eine laufende Dateiprüfung wird danach fortgesetzt.
+
+- **Raspberry Pi:** Nach dem Herunterfahren hilft nur der Netzschalter bzw. Stecker.
+- **Proxmox:** Betroffen ist nur der **Container**, nicht der Host. Nach „Herunterfahren“ startest du ihn in
+  Proxmox wieder.
+
+</details>
+
+<details>
+<summary><b>✉️ E-Mail-Meldungen (optional)</b></summary>
+
+<br>
+
+Unter **Einstellungen → E-Mail-Meldungen** richtest du einen Mailserver ein (SSL oder STARTTLS, mit Prüfung des
+Zertifikats; unverschlüsselt wird nie gesendet). Ohne Einrichtung geht nie etwas hinaus.
+
+- Gemeldet werden: gesperrte Anmeldungen, Funde der Dateiprüfung, neue Versionen, Ergebnis eines Updates,
+  Neustart und Herunterfahren, zurückgespielte Sicherungen und fehlende Verschlüsselung.
+- Höchstens **6 E-Mails pro Stunde**. Dateinamen und Passwörter stehen nie darin.
+- Bei Gmail, GMX, web.de und anderen brauchst du meist ein **App-Passwort**.
+- Das Passwort liegt in `/var/lib/basalt/mail.json` (nur für den Dienst lesbar). Wer die Festplatte lesen kann, kann es
+  auch lesen: Nimm ein eigenes Konto nur für diesen Zweck.
+
+</details>
 
 ## 📖 Anleitungen
 
@@ -264,8 +373,9 @@ Im Proxmox-Fall genügt es, den Container zu löschen – **samt Daten**.
 
 ## ⚠️ Grenzen dieser Version
 
-- Nur für das Heimnetz. Die Oberfläche läuft ohne Verschlüsselung (HTTP), Passwörter
-  gehen also unverschlüsselt durchs Heimnetz.
+- Nur für das Heimnetz. Die Oberfläche ist verschlüsselt, aber nicht für den Zugriff aus dem Internet gedacht.
+- Das Zertifikat ist selbst ausgestellt: Ohne einmalige Installation warnt der Browser. Die Netzwerkfreigaben
+  (Samba) laufen wie bisher.
 - Zugriffe von öffentlichen Adressen und über Tailscale-Adressen werden abgewiesen.
 - Noch keine Versprechen je Ordner, Schnappschüsse oder Spiegelung. Dafür sind btrfs
   und eigene Laufwerke nötig (unter Proxmox voraussichtlich eine VM).
@@ -278,7 +388,6 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
-| **0.7** | HTTPS, Ereignisprotokoll, Sicherung der Einstellungen, Neustart und Herunterfahren, E-Mail (optional) |
 | **0.8** | Laufwerke, btrfs-Spiegel, Schnappschüsse |
 | **0.9** | Versprechen je Ordner, mit Nachweisen, die ablaufen |
 | **0.10** | Rettungslaufwerk, Rettungskarte, Schutz vor Erpressungstrojanern |

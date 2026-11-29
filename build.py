@@ -20,8 +20,11 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Test-Update: prüft Suchen, Herunterladen und Installieren über GitHub",
-         "Keine neuen Funktionen"]
+NOTES = ["Oberfläche verschlüsselt (HTTPS) mit eigenem Zertifikat. Danach unter https://<Adresse>:8443 öffnen; der alte Port 8080 leitet weiter",
+         "Ereignisprotokoll: Anmeldungen, Änderungen, Updates und Fehler",
+         "Einstellungen und Benutzer sichern (verschlüsselt) und zurückspielen",
+         "Neustart und Herunterfahren in der Oberfläche",
+         "Meldungen per E-Mail, wenn du sie einrichtest"]
 
 
 def keep(info):

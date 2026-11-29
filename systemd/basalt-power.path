@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: auf Neustart- und Herunterfahr-Auftrag achten
+
+[Path]
+PathChanged=/var/lib/basalt/strom-auftrag/aktion
+Unit=basalt-power.service
+
+[Install]
+WantedBy=multi-user.target

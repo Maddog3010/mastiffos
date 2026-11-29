@@ -1,0 +1,7 @@
+[Unit]
+Description=MastiffOS: Zertifikate für die verschlüsselte Oberfläche
+Before=basalt.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -X utf8 /opt/basaltos/bin/basalt-zertifikat

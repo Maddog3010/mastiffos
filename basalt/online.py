@@ -95,8 +95,9 @@ def read_manifest(data):
 
 
 class Search:
-    def __init__(self, cfg, updates, get=fetch, clock=time.time):
+    def __init__(self, cfg, updates, get=fetch, clock=time.time, log=None):
         self.updates = updates
+        self.log = log or (lambda kind, text, **kw: None)
         self.url = cfg["update_url"].rstrip("/") + "/"
         self.key = cfg["key_file"]
         self.path = os.path.join(cfg["state_dir"], "update-suche.json")
@@ -162,8 +163,14 @@ class Search:
                 offer = read_manifest(data)
             except SearchError as failed:
                 self._change(fehler=str(failed))
+                self.log("warnung", "Update-Suche fehlgeschlagen: " + str(failed), once=("suche-fehler", 6 * 3600))
             else:
+                known = self._load().get("gemeldet")
                 self._change(angebot=offer, erfolg=int(self.clock()), fehler=None)
+                self.log("system", "Update-Suche erfolgreich")
+                if self._newer(offer) and known != offer["version"]:
+                    self._change(gemeldet=offer["version"])
+                    self.log("system", "Neue Version %s ist verfügbar" % offer["version"], mail=True)
         finally:
             self._busy.release()
         return self.overview()

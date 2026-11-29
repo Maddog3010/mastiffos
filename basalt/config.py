@@ -2,7 +2,7 @@
 import json
 import os
 
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 DEFAULT_PATH = "/etc/basalt/basalt.conf"
 DEFAULTS = {
     "data_dir": "/srv/basalt/daten",
@@ -10,7 +10,9 @@ DEFAULTS = {
     "status_dir": "/var/lib/basalt-status",
     "smb_conf": "/etc/basalt/smb-shares.conf",
     "bind": "0.0.0.0",
-    "port": 8080,
+    "port": 8080,                     # ohne Verschlüsselung nur noch Weiterleitung
+    "https_port": 8443,               # die eigentliche Oberfläche
+    "tls_dir": "/etc/basalt/tls",
     "key_file": "/etc/basalt/update.pub",
     "app_dir": "/opt/basaltos",
     "run_dir": "/run/basalt-auftrag",
