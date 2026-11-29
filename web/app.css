@@ -233,3 +233,15 @@ td.right { text-align: right; white-space: nowrap; } td.right .btn { min-height:
 .qr { width: min(260px, 70vw); height: auto; image-rendering: pixelated; border-radius: 8px; }
 .code { font-size: 26px; font-weight: 700; letter-spacing: 3px; }
 .ringlink { display: inline-flex; } .ringlink .ring { width: 44px; height: 44px; } .ringlink .num { font-size: 40px; }
+
+/* ---- 0.8.5: Menü und Einstellungen passen auf den iPad-Bildschirm ---- */
+@media (min-width: 700px) and (max-width: 1500px) {
+  nav .soon { display: none; }
+  nav a { padding: 0 9px; font-size: 13.5px; }
+}
+@media (min-width: 700px) and (min-height: 560px) {
+  nav { flex-wrap: wrap; }
+  .row.quad > * { flex: 1 1 220px; min-width: 0; }
+  .row.quad .card { padding: 14px; gap: 8px; }
+  .row.quad p, .row.quad .muted.small { font-size: 12px; }
+}
