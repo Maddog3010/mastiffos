@@ -402,23 +402,29 @@ function waitForUpdate(version, previous) {
     h("progress", { "aria-label": "Update läuft" }), text, h("p", { class: "muted small" }, "Bitte Gerät nicht ausschalten.")));
   document.querySelectorAll(".overlay").forEach(n => n.remove());
   document.body.append(overlay);
-  let busy = false;
+  let busy = false, wasDown = false;
+  const started = Date.now();
+  const reload = () => {
+    try { sessionStorage.setItem("basalt-update", "1"); } catch { /* ohne Hinweis */ }
+    clearInterval(poll); location.reload();
+  };
   const check = async () => {
     if (!overlay.isConnected) return clearInterval(poll);
     if (busy) return;
     busy = true;
     try {
-      const session = await (await fetch("/api/session", { signal: AbortSignal.timeout(4000) })).json();
-      if (!session.angemeldet) {          // der Dienst wurde neu gestartet
-        try { sessionStorage.setItem("basalt-update", "1"); } catch { /* ohne Hinweis */ }
-        clearInterval(poll); location.reload(); return;
-      }
-      const u = await (await fetch("/api/updates")).json();
+      const session = await (await fetch("/api/session", { cache: "no-store", signal: AbortSignal.timeout(4000) })).json();
+      // Der Dienst war weg und ist wieder da (oder die Sitzung ist weg): neu laden, dann erscheint die Anmeldung
+      if (!session.angemeldet || wasDown) return reload();
+      const u = await (await fetch("/api/updates", { cache: "no-store", signal: AbortSignal.timeout(4000) })).json();
       if (!u.laeuft) {
         clearInterval(poll); overlay.remove(); route();
         if (!u.stand || u.stand.zeit === previous) toast("Der Update-Dienst hat nicht reagiert.", true);
       }
-    } catch { text.textContent = "MastiffOS startet neu …"; }
+    } catch {
+      wasDown = true; text.textContent = "MastiffOS startet neu …";
+      if (Date.now() - started > 240000) text.textContent = "Das dauert länger als üblich. Lade die Seite neu, sobald das Gerät erreichbar ist.";
+    }
     finally { busy = false; }
   };
   const poll = setInterval(check, 1500);

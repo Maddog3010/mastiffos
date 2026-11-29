@@ -20,9 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Gesundheitsring jetzt auf der Übersicht",
-         "Übersicht zeigt, wann der Speicher voraussichtlich voll ist",
-         "Warnschwelle für die Plattentemperatur in der Oberfläche einstellbar"]
+NOTES = ["Update-Anzeige hängt nicht mehr: nach dem Neustart lädt die Seite selbst neu und zeigt die Anmeldung"]
 
 
 def keep(info):
