@@ -369,3 +369,7 @@ dialog.wide { width: min(560px, 94vw); }
 .xfoot .grow { flex: 1; } .xfoot b { color: var(--text); } .xfoot .pages { display: flex; gap: 4px; }
 .pg { min-width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .pg.cur { background: var(--fill); border-color: var(--fill); color: #fff; } .pg:disabled { opacity: .35; cursor: default; }
+
+/* 0.8.14: farbige Ordner im Baum */
+.tf { display: inline-flex; } .tf svg { fill: currentColor; fill-opacity: .18; }
+.tf.fc0 { color: #5aa7ff; } .tf.fc1 { color: #ff8a4a; } .tf.fc2 { color: #4fd6a0; } .tf.fc3 { color: #b497ff; } .tf.fc4 { color: #ff7ab8; } .tf.fc5 { color: #f5b83d; }
