@@ -343,6 +343,41 @@ class App:
                 "inhalt": self.scan() if ready else None, "freigaben": shares, "prognose": self.forecast() if ready else None}
 
 
+def file_kind(entry):
+    """Sortierschlüssel „Art“: Endung in Großbuchstaben, Ordner vorweg (wie in der Oberfläche)."""
+    if entry["ordner"]:
+        return "Ordner"
+    name = entry["name"]
+    return (name.rsplit(".", 1)[1].upper() if "." in name.strip(".") else "DATEI")
+
+
+def file_page(entries, query, level):
+    """Ordnerinhalt: ohne „groesse“ alles (wie bisher), sonst eine sortierte Seite.
+    „namen=1“ liefert nur die Namen und die Summe aller Größen (für „alle auswählen“)."""
+    if query.get("namen") == "1":
+        return {"namen": [e["name"] for e in entries], "bytes": sum(e.get("groesse") or 0 for e in entries),
+                "gesamt": len(entries), "recht": level}
+    try:
+        size = min(1000, int(query.get("groesse", "0")))
+    except ValueError:
+        size = 0
+    if size <= 0:
+        return {"eintraege": entries, "recht": level}
+    key, back = query.get("sort", "name"), query.get("richtung") == "ab"
+    keys = {"zeit": lambda e: e.get("zeit") or 0, "groesse": lambda e: e.get("groesse") or 0, "art": file_kind}
+    pick = keys.get(key, lambda e: e["name"].casefold())
+    ordered = sorted(sorted(entries, key=lambda e: e["name"].casefold()), key=pick, reverse=back)
+    ordered.sort(key=lambda e: not e["ordner"])          # Ordner stehen immer oben (stabil)
+    total = len(ordered)
+    pages = max(1, -(-total // size))
+    try:
+        page = min(max(1, int(query.get("seite", "1"))), pages)
+    except ValueError:
+        page = 1
+    return {"eintraege": ordered[(page - 1) * size:page * size], "recht": level,
+            "gesamt": total, "seite": page, "seiten": pages}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MastiffOS"
     sys_version = ""
@@ -528,7 +563,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 access.require(rel)
                 entries = app.store.listdir(rel)
-            self.json({"eintraege": entries, "recht": access.level(rel) or "lesen"})
+            self.json(file_page(entries, query, access.level(rel) or "lesen"))
         elif path == "/api/search":
             roots = None if access.admin else [n for n, _ in access.visible()]
             hits, more = app.store.search(query.get("q", ""), roots=roots)

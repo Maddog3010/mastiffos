@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["HD-Optik: schärfere Dateisymbole (Ordner mit Verlauf, Blatt mit Endung), Vorschaubilder in der Dateiliste",
-         "Speicher als Ring mit Farbverlauf, Glasoptik der Karten, Anmeldung mit Leuchten",
-         "Kleine Zeichnungen für leere Ordner, keine Fotos und kein USB-Gerät"]
+NOTES = ["Dateimanager: Der Server liefert Ordner seitenweise und sortiert selbst, auch sehr große Ordner bleiben flott",
+         "Alle auswählen holt die Namen vom Server, auch über mehrere Seiten",
+         "Sortieren springt zurück auf Seite 1"]
 
 
 def keep(info):
