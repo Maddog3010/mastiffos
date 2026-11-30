@@ -397,3 +397,21 @@ dialog.wide { width: min(560px, 94vw); }
 .fab button { height: 42px; padding: 0 12px; border-radius: 10px; background: #1c1c22; border: 1px solid var(--line2); color: var(--text); display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; cursor: pointer; }
 .fab button.red { background: #3a1519; border-color: #6a2329; color: #ff8a90; }
 @media (max-width: 699px) { .fab b { display: none; } .fab { width: calc(100% - 24px); overflow-x: auto; } }
+
+/* ---- 0.8.16: HD-Optik ---- */
+.card { background: linear-gradient(145deg, #1a1a20, #131317); box-shadow: 0 10px 30px #0006, inset 0 1px 0 #ffffff10; }
+.art { display: block; filter: drop-shadow(0 2px 3px #0008); }
+.sq.sheet, .sq.fold { background: transparent; } .xrow .f .sq.sheet { width: 28px; height: 32px; }
+.sq.thumb { width: 44px !important; height: 30px !important; border-radius: 6px; background: #25252c; color: #6a6a78; overflow: hidden; box-shadow: 0 2px 8px #0008, inset 0 0 0 1px #ffffff22; }
+.sq.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dens-kompakt .xrow .f .sq.thumb { width: 36px !important; height: 24px !important; }
+.sq.t-video, .sq.t-audio { box-shadow: 0 4px 10px #0006; }
+.c0, .c1, .c2, .c3, .c4 { box-shadow: 0 6px 14px #0005; }
+.emptyart { display: block; margin: 0 auto 10px; }
+.storehead { display: flex; align-items: center; gap: 18px; } .donut { flex: none; }
+.login::before, .login::after { content: ""; position: absolute; border-radius: 50%; border: 1px solid #ffffff10; pointer-events: none; }
+.login { position: relative; overflow: hidden; } .login::before { width: 700px; height: 700px; } .login::after { width: 1000px; height: 1000px; }
+.logo.stacked img { filter: drop-shadow(0 10px 30px #ff434b88); }
+.login .card { position: relative; z-index: 1; border-color: #2c2c35; }
+.btn.primary { background: linear-gradient(180deg, #ee2a33, #c0141c); box-shadow: 0 6px 18px #d0161e55; }
+.sq.thumb { position: relative; } .sq.thumb img { position: absolute; inset: 0; opacity: 0; } .sq.thumb img.ok { opacity: 1; }
