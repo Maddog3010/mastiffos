@@ -818,8 +818,9 @@ async function files(token, path) {
   // ---- Aktionen ----
   const transfer = async (kind, list, target) => {
     try {
-      const result = await api(kind === "move" ? "/api/move" : "/api/copy", { pfade: list, ziel: target });
+      const result = await api(kind === "move" ? "/api/move" : "/api/copy", kind === "move" ? { pfade: list, ziel: target } : { pfade: list, ziel: target, hintergrund: true });
       explorer.cache.clear();
+      if (kind === "copy") { toast("Kopieren gestartet."); watchJobs(); return; }
       const n = list.length, what = n === 1 ? "1 Element" : n + " Elemente";
       if (kind === "move") {
         const parents = list.map(p => p.split("/").slice(0, -1).join("/"));
@@ -1117,15 +1118,54 @@ window.addEventListener("beforeunload", e => {
   if ([...document.querySelectorAll(".uploads progress")].some(p => p.value < 1 && !p.parentElement.querySelector(".error"))) e.preventDefault();
 });
 
+// ---------- Aufträge im Hintergrund ----------
+const jobs = { timer: null, seen: new Map(), box: null };
+function watchJobs() {
+  if (jobs.timer) return;
+  if (!jobs.box) { jobs.box = h("div", { class: "jobs", role: "status", "aria-live": "polite", hidden: true }); document.body.append(jobs.box); }
+  const tick = async () => {
+    let list = [];
+    try { list = (await api("/api/auftraege")).auftraege; } catch { /* nächster Versuch */ }
+    const shown = [];
+    for (const job of list) {
+      const before = jobs.seen.get(job.id);
+      if (job.zustand === "laeuft") { jobs.seen.set(job.id, "laeuft"); shown.push(job); continue; }
+      if (before === "laeuft") {
+        jobs.seen.set(job.id, job.zustand);
+        if (job.zustand === "fertig") toast(job.titel + " nach „" + job.ziel.split("/").pop() + "“ kopiert.");
+        else toast(job.zustand === "abgebrochen" ? "Kopieren abgebrochen." : "Kopieren fehlgeschlagen: " + job.fehler, job.zustand !== "abgebrochen");
+        if (location.hash.startsWith("#dateien")) { explorer.cache.clear(); route(); }
+      }
+    }
+    jobs.box.hidden = !shown.length;
+    show(jobs.box, shown.map(job => {
+      const percent = job.gesamt_bytes ? Math.min(100, job.fertig_bytes / job.gesamt_bytes * 100) : 0;
+      const bar = h("progress", { max: "100", value: String(percent), "aria-label": "Fortschritt" });
+      return h("div", { class: "job" }, h("div", { class: "jobhead" }, h("b", {}, "Kopiere " + job.titel), h("button", { class: "link", onclick: async () => { try { await api("/api/auftraege/abbrechen", { id: job.id }); } catch (error) { report(error); } } }, "Abbrechen")),
+        bar, h("div", { class: "muted small" }, size(job.fertig_bytes) + " von " + size(job.gesamt_bytes) + " · nach „" + job.ziel.split("/").pop() + "“"));
+    }));
+    jobs.timer = shown.length ? setTimeout(() => { jobs.timer = null; tick(); }, 800) : null;
+  };
+  jobs.timer = setTimeout(() => { jobs.timer = null; tick(); }, 0);
+}
+
 // ---------- Suche ----------
+const searchState = { art: "", scope: "alle" };
+const SEARCH_KINDS = [["", "Alle"], ["bild", "Bilder"], ["video", "Videos"], ["audio", "Musik"], ["text", "Dokumente"], ["archiv", "Archive"], ["ordner", "Ordner"]];
 async function search(token, query) {
   show(main, h("div", { class: "muted" }, "Suche läuft …"));
-  const { treffer, gekuerzt } = await api("/api/search?q=" + encodeURIComponent(query));
+  const scope = searchState.scope === "hier" && explorer.pagePath ? explorer.pagePath : "";
+  const { treffer, gekuerzt, index } = await api("/api/search?q=" + encodeURIComponent(query) + "&art=" + searchState.art + (scope ? "&in=" + encodeURIComponent(scope) : ""));
   if (token !== view) return;
   const rows = treffer.map(t => h("div", { class: "item" }, h("a", { class: "open", href: dirLink(t.ordner ? t.pfad : t.pfad.split("/").slice(0, -1).join("/")) },
     fileIcon(t), h("span", { class: "n" }, t.pfad), h("span", { class: "s" }, size(t.groesse)), h("span", { class: "d" }, when(t.zeit)))));
-  show(main, h("h1", {}, "Suche: " + query), gekuerzt ? h("div", { class: "banner" }, "Nicht alle Treffer werden angezeigt. Bitte genauer suchen.") : null,
-    h("section", { class: "card pane" }, rows.length ? h("div", { class: "list" }, rows) : h("div", { class: "empty" }, "Nichts gefunden.")));
+  const chip = (label, on, action) => h("button", { class: "btn s chip" + (on ? " on" : ""), "aria-pressed": String(on), onclick: action }, label);
+  const chips = h("div", { class: "chips" }, SEARCH_KINDS.map(([v, l]) => chip(l, searchState.art === v, () => { searchState.art = v; route(); })),
+    explorer.pagePath ? [h("span", { class: "grow" }), chip("Überall", searchState.scope !== "hier", () => { searchState.scope = "alle"; route(); }), chip("Nur in „" + explorer.pagePath.split("/").pop() + "“", searchState.scope === "hier", () => { searchState.scope = "hier"; route(); })] : null);
+  const note = index && index.bereit ? "Index vom " + when(index.stand) + " mit " + index.anzahl.toLocaleString("de-DE") + " Einträgen. Neue Dateien erscheinen nach dem nächsten Aufbau." : "Der Suchindex wird noch aufgebaut, bis dahin dauert die Suche länger.";
+  show(main, h("h1", {}, "Suche: " + query), chips, gekuerzt ? h("div", { class: "banner" }, "Nicht alle Treffer werden angezeigt. Bitte genauer suchen.") : null,
+    h("section", { class: "card pane" }, rows.length ? h("div", { class: "list" }, rows) : h("div", { class: "empty" }, "Nichts gefunden.")),
+    h("div", { class: "muted small searchnote" }, note, isAdmin() ? h("button", { class: "link", disabled: index && index.laeuft, onclick: async () => { await api("/api/suche/aufbauen", {}); toast("Suchindex wird aufgebaut."); route(); } }, index && index.laeuft ? " Läuft … (" + index.gezaehlt.toLocaleString("de-DE") + ")" : " Jetzt neu aufbauen") : null));
 }
 
 // ---------- Freigaben ----------

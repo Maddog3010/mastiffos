@@ -247,8 +247,10 @@ class Store:
                 total += info.st_size
         return count, total
 
-    def copy(self, rel, target_rel):
-        """Kopiert in einen Ordner (auch in denselben: dann mit Zusatz im Namen). Gibt den neuen Pfad zurück."""
+    def copy(self, rel, target_rel, progress=None, cancelled=None):
+        """Kopiert in einen Ordner (auch in denselben: dann mit Zusatz im Namen). Gibt den neuen Pfad zurück.
+        Mit „progress“ (Aufruf mit Bytes) und „cancelled“ (liefert True bei Abbruch) läuft das lange Kopieren
+        außerhalb der Sperre, damit andere Zugriffe nicht warten."""
         source = self.resolve(rel)
         if source == self.root:
             raise FileError("Der Hauptordner kann nicht kopiert werden.")
@@ -258,29 +260,67 @@ class Store:
         count, total = self._walk_copy(source)
         if total > self.free_bytes() - RESERVE:
             raise FileError("Nicht genug freier Speicher.", 507)
+        slow = progress is not None or cancelled is not None
         with self._lock:
             name = self._free_name(folder, os.path.basename(source))
             target = os.path.join(folder, name)
+            if slow:                                   # Namen belegen, danach ohne Sperre kopieren
+                if os.path.isdir(source):
+                    os.mkdir(target, 0o770)
+                else:
+                    open(target, "xb").close()
+            else:
+                try:
+                    self._copy_tree(source, target)
+                except OSError as error:
+                    shutil.rmtree(target, ignore_errors=True) if os.path.isdir(target) else None
+                    raise FileError("Kopieren fehlgeschlagen: %s" % (error.strerror or "Fehler")) from None
+        if slow:
             try:
-                self._copy_tree(source, target)
+                self._copy_tree(source, target, progress, cancelled, reserved=True)
+            except FileError:
+                self._discard(target)
+                raise
             except OSError as error:
-                shutil.rmtree(target, ignore_errors=True) if os.path.isdir(target) else None
+                self._discard(target)
                 raise FileError("Kopieren fehlgeschlagen: %s" % (error.strerror or "Fehler")) from None
         return os.path.relpath(target, self.root)
 
-    def _copy_tree(self, source, target):
+    @staticmethod
+    def _discard(target):
+        if os.path.isdir(target) and not os.path.islink(target):
+            shutil.rmtree(target, ignore_errors=True)
+        else:
+            try:
+                os.remove(target)
+            except OSError:
+                pass
+
+    def _copy_tree(self, source, target, progress=None, cancelled=None, reserved=False):
         info = os.lstat(source)
         if stat.S_ISDIR(info.st_mode):
-            os.mkdir(target, 0o770)
+            if not reserved:
+                os.mkdir(target, 0o770)
             with os.scandir(source) as items:
                 for item in sorted(items, key=lambda i: i.name):
                     if item.name.startswith(".") or item.is_symlink():
                         continue
-                    self._copy_tree(os.path.join(source, item.name), os.path.join(target, item.name))
+                    self._copy_tree(os.path.join(source, item.name), os.path.join(target, item.name), progress, cancelled)
         elif stat.S_ISREG(info.st_mode):
             fd = os.open(source, os.O_RDONLY | os.O_NOFOLLOW)
-            with os.fdopen(fd, "rb") as src, open(target, "xb") as dst:
-                shutil.copyfileobj(src, dst, CHUNK)
+            with os.fdopen(fd, "rb") as src, open(target, "wb" if reserved else "xb") as dst:
+                if progress is None and cancelled is None:
+                    shutil.copyfileobj(src, dst, CHUNK)
+                else:
+                    while True:
+                        if cancelled and cancelled():
+                            raise FileError("Abgebrochen.", 499)
+                        block = src.read(CHUNK)
+                        if not block:
+                            break
+                        dst.write(block)
+                        if progress:
+                            progress(len(block))
             os.chmod(target, 0o660)
 
     def zip_to(self, rels, out):

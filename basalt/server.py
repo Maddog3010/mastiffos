@@ -26,6 +26,8 @@ from .power import Power
 from .usb import Usb
 from .fotos import Fotos
 from .icloud import ICloud
+from .suche import Suche
+from .auftraege import Auftraege
 from .zusatz import Zusatz
 from .shares import Shares
 from .update import Updates
@@ -49,9 +51,9 @@ ROLE_TEXT = {"admin": "Administrator", "benutzer": "Benutzer"}
 CA_PATH = "/mastiffos-zertifikat.crt"        # öffentlich: nur das Zertifikat der Zertifizierungsstelle
 # Nur das dürfen normale Benutzer. Alles andere ist Administratoren vorbehalten.
 USER_GET = {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/zip", "/api/zeitreise/freigaben",
-            "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei"}
+            "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege"}
 USER_POST = {"/api/upload", "/api/folder", "/api/rename", "/api/delete", "/api/delete-many", "/api/move", "/api/copy", "/api/trash/restore",
-             "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck"}
+             "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen"}
 
 
 def _percent(part, whole):
@@ -155,6 +157,8 @@ class App:
         self.usb = Usb(cfg, self.store)
         self.fotos = Fotos(cfg, self.store)
         self.icloud = ICloud(cfg, self.store)
+        self.suche = Suche(cfg, self.store)
+        self.auftraege = Auftraege(self.store, on_done=self._auftrag_fertig)
         self.zusatz = Zusatz(cfg)
         self.gemeldet = Taeglich(os.path.join(cfg["state_dir"], "gemeldet.json"))
         self.monitor = system.Monitor()
@@ -235,8 +239,17 @@ class App:
                 "ereignisse": [e for e in self.events.recent(None, 20)]}
 
     # ---- Hintergrundarbeit: Verlauf festhalten, Platten und Zeitreise beobachten ----
+    def _auftrag_fertig(self, job):
+        self.dirty = True
+        text = {"fertig": "kopiert", "abgebrochen": "Kopieren abgebrochen", "fehler": "Kopieren fehlgeschlagen"}[job["zustand"]]
+        self.events.add("aenderung" if job["zustand"] == "fertig" else "warnung",
+                        "%s: %s%s" % (job["titel"], text, " (" + job["fehler"] + ")" if job["fehler"] and job["zustand"] == "fehler" else ""),
+                        user=job["benutzer"])
+
     def wartung(self):
         self.icloud.tick()
+        if self.store.available() and self.suche.due():
+            self.suche.start()
         if self.store.available():
             disk = system.disk(self.store.root)
             if disk:
@@ -564,10 +577,20 @@ class Handler(BaseHTTPRequestHandler):
                 access.require(rel)
                 entries = app.store.listdir(rel)
             self.json(file_page(entries, query, access.level(rel) or "lesen"))
+        elif path == "/api/auftraege":
+            self.json({"auftraege": app.auftraege.listing(access.name, access.admin)})
         elif path == "/api/search":
             roots = None if access.admin else [n for n, _ in access.visible()]
-            hits, more = app.store.search(query.get("q", ""), roots=roots)
-            self.json({"treffer": hits, "gekuerzt": more})
+            prefix = query.get("in", "").strip("/")
+            if prefix:
+                access.require(prefix)
+            if app.suche.ready():
+                hits, more = app.suche.find(query.get("q", ""), roots=roots, art=query.get("art", ""), prefix=prefix)
+            else:
+                hits, more = app.store.search(query.get("q", ""), roots=roots)
+                if prefix:
+                    hits = [h for h in hits if h["pfad"] == prefix or h["pfad"].startswith(prefix + "/")]
+            self.json({"treffer": hits, "gekuerzt": more, "index": app.suche.status()})
         elif path == "/api/trash":
             net, cut, size = app.store.net_trash(app.net_shares(access))
             self.json({"eintraege": [e for e in app.store.trash_list()
@@ -791,7 +814,7 @@ class Handler(BaseHTTPRequestHandler):
                        user=access.name)
             self.json({"ok": True})
             return
-        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/")):
+        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
             self._admin_actions(access, path, data)
             return
         if path in ("/api/move", "/api/copy", "/api/delete-many"):
@@ -812,12 +835,21 @@ class Handler(BaseHTTPRequestHandler):
                 ids = [app.store.trash(rel) for rel in rels]
                 self.audit("%d Element(e) in den Papierkorb gelegt" % len(rels), user=access.name)
                 result = {"ok": True, "ids": ids}
+            elif path == "/api/copy" and data.get("hintergrund"):
+                ident = app.auftraege.copy(access.name, rels, target)
+                self.audit("Kopieren im Hintergrund gestartet (%d Element(e))" % len(rels), user=access.name)
+                result = {"ok": True, "auftrag": ident}
             else:
                 done = [app.store.move(rel, target) if moving else app.store.copy(rel, target) for rel in rels]
                 self.audit("%d Element(e) %s" % (len(rels), "verschoben" if moving else "kopiert"), user=access.name)
                 result = {"ok": True, "neu": done}
             app.dirty = True
             self.json(result)
+            return
+        if path == "/api/auftraege/abbrechen":
+            if not app.auftraege.cancel(self._text(data, "id"), access.name, access.admin):
+                raise FileError("Auftrag nicht gefunden.", 404)
+            self.json({"ok": True})
             return
         if path == "/api/zeitreise/zurueck":
             share = self._text(data, "freigabe")
@@ -980,6 +1012,12 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("USB-Datenträger %s: %s" % ({"einbinden": "einbinden", "loesen": "lösen", "auswerfen": "auswerfen"}[word],
                                                     self._text(data, "geraet")), user=access.name)
             self.json({"ok": True})
+            return
+        if path == "/api/suche/aufbauen":
+            started = app.suche.start()
+            if started:
+                self.audit("Suchindex wird neu aufgebaut", user=access.name)
+            self.json({"ok": True, "gestartet": started})
             return
         if path == "/api/usb/abbrechen":
             app.usb.cancel()
