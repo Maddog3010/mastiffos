@@ -669,20 +669,27 @@ async function overview(token) {
 }
 
 // ---------- Dateien ----------
+const TYPES = [["video", /\.(mp4|m4v|mkv|mov|avi|webm|3gp)$/i, "film"], ["bild", /\.(jpe?g|png|gif|webp|heic|heif|tiff?|bmp)$/i, "image"], ["audio", /\.(mp3|m4a|flac|wav|ogg|aac)$/i, "music"],
+  ["archiv", /\.(zip|rar|7z|tar|gz|tgz|bz2)$/i, "archive"], ["text", /\.(txt|md|pdf|docx?|xlsx?|pptx?|odt|csv|rtf)$/i, "book"]];
+const typeOf = e => e.ordner ? "ordner" : (TYPES.find(t => t[1].test(e.name)) || ["datei", null, "file"])[0];
 function fileIcon(entry) {
-  if (entry.ordner) return h("div", { class: "sq c0" }, icon("folder", 18));
-  if (/\.(jpe?g|png|gif|webp|heic)$/i.test(entry.name)) return h("div", { class: "sq c2" }, icon("image", 18));
-  if (/\.(mp4|mkv|mov|avi|webm)$/i.test(entry.name)) return h("div", { class: "sq c1" }, icon("film", 18));
-  return h("div", { class: "sq c3" }, icon("book", 18));
+  const kind = typeOf(entry);
+  if (kind === "ordner") return h("div", { class: "sq fold" }, icon("folder", 26));
+  return h("div", { class: "sq t-" + kind }, icon((TYPES.find(t => t[0] === kind) || [0, 0, "file"])[2], 17));
 }
 // ---------- Dateien: Explorer ----------
 Object.assign(ICONS, {
   up: "M12 19V5M6 11l6-6 6 6", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", list: "M4 6h16M4 12h16M4 18h16",
   copy: "M8 8h11v12H8zM5 16V4h11", move: "M4 12h14M13 6l6 6-6 6", edit: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4", clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2",
+  music: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", archive: "M4 4h16v4H4zM5 8v12h14V8M10 12h4", file: "M6 3h8l4 4v14H6zM14 3v4h4",
+  minus: "M6 12h12", bolt: "M13 2L4 14h7l-1 8 9-12h-7z", spark: "M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z", gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 13a7 7 0 0 0 0-2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.5a7 7 0 0 0-1.7 1l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 1.7 1L11 21h4l.4-2.5a7 7 0 0 0 1.7-1l2.3.9 2-3.4z",
+  first: "M6 5v14M18 6l-6 6 6 6", last: "M18 5v14M6 6l6 6-6 6", prev: "M15 6l-6 6 6 6", next: "M9 6l6 6-6 6",
   paste: "M9 4h6v3H9zM7 5H5v16h14V5h-2", chevron: "M9 6l6 6-6 6", more: "M5 12h.01M12 12h.01M19 12h.01", cut: "M6 6a2 2 0 1 0 0 .01M6 18a2 2 0 1 0 0 .01M8 7l12 10M8 17L20 7"
 });
-const explorer = { clip: null, drag: null, open: new Set(), cache: new Map(), mode: null, sort: { key: "name", dir: 1 }, keys: null };
+const explorer = { clip: null, drag: null, open: new Set(), cache: new Map(), mode: null, sort: { key: "name", dir: 1 }, keys: null, pointer: "mouse", page: 1, pagePath: null, size: 200 };
+document.addEventListener("pointerdown", event => { explorer.pointer = event.pointerType || "mouse"; }, true);
 const kindOf = e => e.ordner ? "Ordner" : ((e.name.match(/\.([^.]+)$/) || [])[1] || "Datei").toUpperCase();
+const kindLabel = e => e.ordner ? "Ordner" : kindOf(e) + "-Datei";
 function undoToast(message, undo) {
   document.querySelectorAll(".toast").forEach(n => n.remove());
   const node = h("div", { class: "toast", role: "status" }, message, " ",
@@ -750,6 +757,7 @@ async function files(token, path) {
   const parts = path ? path.split("/") : [];
   const shareName = parts[0] || "";
   try { explorer.mode = explorer.mode || localStorage.getItem("basalt-ansicht") || "liste"; } catch { explorer.mode = explorer.mode || "liste"; }
+  try { explorer.size = Number(localStorage.getItem("basalt-seite")) || explorer.size; } catch { /* egal */ }
   let selected = new Set(), anchor = null;
   const byName = new Map(eintraege.map(e => [e.name, e]));
   const full = name => join(path, name);
@@ -820,7 +828,10 @@ async function files(token, path) {
   };
 
   // ---- Auswahl ----
+  const toggleOne = name => { if (selected.has(name)) selected.delete(name); else selected.add(name); anchor = name; paint(); };
   const select = (entry, event) => {
+    // Mit dem Finger (oder wenn schon etwas gewählt ist und Umschalt/Strg fehlen): Tippen schaltet nur diese Zeile um
+    if (explorer.pointer === "touch" && selected.size && !(event && event.shiftKey)) return toggleOne(entry.name);
     const list = sorted().map(e => e.name);
     if (event && event.shiftKey && anchor && list.includes(anchor)) {
       const [a, b] = [list.indexOf(anchor), list.indexOf(entry.name)].sort((x, y) => x - y);
@@ -864,10 +875,23 @@ async function files(token, path) {
     crumbs,
     h("div", { class: "seg", role: "group", "aria-label": "Ansicht" },
       ["liste", "kacheln"].map(mode => h("button", { class: explorer.mode === mode ? "on" : "", "aria-pressed": String(explorer.mode === mode), title: mode === "liste" ? "Liste" : "Kacheln", onclick: () => { explorer.mode = mode; try { localStorage.setItem("basalt-ansicht", mode); } catch { /* egal */ } paint(); } }, icon(mode === "liste" ? "list" : "grid", 16), h("span", { class: "lbl" }, mode === "liste" ? "Liste" : "Kacheln")))),
-    canEdit ? h("button", { class: "btn s", onclick: newFolder }, icon("plus", 16), "Neuer Ordner") : null,
     canEdit && explorer.clip ? h("button", { class: "btn s", onclick: paste }, icon("paste", 16), "Einfügen (" + explorer.clip.paths.length + ")") : null,
     path && !writable ? h("span", { class: "tag" }, "nur lesen") : null);
   const selbar = h("div", { class: "selbar", hidden: true });
+  const selNote = h("div", { class: "selnote", hidden: true });
+  const foot = h("div", { class: "xfoot" });
+  const menuButton = (label, ico, tone, items) => h("button", { class: "btn s mb mb-" + tone, "aria-haspopup": "menu", onclick: event => { const r = event.currentTarget.getBoundingClientRect(); contextMenu(r.left, r.bottom + 4, items()); } }, icon(ico, 16), label, h("span", { class: "caret" }, "▾"));
+  const actionItems = () => selected.size ? menuFor(byName.get(names()[0])) : [explorer.clip && canEdit ? { label: "Einfügen", icon: "paste", action: paste } : { label: "Erst Einträge auswählen", icon: "check", disabled: true, action: () => {} }];
+  const toolMenus = h("div", { class: "xtool menus" },
+    menuButton("Erstellen", "plus", "green", () => [canEdit ? { label: "Neuer Ordner", icon: "folder", action: newFolder } : { label: "Hier nicht möglich", icon: "folder", disabled: true, action: () => {} }]),
+    menuButton("Hochladen", "upload", "blue", () => [canEdit ? { label: "Dateien hochladen …", icon: "upload", action: () => filePicker.click() } : { label: "Erst einen Ordner öffnen", icon: "upload", disabled: true, action: () => {} }]),
+    menuButton("Aktion", "bolt", "amber", actionItems),
+    menuButton("Extras", "spark", "violet", () => [shareName ? { label: "Frühere Versionen (Zeitreise)", icon: "clock", action: () => { location.hash = "zeitreise/" + encodeURIComponent(shareName); } } : null,
+      { label: "Papierkorb", icon: "trash", action: () => { location.hash = "papierkorb"; } }, { label: "Neu laden", icon: "up", action: reload }].filter(Boolean)),
+    menuButton("Einstellungen", "gear", "gray", () => [
+      { label: (explorer.mode === "liste" ? "✓ " : "") + "Listenansicht", icon: "list", action: () => { explorer.mode = "liste"; paint(); } },
+      { label: (explorer.mode === "kacheln" ? "✓ " : "") + "Kachelansicht", icon: "grid", action: () => { explorer.mode = "kacheln"; paint(); } }, "-",
+      ...[50, 100, 200, 500].map(n => ({ label: (explorer.size === n ? "✓ " : "") + n + " Einträge pro Seite", icon: "file", action: () => { explorer.size = n; explorer.page = 1; try { localStorage.setItem("basalt-seite", String(n)); } catch { /* egal */ } paint(); } }))]));
   const body = h("div", { class: "xbody" });
   const details = h("aside", { class: "card xdetails", "aria-label": "Details", hidden: true });
   const listBox = h("section", { class: "xlist" }, body);
@@ -875,11 +899,12 @@ async function files(token, path) {
 
   const rowFor = entry => {
     const on = selected.has(entry.name), cut = explorer.clip?.mode === "cut" && explorer.clip.paths.includes(full(entry.name));
-    const check = h("span", { class: "ck" + (on ? " on" : ""), role: "checkbox", "aria-checked": String(on), "aria-label": entry.name + " auswählen" }, on ? icon("check", 12) : null);
+    const check = h("span", { class: "ckc", role: "checkbox", "aria-checked": String(on), "aria-label": entry.name + " auswählen", onclick: event => { event.stopPropagation(); toggleOne(entry.name); } },
+      h("span", { class: "ck" + (on ? " on" : "") }, on ? icon("check", 14) : null));
     const more = h("button", { class: "more", "aria-label": "Menü für " + entry.name, onclick: event => { event.stopPropagation(); const r = event.currentTarget.getBoundingClientRect(); contextMenu(r.left - 190, r.bottom, menuFor(entry)); } }, icon("more", 18));
     const name = entry.ordner ? h("a", { class: "n", href: dirLink(full(entry.name)), onclick: event => event.stopPropagation() }, entry.name) : h("span", { class: "n" }, entry.name);
-    const row = h("div", { class: "xrow" + (on ? " on" : "") + (cut ? " cut" : ""), role: "row", "data-name": entry.name, tabindex: "-1" },
-      check, h("span", { class: "f" }, fileIcon(entry), name), h("span", { class: "d" }, when(entry.zeit)), h("span", { class: "s" }, entry.ordner ? "–" : size(entry.groesse)), h("span", { class: "k" }, kindOf(entry)), more);
+    const row = h("div", { class: "xrow" + (on ? " on" : "") + (cut ? " cut" : "") + (entry.ordner ? " isdir" : ""), role: "row", "data-name": entry.name, tabindex: "-1" },
+      check, h("span", { class: "f" }, fileIcon(entry), name), h("span", { class: "s" }, entry.ordner ? "–" : size(entry.groesse)), h("span", { class: "k" }, h("b", { class: "pill t-" + typeOf(entry) }, kindLabel(entry))), h("span", { class: "d" }, when(entry.zeit)), more);
     row.addEventListener("click", event => select(entry, event));
     row.addEventListener("dblclick", () => open(entry));
     row.addEventListener("contextmenu", event => { event.preventDefault(); contextMenu(event.clientX, event.clientY, menuFor(entry)); });
@@ -901,35 +926,48 @@ async function files(token, path) {
     if (entry.ordner) dropTarget(tile, full(entry.name));
     return tile;
   };
-  const header = () => h("div", { class: "xrow head", role: "row" }, h("span", {}),
-    [["name", "Name", "f"], ["zeit", "Geändert", "d"], ["groesse", "Größe", "s"], ["art", "Art", "k"]].map(([key, label, cls]) =>
-      h("button", { class: cls, onclick: () => { explorer.sort = { key, dir: explorer.sort.key === key ? -explorer.sort.dir : 1 }; paint(); } }, label, explorer.sort.key === key ? (explorer.sort.dir > 0 ? " ▴" : " ▾") : "")), h("span", {}));
+  const header = list => {
+    const on = list.filter(e => selected.has(e.name)).length, state = !on ? "" : on === list.length ? " on" : " mid";
+    const all = h("span", { class: "ckc", role: "checkbox", "aria-checked": on === list.length ? "true" : on ? "mixed" : "false", "aria-label": "Alle auf dieser Seite auswählen", tabindex: "0",
+      onclick: () => { if (on === list.length) list.forEach(e => selected.delete(e.name)); else list.forEach(e => selected.add(e.name)); paint(); } },
+      h("span", { class: "ck" + state }, on === list.length ? icon("check", 14) : on ? icon("minus", 14) : null));
+    return h("div", { class: "xrow head", role: "row" }, all,
+      [["name", "Name", "f"], ["groesse", "Größe", "s"], ["art", "Dateityp", "k"], ["zeit", "Änderungsdatum", "d"]].map(([key, label, cls]) =>
+        h("button", { class: cls, onclick: () => { explorer.sort = { key, dir: explorer.sort.key === key ? -explorer.sort.dir : 1 }; paint(); } }, label, explorer.sort.key === key ? (explorer.sort.dir > 0 ? " ▴" : " ▾") : "")), h("span", {}));
+  };
   const paint = () => {
     selected = new Set([...selected].filter(n => byName.has(n)));
-    const list = sorted();
-    show(body, !list.length ? h("div", { class: "empty" }, !path ? (isAdmin() ? "Noch kein Ordner vorhanden." : "Dir ist noch kein Ordner freigegeben.") : canEdit ? "Dieser Ordner ist leer. Dateien hierher ziehen oder oben „Hochladen“ wählen." : "Dieser Ordner ist leer.")
-      : explorer.mode === "kacheln" ? h("div", { class: "xgrid", role: "grid" }, list.map(tileFor)) : [header(), list.map(rowFor)]);
-    // Auswahlleiste
+    const everything = sorted();
+    if (explorer.pagePath !== path) { explorer.page = 1; explorer.pagePath = path; }
+    const pages = Math.max(1, Math.ceil(everything.length / explorer.size));
+    explorer.page = Math.min(Math.max(1, explorer.page), pages);
+    const list = everything.slice((explorer.page - 1) * explorer.size, explorer.page * explorer.size);
+    show(body, !everything.length ? h("div", { class: "empty" }, !path ? (isAdmin() ? "Noch kein Ordner vorhanden." : "Dir ist noch kein Ordner freigegeben.") : canEdit ? "Dieser Ordner ist leer. Dateien hierher ziehen oder oben „Hochladen“ wählen." : "Dieser Ordner ist leer.")
+      : explorer.mode === "kacheln" ? h("div", { class: "xgrid", role: "grid" }, list.map(tileFor)) : [header(list), list.map(rowFor)]);
+    // Hinweis „alle auswählen“ und Fußzeile mit Seiten
+    const pageAll = list.length && list.every(e => selected.has(e.name));
+    selNote.hidden = !(pageAll && everything.length > list.length) && !(selected.size === everything.length && everything.length > 1 && everything.length > list.length);
+    if (!selNote.hidden) show(selNote, selected.size === everything.length ? ["Alle " + everything.length + " Einträge sind ausgewählt. ", h("button", { class: "link", onclick: () => { selected = new Set(); paint(); } }, "Auswahl aufheben")]
+      : ["Alle " + list.length + " Einträge dieser Seite sind ausgewählt. ", h("button", { class: "link", onclick: () => { selected = new Set(everything.map(e => e.name)); paint(); } }, "Alle " + everything.length + " Einträge auswählen")]);
     const items = names().map(n => byName.get(n)), total = items.reduce((s, e) => s + (e.groesse || 0), 0);
-    selbar.hidden = !items.length;
-    show(selbar, h("b", {}, items.length + (items.length === 1 ? " ausgewählt" : " ausgewählt")), h("span", { class: "muted small" }, total ? size(total) : ""), h("span", { class: "grow" }),
-      h("a", { class: "btn s", href: zipUrl(paths()), download: "" }, icon("download", 16), items.length === 1 && !items[0].ordner ? "Laden" : "Als ZIP"),
-      h("button", { class: "btn s", onclick: () => copyToClip("copy") }, icon("copy", 16), "Kopieren"),
-      canEdit ? [h("button", { class: "btn s", onclick: () => choose("move") }, icon("move", 16), "Verschieben"),
-        h("button", { class: "btn s danger", onclick: () => remove(paths()) }, icon("trash", 16), "Löschen")] : null,
-      h("button", { class: "btn s icon", "aria-label": "Auswahl aufheben", onclick: () => { selected = new Set(); paint(); } }, "✕"));
+    selbar.hidden = true;
+    const go = (n, ico, label, off) => h("button", { class: "pg", disabled: off, "aria-label": label, onclick: () => { explorer.page = n; paint(); } }, icon(ico, 16));
+    const numbers = []; for (let n = Math.max(1, explorer.page - 2); n <= Math.min(pages, explorer.page + 2); n++) numbers.push(h("button", { class: "pg" + (n === explorer.page ? " cur" : ""), "aria-current": n === explorer.page ? "page" : null, onclick: () => { explorer.page = n; paint(); } }, String(n)));
+    show(foot, h("div", { class: "pages" }, pages > 1 ? [go(1, "first", "Erste Seite", explorer.page === 1), go(explorer.page - 1, "prev", "Vorherige Seite", explorer.page === 1), numbers, go(explorer.page + 1, "next", "Nächste Seite", explorer.page === pages), go(pages, "last", "Letzte Seite", explorer.page === pages)] : null),
+      h("span", { class: "grow" }), items.length ? h("b", {}, items.length + " von " + everything.length + " ausgewählt" + (total ? " · " + size(total) : "")) : h("span", {}, count(everything.length, "Element", "Elemente")),
+      h("button", { class: "pg", "aria-label": "Neu laden", onclick: reload }, icon("up", 16)));
     // Details
     details.hidden = items.length !== 1;
     if (items.length === 1) {
       const entry = items[0], p = full(entry.name), kv = (a, b) => h("div", { class: "kv" }, h("span", {}, a), h("span", {}, b));
       show(details, !entry.ordner && PREVIEW.test(entry.name) && entry.groesse < 25e6 ? h("img", { src: fileUrl(p, true), alt: "Vorschau von " + entry.name }) : null,
-        h("h2", {}, entry.name), kv("Art", entry.ordner ? "Ordner" : kindOf(entry) + "-Datei"), kv("Größe", entry.ordner ? "–" : size(entry.groesse)), kv("Geändert", when(entry.zeit)), kv("Ort", path || "Hauptordner"),
+        h("h2", {}, entry.name), kv("Art", kindLabel(entry)), kv("Größe", entry.ordner ? "–" : size(entry.groesse)), kv("Geändert", when(entry.zeit)), kv("Ort", path || "Hauptordner"),
         entry.ordner ? h("a", { class: "btn primary", href: dirLink(p) }, "Öffnen") : h("a", { class: "btn primary", href: fileUrl(p), download: entry.name }, icon("download"), "Herunterladen"),
         canEdit ? h("button", { class: "btn", onclick: () => rename(entry.name) }, icon("edit"), "Umbenennen") : null);
     }
     show(toolbar.querySelector(".seg"), ["liste", "kacheln"].map(mode => h("button", { class: explorer.mode === mode ? "on" : "", "aria-pressed": String(explorer.mode === mode), title: mode === "liste" ? "Liste" : "Kacheln", onclick: () => { explorer.mode = mode; try { localStorage.setItem("basalt-ansicht", mode); } catch { /* egal */ } paint(); } }, icon(mode === "liste" ? "list" : "grid", 16), h("span", { class: "lbl" }, mode === "liste" ? "Liste" : "Kacheln"))));
   };
-  listBox.addEventListener("click", event => { if (event.target === listBox || event.target === body || event.target.classList.contains("xgrid")) { selected = new Set(); paint(); } });
+  listBox.addEventListener("click", event => { if (explorer.pointer !== "touch" && (event.target === listBox || event.target === body || event.target.classList.contains("xgrid"))) { selected = new Set(); paint(); } });
 
   // ---- Ordnerbaum ----
   const tree = h("div", { class: "xtree", role: "navigation", "aria-label": "Ordner" });
@@ -958,7 +996,7 @@ async function files(token, path) {
     tree.append(h("div", { class: "thead" }, "Orte"), h("a", { class: "tn", href: "#papierkorb" }, icon("trash", 16), "Papierkorb"), h("a", { class: "tn", href: "#zeitreise" }, icon("clock", 16), "Zeitreise"));
   })().catch(() => {});
 
-  show(main, h("div", { class: "explorer" }, tree, h("div", { class: "xmain" }, toolbar, selbar, h("div", { class: "xwrap" }, listBox, details))));
+  show(main, h("div", { class: "explorer" }, tree, h("div", { class: "xmain" }, toolbar, toolMenus, selNote, h("div", { class: "xwrap" }, listBox, details), foot)));
   paint();
 
   // ---- Tastatur ----

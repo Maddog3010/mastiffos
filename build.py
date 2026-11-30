@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["iCloud-Abruf und USB-Import lassen sich abbrechen",
-         "iCloud: Auswahl nach Anzahl, Datum, Album, Videos und Live-Fotos",
-         "iCloud einrichten: Der Zielordner wird angelegt, wenn nur er fehlt; fehlt die Freigabe, steht das klar da"]
+NOTES = ["Dateimanager im Stil von Synology File Station: Werkzeugleiste mit Menüs, Spalten Name/Größe/Dateityp/Datum, Seiten",
+         "Auswahl repariert: großes Kästchen, Haken bleiben beim Mehrfach-Antippen, Alle auswählen mit Kopfzeile",
+         "Farbige Dateitypen und echte Ordnersymbole"]
 
 
 def keep(info):
