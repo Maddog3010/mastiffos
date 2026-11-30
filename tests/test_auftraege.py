@@ -43,6 +43,30 @@ class AuftraegeTests(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(base, "Ziel", "Quelle", "unter", "b.bin")))
         self.assertEqual(job["neu"], ["Fotos/Ziel/Quelle"])
 
+    def test_background_zip(self):
+        import zipfile
+        base = self.make()
+        response, body = self.call("POST", "/api/zippen", {"pfade": ["Fotos/Quelle"], "ziel": "Fotos/Ziel"})
+        self.assertEqual(response.status, 200)
+        job = self.wait()
+        self.assertEqual((job["zustand"], job["art"], job["neu"]), ("fertig", "packen", ["Fotos/Ziel/Quelle.zip"]))
+        with zipfile.ZipFile(os.path.join(base, "Ziel", "Quelle.zip")) as archive:
+            self.assertEqual(sorted(archive.namelist()), ["Quelle/", "Quelle/a.bin", "Quelle/unter/", "Quelle/unter/b.bin"])
+            self.assertIsNone(archive.testzip())
+        self.assertEqual(self.call("POST", "/api/zippen", {"pfade": ["Fotos/Quelle"], "ziel": "Fotos/Ziel"})[0].status, 200)
+        for _ in range(100):
+            if all(j["zustand"] != "laeuft" for j in self.call("GET", "/api/auftraege")[1]["auftraege"]) and os.path.exists(os.path.join(base, "Ziel", "Quelle (2).zip")):
+                break
+            time.sleep(0.05)
+        self.assertTrue(os.path.exists(os.path.join(base, "Ziel", "Quelle (2).zip")))
+        self.assertEqual([n for n in os.listdir(os.path.join(base, "Ziel")) if n.startswith(".")], [])
+
+    def test_zip_cancel_leaves_nothing(self):
+        base = self.make()
+        with self.assertRaises(FileError):
+            self.server.app.store.zip_make(["Fotos/Quelle"], "Fotos/Ziel", progress=lambda n: None, cancelled=lambda: True)
+        self.assertEqual(os.listdir(os.path.join(base, "Ziel")), [])
+
     def test_sync_copy_still_works(self):
         base = self.make()
         response, body = self.call("POST", "/api/copy", {"pfade": ["Fotos/Quelle"], "ziel": "Fotos/Ziel"})

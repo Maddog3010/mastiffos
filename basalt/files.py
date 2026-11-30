@@ -323,6 +323,70 @@ class Store:
                             progress(len(block))
             os.chmod(target, 0o660)
 
+    def zip_make(self, rels, folder_rel, progress=None, cancelled=None):
+        """Packt die Pfade als ZIP-Datei in den Ordner (ohne Komprimierung). Gibt den neuen Pfad zurück.
+        Geschrieben wird erst in eine versteckte Datei, dann umbenannt; bei Abbruch bleibt nichts liegen."""
+        folder = self._directory(folder_rel)
+        sources = []
+        for rel in rels:
+            path = self.resolve(rel)
+            if path == self.root:
+                raise FileError("Der Hauptordner lässt sich nicht packen.")
+            sources.append(path)
+        count = total = 0
+        for path in sources:
+            c, b = self._walk_copy(path)
+            count += c
+            total += b
+        if total > self.free_bytes() - RESERVE:
+            raise FileError("Nicht genug freier Speicher.", 507)
+        base_name = os.path.basename(sources[0]) if len(sources) == 1 else "Archiv"
+        temp = os.path.join(folder, ".zip-%d-%d.tmp" % (os.getpid(), int(time.time() * 1000)))
+        try:
+            with zipfile.ZipFile(temp, "w", zipfile.ZIP_STORED, allowZip64=True) as archive:
+                for path in sources:
+                    base = os.path.dirname(path)
+                    stack = [path]
+                    while stack:
+                        current = stack.pop()
+                        info = os.lstat(current)
+                        if stat.S_ISLNK(info.st_mode):
+                            continue
+                        arcname = os.path.relpath(current, base)
+                        if stat.S_ISDIR(info.st_mode):
+                            archive.writestr(arcname + "/", b"")
+                            with os.scandir(current) as items:
+                                stack.extend(sorted((os.path.join(current, i.name) for i in items if not i.name.startswith(".")), reverse=True))
+                        elif stat.S_ISREG(info.st_mode):
+                            try:
+                                src = open(current, "rb")
+                            except PermissionError:
+                                continue
+                            with src, archive.open(zipfile.ZipInfo.from_file(current, arcname), "w", force_zip64=True) as dst:
+                                while True:
+                                    if cancelled and cancelled():
+                                        raise FileError("Abgebrochen.", 499)
+                                    block = src.read(CHUNK)
+                                    if not block:
+                                        break
+                                    dst.write(block)
+                                    if progress:
+                                        progress(len(block))
+            with self._lock:
+                name = self._free_name(folder, base_name + ".zip")
+                target = os.path.join(folder, name)
+                os.replace(temp, target)
+            os.chmod(target, 0o660)
+        except BaseException as error:
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+            if isinstance(error, OSError):
+                raise FileError("Packen fehlgeschlagen: %s" % (error.strerror or "Fehler")) from None
+            raise
+        return os.path.relpath(target, self.root)
+
     def zip_to(self, rels, out):
         """Schreibt die Pfade als ZIP (ohne Komprimierung, schont den Prozessor) in einen Strom. Ohne Verknüpfungen."""
         sources = []

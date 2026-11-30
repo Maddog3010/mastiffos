@@ -726,6 +726,11 @@ const explorer = { clip: null, drag: null, open: new Set(), cache: new Map(), mo
 document.addEventListener("pointerdown", event => { explorer.pointer = event.pointerType || "mouse"; }, true);
 const kindOf = e => e.ordner ? "Ordner" : ((e.name.match(/\.([^.]+)$/) || [])[1] || "Datei").toUpperCase();
 const folderTone = p => { let n = 0; for (const c of String(p).split("/")[0]) n = (n * 131 + c.charCodeAt(0)) % 9973; return n % 6; };
+const favorites = {
+  list() { try { return JSON.parse(localStorage.getItem("basalt-favoriten") || "[]"); } catch { return []; } },
+  has(p) { return this.list().includes(p); },
+  toggle(p) { const l = this.list(); const i = l.indexOf(p); if (i >= 0) l.splice(i, 1); else l.push(p); try { localStorage.setItem("basalt-favoriten", JSON.stringify(l.slice(-30))); } catch { /* egal */ } }
+};
 const kindLabel = e => e.ordner ? "Ordner" : kindOf(e) + "-Datei";
 function undoToast(message, undo) {
   document.querySelectorAll(".toast").forEach(n => n.remove());
@@ -841,7 +846,7 @@ async function files(token, path) {
     const target = await pickFolder({ title: (kind === "move" ? "Verschieben nach …" : "Kopieren nach …"), confirm: kind === "move" ? "Hierher verschieben" : "Hierher kopieren", start: path });
     if (target) transfer(kind, paths(), target);
   };
-  const rename = name => ask({ title: "Umbenennen", value: name, confirm: "Umbenennen", action: async value => { await api("/api/rename", { pfad: full(name), name: value }); reload(); } });
+  const rename = name => ask({ title: "Umbenennen", value: name, confirm: "Umbenennen", action: async value => { await api("/api/rename", { pfad: full(name), name: value }); explorer.cache.clear(); route(); if (value !== name) undoToast("„" + name + "“ umbenannt in „" + value + "“.", async () => { await api("/api/rename", { pfad: join(path, value), name }); reload(); }); } });
   const copyToClip = mode => { explorer.clip = { mode, paths: paths() }; toast((mode === "cut" ? "Ausgeschnitten: " : "Kopiert: ") + selected.size + (selected.size === 1 ? " Element" : " Elemente")); paint(); };
   const paste = () => {
     if (!explorer.clip || !canEdit) return;
@@ -850,6 +855,7 @@ async function files(token, path) {
     transfer(mode === "cut" ? "move" : "copy", list, path);
   };
   const open = entry => { if (entry.ordner) location.hash = dirLink(full(entry.name)); else window.open(fileUrl(full(entry.name), PREVIEW.test(entry.name)), "_blank", "noopener"); };
+  const pack = async () => { try { await api("/api/zippen", { pfade: paths(), ziel: path }); toast("Packen gestartet."); watchJobs(); } catch (error) { report(error); } };
   const zipUrl = list => "/api/zip?pfade=" + encodeURIComponent(list.join("|"));
   const newFolder = () => ask({ title: "Neuer Ordner", value: "", confirm: "Anlegen", action: async name => { await api("/api/folder", { pfad: path, name }); reload(); } });
 
@@ -860,6 +866,7 @@ async function files(token, path) {
       !many ? { label: entry.ordner ? "Öffnen" : "Ansehen", icon: "folder", key: "Enter", action: () => open(entry) } : null,
       { label: many || entry.ordner ? "Als ZIP laden" : "Herunterladen", icon: "download", action: () => { const a = h("a", { href: many || entry.ordner ? zipUrl(paths()) : fileUrl(full(entry.name)), download: "" }); document.body.append(a); a.click(); a.remove(); } },
       "-",
+      canEdit ? { label: "Als ZIP-Datei packen", icon: "archive", action: pack } : null,
       canEdit && !many ? { label: "Umbenennen", icon: "edit", key: "F2", action: () => rename(entry.name) } : null,
       { label: "Kopieren", icon: "copy", key: "⌘C", action: () => copyToClip("copy") },
       canEdit ? { label: "Ausschneiden", icon: "cut", key: "⌘X", action: () => copyToClip("cut") } : null,
@@ -925,6 +932,8 @@ async function files(token, path) {
   const toolbar = h("div", { class: "xtool" },
     h("a", { class: "btn s icon", href: path ? (parts.length > 1 ? dirLink(parts.slice(0, -1).join("/")) : "#dateien") : "#dateien", "aria-label": "Eine Ebene nach oben", title: "Nach oben" }, icon("up", 18)),
     crumbs,
+    path ? h("button", { class: "btn s icon star" + (favorites.has(path) ? " on" : ""), title: "Ordner als Favorit merken", "aria-label": "Favorit", "aria-pressed": String(favorites.has(path)),
+      onclick: event => { favorites.toggle(path); event.currentTarget.classList.toggle("on", favorites.has(path)); event.currentTarget.setAttribute("aria-pressed", String(favorites.has(path))); renderFavorites(); } }, "★") : null,
     h("div", { class: "seg", role: "group", "aria-label": "Ansicht" },
       ["liste", "kacheln"].map(mode => h("button", { class: explorer.mode === mode ? "on" : "", "aria-pressed": String(explorer.mode === mode), title: mode === "liste" ? "Liste" : "Kacheln", onclick: () => { explorer.mode = mode; try { localStorage.setItem("basalt-ansicht", mode); } catch { /* egal */ } paint(); } }, icon(mode === "liste" ? "list" : "grid", 16), h("span", { class: "lbl" }, mode === "liste" ? "Liste" : "Kacheln")))),
     canEdit && explorer.clip ? h("button", { class: "btn s", onclick: paste }, icon("paste", 16), "Einfügen (" + explorer.clip.paths.length + ")") : null,
@@ -1027,7 +1036,26 @@ async function files(token, path) {
     }
     show(toolMenus.querySelector(".seg"), ["liste", "kacheln"].map(mode => h("button", { class: explorer.mode === mode ? "on" : "", "aria-pressed": String(explorer.mode === mode), title: mode === "liste" ? "Liste" : "Kacheln", onclick: () => { explorer.mode = mode; try { localStorage.setItem("basalt-ansicht", mode); } catch { /* egal */ } paint(); } }, icon(mode === "liste" ? "list" : "grid", 16), h("span", { class: "lbl" }, mode === "liste" ? "Liste" : "Kacheln"))));
   };
-  listBox.addEventListener("click", event => { if (explorer.pointer !== "touch" && (event.target === listBox || event.target === body || event.target.classList.contains("xgrid"))) { selected = new Set(); paint(); } });
+  // Lasso: mit der Maus auf freier Fläche einen Rahmen aufziehen
+  listBox.addEventListener("pointerdown", event => {
+    if (event.pointerType !== "mouse" || event.button !== 0 || event.target.closest(".xrow, .tile2, button, a, .ckc")) return;
+    const start = { x: event.clientX, y: event.clientY }, base = event.shiftKey || event.ctrlKey || event.metaKey ? new Set(selected) : new Set();
+    let band = null;
+    const move = e => {
+      if (!band && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 6) return;
+      if (!band) { band = h("div", { class: "lasso" }); document.body.append(band); }
+      const x1 = Math.min(start.x, e.clientX), y1 = Math.min(start.y, e.clientY), x2 = Math.max(start.x, e.clientX), y2 = Math.max(start.y, e.clientY);
+      band.style.left = x1 + "px"; band.style.top = y1 + "px"; band.style.width = x2 - x1 + "px"; band.style.height = y2 - y1 + "px";
+      selected = new Set(base);
+      for (const node of listBox.querySelectorAll(".xrow[data-name], .tile2[data-name]")) { const r = node.getBoundingClientRect(); if (r.right >= x1 && r.left <= x2 && r.bottom >= y1 && r.top <= y2) selected.add(node.dataset.name); }
+      paintSelection();
+    };
+    const up = () => { document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); if (band) { band.remove(); lassoDone = true; setTimeout(() => { lassoDone = false; }, 0); paint(); } };
+    document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
+  });
+  let lassoDone = false;
+  const paintSelection = () => { for (const node of listBox.querySelectorAll("[data-name]")) { const on = selected.has(node.dataset.name); node.classList.toggle("on", on); const ck = node.querySelector(".ck"); if (ck) ck.classList.toggle("on", on); } };
+  listBox.addEventListener("click", event => { if (!lassoDone && explorer.pointer !== "touch" && (event.target === listBox || event.target === body || event.target.classList.contains("xgrid"))) { selected = new Set(); paint(); } });
 
   // ---- Ordnerbaum ----
   const tree = h("div", { class: "xtree", role: "navigation", "aria-label": "Ordner" });
@@ -1048,10 +1076,16 @@ async function files(token, path) {
     if (opened) await load(); else kids.hidden = true;
     return wrap;
   };
+  const favBox = h("div", { class: "favs" });
+  function renderFavorites() {
+    const list = favorites.list();
+    show(favBox, list.length ? [h("div", { class: "thead" }, "Favoriten"), list.map(p => h("a", { class: "tn" + (p === path ? " on" : ""), href: dirLink(p), title: p }, h("span", { class: "tf fc" + folderTone(p) }, icon("folder", 16)), p.split("/").pop()))] : null);
+  }
+  renderFavorites();
   (async () => {
     const top = await folders("");
     if (token !== view) return;
-    tree.append(h("div", { class: "thead" }, "Meine Ordner"));
+    tree.append(favBox, h("div", { class: "thead" }, "Meine Ordner"));
     for (const name of top) tree.append(await treeNode(name, name, 0));
     tree.append(h("div", { class: "thead" }, "Orte"), h("a", { class: "tn", href: "#papierkorb" }, icon("trash", 16), "Papierkorb"), h("a", { class: "tn", href: "#zeitreise" }, icon("clock", 16), "Zeitreise"));
   })().catch(() => {});
@@ -1132,8 +1166,9 @@ function watchJobs() {
       if (job.zustand === "laeuft") { jobs.seen.set(job.id, "laeuft"); shown.push(job); continue; }
       if (before === "laeuft") {
         jobs.seen.set(job.id, job.zustand);
-        if (job.zustand === "fertig") toast(job.titel + " nach „" + job.ziel.split("/").pop() + "“ kopiert.");
-        else toast(job.zustand === "abgebrochen" ? "Kopieren abgebrochen." : "Kopieren fehlgeschlagen: " + job.fehler, job.zustand !== "abgebrochen");
+        const packing = job.art === "packen", verb = packing ? "Packen" : "Kopieren";
+        if (job.zustand === "fertig") toast(packing ? job.titel + " gepackt: " + job.neu[0].split("/").pop() : job.titel + " nach „" + job.ziel.split("/").pop() + "“ kopiert.");
+        else toast(job.zustand === "abgebrochen" ? verb + " abgebrochen." : verb + " fehlgeschlagen: " + job.fehler, job.zustand !== "abgebrochen");
         if (location.hash.startsWith("#dateien")) { explorer.cache.clear(); route(); }
       }
     }
@@ -1141,8 +1176,8 @@ function watchJobs() {
     show(jobs.box, shown.map(job => {
       const percent = job.gesamt_bytes ? Math.min(100, job.fertig_bytes / job.gesamt_bytes * 100) : 0;
       const bar = h("progress", { max: "100", value: String(percent), "aria-label": "Fortschritt" });
-      return h("div", { class: "job" }, h("div", { class: "jobhead" }, h("b", {}, "Kopiere " + job.titel), h("button", { class: "link", onclick: async () => { try { await api("/api/auftraege/abbrechen", { id: job.id }); } catch (error) { report(error); } } }, "Abbrechen")),
-        bar, h("div", { class: "muted small" }, size(job.fertig_bytes) + " von " + size(job.gesamt_bytes) + " · nach „" + job.ziel.split("/").pop() + "“"));
+      return h("div", { class: "job" }, h("div", { class: "jobhead" }, h("b", {}, (job.art === "packen" ? "Packe " : "Kopiere ") + job.titel), h("button", { class: "link", onclick: async () => { try { await api("/api/auftraege/abbrechen", { id: job.id }); } catch (error) { report(error); } } }, "Abbrechen")),
+        bar, h("div", { class: "muted small" }, size(job.fertig_bytes) + " von " + size(job.gesamt_bytes) + " · in „" + job.ziel.split("/").pop() + "“"));
     }));
     jobs.timer = shown.length ? setTimeout(() => { jobs.timer = null; tick(); }, 800) : null;
   };

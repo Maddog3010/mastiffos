@@ -53,7 +53,7 @@ CA_PATH = "/mastiffos-zertifikat.crt"        # öffentlich: nur das Zertifikat d
 USER_GET = {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/zip", "/api/zeitreise/freigaben",
             "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege"}
 USER_POST = {"/api/upload", "/api/folder", "/api/rename", "/api/delete", "/api/delete-many", "/api/move", "/api/copy", "/api/trash/restore",
-             "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen"}
+             "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen", "/api/zippen"}
 
 
 def _percent(part, whole):
@@ -241,7 +241,8 @@ class App:
     # ---- Hintergrundarbeit: Verlauf festhalten, Platten und Zeitreise beobachten ----
     def _auftrag_fertig(self, job):
         self.dirty = True
-        text = {"fertig": "kopiert", "abgebrochen": "Kopieren abgebrochen", "fehler": "Kopieren fehlgeschlagen"}[job["zustand"]]
+        word = "Packen" if job["art"] == "packen" else "Kopieren"
+        text = {"fertig": "gepackt" if job["art"] == "packen" else "kopiert", "abgebrochen": word + " abgebrochen", "fehler": word + " fehlgeschlagen"}[job["zustand"]]
         self.events.add("aenderung" if job["zustand"] == "fertig" else "warnung",
                         "%s: %s%s" % (job["titel"], text, " (" + job["fehler"] + ")" if job["fehler"] and job["zustand"] == "fehler" else ""),
                         user=job["benutzer"])
@@ -845,6 +846,16 @@ class Handler(BaseHTTPRequestHandler):
                 result = {"ok": True, "neu": done}
             app.dirty = True
             self.json(result)
+            return
+        if path == "/api/zippen":
+            rels = self._paths(data.get("pfade"))
+            target = self._text(data, "ziel").strip("/")
+            access.require(target, write=True)
+            for rel in rels:
+                access.require(rel, inside=True)
+            ident = app.auftraege.copy(access.name, rels, target, art="packen")
+            self.audit("Packen im Hintergrund gestartet (%d Element(e))" % len(rels), user=access.name)
+            self.json({"ok": True, "auftrag": ident})
             return
         if path == "/api/auftraege/abbrechen":
             if not app.auftraege.cancel(self._text(data, "id"), access.name, access.admin):

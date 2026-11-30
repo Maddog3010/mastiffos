@@ -1,4 +1,4 @@
-"""Lange Aufträge im Hintergrund (Kopieren): mit Fortschritt, Abbruch und Ergebnis.
+"""Lange Aufträge im Hintergrund (Kopieren, Packen): mit Fortschritt, Abbruch und Ergebnis.
 
 Aufträge liegen nur im Arbeitsspeicher. Nach einem Neustart sind sie weg; halb kopierte Ziele werden beim
 Abbruch oder Fehler wieder entfernt."""
@@ -19,13 +19,13 @@ class Auftraege:
         self.jobs = {}
         self.lock = threading.Lock()
 
-    def copy(self, owner, rels, target):
+    def copy(self, owner, rels, target, art="kopieren"):
         count = total = 0
         for rel in rels:
             c, b = self.store._walk_copy(self.store.resolve(rel))
             count += c
             total += b
-        job = {"id": uuid.uuid4().hex[:12], "benutzer": owner, "art": "kopieren", "ziel": target,
+        job = {"id": uuid.uuid4().hex[:12], "benutzer": owner, "art": art, "ziel": target,
                "titel": ("%d Elemente" % len(rels)) if len(rels) != 1 else rels[0].rsplit("/", 1)[-1],
                "zustand": "laeuft", "gesamt_bytes": total, "fertig_bytes": 0, "elemente": len(rels), "fertig_elemente": 0,
                "fehler": "", "neu": [], "beginn": int(time.time()), "ende": 0, "_abbruch": False}
@@ -40,11 +40,15 @@ class Auftraege:
             job["fertig_bytes"] += n
 
         try:
-            for rel in rels:
-                if job["_abbruch"]:
-                    raise FileError("Abgebrochen.", 499)
-                job["neu"].append(self.store.copy(rel, target, progress=progress, cancelled=lambda: job["_abbruch"]))
-                job["fertig_elemente"] += 1
+            if job["art"] == "packen":
+                job["neu"].append(self.store.zip_make(rels, target, progress=progress, cancelled=lambda: job["_abbruch"]))
+                job["fertig_elemente"] = len(rels)
+            else:
+                for rel in rels:
+                    if job["_abbruch"]:
+                        raise FileError("Abgebrochen.", 499)
+                    job["neu"].append(self.store.copy(rel, target, progress=progress, cancelled=lambda: job["_abbruch"]))
+                    job["fertig_elemente"] += 1
             job["zustand"] = "fertig"
         except FileError as error:
             job["zustand"] = "abgebrochen" if job["_abbruch"] else "fehler"
