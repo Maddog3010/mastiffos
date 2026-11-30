@@ -24,7 +24,8 @@ NOTES = ["Aufträge: Als ZIP-Datei packen läuft im Hintergrund mit Fortschritt 
          "Kopieren fragt bei gleichen Namen: beide behalten, überspringen oder ersetzen (das Alte kommt in den Papierkorb)",
          "Große Dateien werden in Stücken hochgeladen und gehen nach einem Abbruch an der letzten Stelle weiter",
          "Die Ordneransicht aktualisiert sich selbst, wenn sich etwas ändert",
-         "Lasso mit der Maus, Favoriten mit dem Stern, Umbenennen rückgängig"]
+         "Lasso mit der Maus, Favoriten mit dem Stern, Umbenennen rückgängig",
+         "Neues, schärferes Logo (1024 px) und Symbol"]
 
 
 def keep(info):

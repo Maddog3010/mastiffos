@@ -27,7 +27,10 @@ class ApiTests(unittest.TestCase):
             head["Cookie"] = self.cookie
         head.update(headers or {})
         data = raw if raw is not None else (None if body is None else json.dumps(body).encode())
-        connection.request(method, path, data, head)
+        try:
+            connection.request(method, path, data, head)
+        except (BrokenPipeError, ConnectionResetError):
+            pass          # Server hat schon geantwortet (z. B. 401) und die Verbindung geschlossen
         response = connection.getresponse()
         payload = response.read()
         connection.close()
