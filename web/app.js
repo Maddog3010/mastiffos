@@ -265,7 +265,7 @@ function renderOverview(s, health) {
     folders.forEach(([, bytes], i) => { const part = h("div", { class: "f" + i }); part.style.width = bytes / d.gesamt * 100 + "%"; counted += bytes; bar.append(part); });
     const rest = h("div", {}); rest.style.background = "#55555f"; rest.style.width = Math.max(0, d.belegt - counted) / d.gesamt * 100 + "%"; bar.append(rest);
     const tiles = folders.map(([name, bytes], i) => h("a", { class: "tile", href: dirLink(name) }, h("div", { class: "sq c" + i }, icon(CATEGORY[name] || "folder", 18)), h("div", {}, h("span", {}, name), h("b", {}, size(bytes)))));
-    storage = card("span2", "Speicher", link("#speicher", "Details"), h("div", {}, h("span", { class: "big" }, size(d.frei)), h("span", { class: "muted" }, "  frei von " + size(d.gesamt))),
+    storage = card("span2", "Speicher", link("#speicher", "Details"), h("div", { class: "storehead" }, donut(d.belegt / d.gesamt * 100, "dn", "#ff6a5e", "#d0161e"), h("div", {}, h("span", { class: "big" }, size(d.frei)), h("span", { class: "muted" }, "  frei von " + size(d.gesamt)))),
       bar, h("div", { class: "tiles" }, tiles), h("div", { class: "muted small" }, s.inhalt.unvollstaendig ? "Zählung unvollständig." : "Ordnergrößen werden alle paar Minuten gezählt."),
       s.prognose && s.prognose.zustand === "ok" ? h("div", { class: "small" }, "Voraussichtlich voll in " + count(s.prognose.tage, "Tag", "Tagen") + ".") : null);
   } else storage = card("span2", "Speicher", null, h("div", { class: "empty" }, "Datenlaufwerk nicht verfügbar."));
@@ -672,10 +672,46 @@ async function overview(token) {
 const TYPES = [["video", /\.(mp4|m4v|mkv|mov|avi|webm|3gp)$/i, "film"], ["bild", /\.(jpe?g|png|gif|webp|heic|heif|tiff?|bmp)$/i, "image"], ["audio", /\.(mp3|m4a|flac|wav|ogg|aac)$/i, "music"],
   ["archiv", /\.(zip|rar|7z|tar|gz|tgz|bz2)$/i, "archive"], ["text", /\.(txt|md|pdf|docx?|xlsx?|pptx?|odt|csv|rtf)$/i, "book"]];
 const typeOf = e => e.ordner ? "ordner" : (TYPES.find(t => t[1].test(e.name)) || ["datei", null, "file"])[0];
-function fileIcon(entry) {
+const NS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, ...kids) { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v); n.append(...kids.filter(Boolean)); return n; }
+const gradient = (id, a, b) => svg("defs", {}, svg("linearGradient", { id, x1: "0", y1: "0", x2: "0", y2: "1" }, svg("stop", { offset: "0", "stop-color": a }), svg("stop", { offset: "1", "stop-color": b })));
+const SHEET = { text: "#4a7fd6", archiv: "#e8743b", datei: "#5a5a68", audio: "#e0508f", video: "#6c5ce7", bild: "#2fb87a" };
+function folderArt(w = 30) {
+  const o = svg("svg", { width: w, height: Math.round(w * .87), viewBox: "0 0 30 26", "aria-hidden": "true", class: "art" }, gradient("fg", "#ffd57a", "#e0a93b"),
+    svg("path", { d: "M1 6a3 3 0 0 1 3-3h7l3 3h12a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3z", fill: "url(#fg)" }), svg("path", { d: "M1 10h28", stroke: "#ffffff66", "stroke-width": "1" }));
+  return o;
+}
+function sheetArt(label, color) {
+  return svg("svg", { width: 26, height: 30, viewBox: "0 0 26 30", "aria-hidden": "true", class: "art" },
+    svg("path", { d: "M3 1h13l8 8v18a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z", fill: "#2a2a33", stroke: "#4a4a58" }), svg("path", { d: "M16 1v8h8", fill: "#3a3a46" }),
+    svg("rect", { x: 1, y: 17, width: 24, height: 9, rx: 2, fill: color }), (() => { const t = svg("text", { x: 13, y: 24.2, "text-anchor": "middle", fill: "#fff", "font-size": label.length > 3 ? 5.2 : 6.5, "font-weight": 800 }); t.textContent = label; return t; })());
+}
+function fileIcon(entry, thumb) {
   const kind = typeOf(entry);
-  if (kind === "ordner") return h("div", { class: "sq fold" }, icon("folder", 26));
-  return h("div", { class: "sq t-" + kind }, icon((TYPES.find(t => t[0] === kind) || [0, 0, "file"])[2], 17));
+  if (kind === "ordner") return h("div", { class: "sq fold" }, folderArt());
+  if (kind === "bild" && thumb && (entry.groesse || 0) < 6e6 && PREVIEW.test(entry.name)) {
+    const ph = icon("image", 16), img = h("img", { src: thumb, alt: "", loading: "lazy", draggable: "false" }), box = h("div", { class: "sq thumb" }, ph, img);
+    img.addEventListener("load", () => { ph.remove(); img.classList.add("ok"); }); img.addEventListener("error", () => img.remove()); return box;
+  }
+  if (kind === "video" || kind === "audio") return h("div", { class: "sq t-" + kind }, icon(kind === "video" ? "film" : "music", 17));
+  const ext = ((entry.name.match(/\.([^.]+)$/) || [])[1] || "").toUpperCase().slice(0, 4);
+  return h("div", { class: "sq sheet" }, sheetArt(ext || "DAT", SHEET[kind] || SHEET.datei));
+}
+function emptyArt(kind) {
+  const base = [svg("ellipse", { cx: 75, cy: 100, rx: 50, ry: 7, fill: "#000a" })];
+  const shapes = kind === "foto" ? [svg("rect", { x: 30, y: 24, width: 90, height: 60, rx: 10, fill: "#26262e", stroke: "#4a4a58", "stroke-width": 2 }), svg("circle", { cx: 55, cy: 46, r: 8, fill: "#ffb04d" }), svg("path", { d: "M34 80l26-24 18 16 14-12 24 20z", fill: "#4fd6a0" })]
+    : kind === "usb" ? [svg("rect", { x: 40, y: 30, width: 70, height: 52, rx: 8, fill: "#26262e", stroke: "#4a4a58", "stroke-width": 2 }), svg("rect", { x: 50, y: 42, width: 40, height: 6, rx: 3, fill: "#4a4a58" }), svg("circle", { cx: 98, cy: 45, r: 3, fill: "#4fd6a0" }), svg("path", { d: "M62 82v8h26v-8", stroke: "#4a4a58", "stroke-width": 3, fill: "none" })]
+    : [gradient("ef", "#ffd57a", "#e0a93b"), svg("path", { d: "M20 28a6 6 0 0 1 6-6h28l8 9h54a6 6 0 0 1 6 6v50a6 6 0 0 1-6 6H26a6 6 0 0 1-6-6z", fill: "url(#ef)" }), svg("path", { d: "M20 44h110", stroke: "#ffffff66" }), svg("circle", { cx: 75, cy: 68, r: 14, fill: "none", stroke: "#0006", "stroke-width": 3, "stroke-dasharray": "5 5" })];
+  return svg("svg", { width: 150, height: 110, viewBox: "0 0 150 110", class: "emptyart", "aria-hidden": "true" }, ...base, ...shapes);
+}
+const emptyBox = (kind, ...text) => h("div", { class: "empty" }, emptyArt(kind), h("div", {}, text));
+// Ring mit Farbverlauf (Anteil in Prozent)
+function donut(percent, id, a, b) {
+  const r = 44, c = 2 * Math.PI * r, d = c * Math.max(0, Math.min(100, percent)) / 100;
+  const t = svg("text", { x: 55, y: 61, "text-anchor": "middle", fill: "#fff", "font-size": 21, "font-weight": 800 }); t.textContent = Math.round(percent) + " %";
+  return svg("svg", { width: 110, height: 110, viewBox: "0 0 110 110", role: "img", "aria-label": Math.round(percent) + " Prozent belegt", class: "donut" }, gradient(id, a, b),
+    svg("circle", { cx: 55, cy: 55, r, fill: "none", stroke: "#25252d", "stroke-width": 12 }),
+    svg("circle", { cx: 55, cy: 55, r, fill: "none", stroke: "url(#" + id + ")", "stroke-width": 12, "stroke-linecap": "round", "stroke-dasharray": d.toFixed(1) + " " + c.toFixed(1), transform: "rotate(-90 55 55)" }), t);
 }
 // ---------- Dateien: Explorer ----------
 Object.assign(ICONS, {
@@ -923,7 +959,7 @@ async function files(token, path) {
     const more = h("button", { class: "more", "aria-label": "Menü für " + entry.name, onclick: event => { event.stopPropagation(); const r = event.currentTarget.getBoundingClientRect(); contextMenu(r.left - 190, r.bottom, menuFor(entry)); } }, icon("more", 18));
     const name = entry.ordner ? h("a", { class: "n", href: dirLink(full(entry.name)), onclick: event => event.stopPropagation() }, entry.name) : h("span", { class: "n" }, entry.name);
     const row = h("div", { class: "xrow" + (on ? " on" : "") + (cut ? " cut" : "") + (entry.ordner ? " isdir" : ""), role: "row", "data-name": entry.name, tabindex: "-1" },
-      check, h("span", { class: "f" }, fileIcon(entry), name), h("span", { class: "s" }, entry.ordner ? "–" : size(entry.groesse)), h("span", { class: "k" }, h("b", { class: "pill t-" + typeOf(entry) }, kindLabel(entry))), h("span", { class: "d" }, when(entry.zeit)), more);
+      check, h("span", { class: "f" }, fileIcon(entry, fileUrl(full(entry.name), true)), name), h("span", { class: "s" }, entry.ordner ? "–" : size(entry.groesse)), h("span", { class: "k" }, h("b", { class: "pill t-" + typeOf(entry) }, kindLabel(entry))), h("span", { class: "d" }, when(entry.zeit)), more);
     row.addEventListener("click", event => select(entry, event));
     row.addEventListener("dblclick", () => open(entry));
     row.addEventListener("contextmenu", event => { event.preventDefault(); contextMenu(event.clientX, event.clientY, menuFor(entry)); });
@@ -961,7 +997,7 @@ async function files(token, path) {
     const pages = Math.max(1, Math.ceil(everything.length / explorer.size));
     explorer.page = Math.min(Math.max(1, explorer.page), pages);
     const list = everything.slice((explorer.page - 1) * explorer.size, explorer.page * explorer.size);
-    show(body, !everything.length ? h("div", { class: "empty" }, !path ? (isAdmin() ? "Noch kein Ordner vorhanden." : "Dir ist noch kein Ordner freigegeben.") : canEdit ? "Dieser Ordner ist leer. Dateien hierher ziehen oder oben „Hochladen“ wählen." : "Dieser Ordner ist leer.")
+    show(body, !everything.length ? emptyBox("ordner", !path ? (isAdmin() ? "Noch kein Ordner vorhanden." : "Dir ist noch kein Ordner freigegeben.") : canEdit ? "Dieser Ordner ist leer. Dateien hierher ziehen oder oben „Hinzufügen“ wählen." : "Dieser Ordner ist leer.")
       : explorer.mode === "kacheln" ? h("div", { class: "xgrid", role: "grid" }, list.map(tileFor)) : [header(list), list.map(rowFor)]);
     // Hinweis „alle auswählen“ und Fußzeile mit Seiten
     const pageAll = list.length && list.every(e => selected.has(e.name));
@@ -1506,7 +1542,7 @@ async function usbPage(token) {
     !data.erkennung ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Auf diesem System lassen sich USB-Datenträger nicht erkennen (lsblk fehlt). In einem Proxmox-Container muss der Stick erst an den Container durchgereicht werden.")) : null,
     last ? h("div", { class: "banner" + (last.ok ? "" : " bad") }, last.text) : null,
     h("p", { class: "muted small" }, "Der Stick wird nur lesend eingebunden. Auf dem Stick wird nichts verändert oder gelöscht. Kopiert wird mit Prüfsumme und Gegenprüfung."),
-    data.erkennung && !cards.length ? h("section", { class: "card" }, h("div", { class: "empty" }, "Kein USB-Gerät gefunden. Stick oder Kamera anstecken und „Neu suchen“ drücken.")) : null,
+    data.erkennung && !cards.length ? h("section", { class: "card" }, emptyBox("usb", "Kein USB-Gerät gefunden. Stick oder Kamera anstecken und „Neu suchen“ drücken.")) : null,
     h("div", { class: "sharegrid" }, cards), job ? importCard(job, token) : null, mounted ? await usbBrowser(token, mounted) : null);
   if (job && job.zustand === "laeuft") setTimeout(() => { if (token === view) route(); }, 1500);
 }
@@ -1589,7 +1625,7 @@ async function photosPage(token) {
     } catch (error) { report(error); }
   };
   const folder = () => pickFolder({ title: "Foto-Ordner wählen", confirm: "Diesen Ordner verwenden", start: data.ordner }).then(async p => { if (p) { try { await api("/api/fotos/einstellung", { ordner: p }); route(); } catch (error) { report(error); } } });
-  const empty = data.problem ? h("div", { class: "banner bad" }, data.problem) : h("div", { class: "empty" }, data.anzahl === 0 && (s.q || s.album || s.art !== "alle") ? "Dazu gibt es nichts." : "Noch keine Fotos in /" + data.ordner + ". Importiere sie über USB oder iCloud (Apps) oder lade sie in den Ordner.");
+  const empty = data.problem ? h("div", { class: "banner bad" }, data.problem) : emptyBox("foto", data.anzahl === 0 && (s.q || s.album || s.art !== "alle") ? "Dazu gibt es nichts." : "Noch keine Fotos in /" + data.ordner + ". Importiere sie über USB oder iCloud (Apps) oder lade sie in den Ordner.");
   show(main, h("div", { class: "cardhead" }, h("h1", {}, "Fotos"), h("div", { class: "actions" }, h("button", { class: "btn", onclick: dups }, "Doppelte suchen"), h("a", { class: "btn", href: "#papierkorb" }, icon("trash", 16), "Papierkorb"),
       h("button", { class: "btn", onclick: async () => { try { await api("/api/fotos/scannen", {}); route(); } catch (error) { report(error); } } }, "Neu einlesen"), h("button", { class: "btn", onclick: folder }, "Ordner: /" + data.ordner))),
     h("div", { class: "phbar" }, seg("ansicht", [["tag", "Tag"], ["monat", "Monat"], ["jahr", "Jahr"]]), seg("art", [["alle", "Alle"], ["fotos", "Fotos"], ["videos", "Videos"], ["favoriten", "Favoriten"]]), albums, search),
