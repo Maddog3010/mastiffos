@@ -21,9 +21,10 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
 NOTES = ["Aufträge: Als ZIP-Datei packen läuft im Hintergrund mit Fortschritt und Abbrechen",
-         "Lasso: mit der Maus einen Rahmen über Dateien ziehen",
-         "Favoriten: Ordner mit dem Stern merken, sie stehen oben im Baum",
-         "Umbenennen lässt sich rückgängig machen"]
+         "Kopieren fragt bei gleichen Namen: beide behalten, überspringen oder ersetzen (das Alte kommt in den Papierkorb)",
+         "Große Dateien werden in Stücken hochgeladen und gehen nach einem Abbruch an der letzten Stelle weiter",
+         "Die Ordneransicht aktualisiert sich selbst, wenn sich etwas ändert",
+         "Lasso mit der Maus, Favoriten mit dem Stern, Umbenennen rückgängig"]
 
 
 def keep(info):

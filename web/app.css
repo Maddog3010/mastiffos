@@ -431,3 +431,7 @@ dialog.wide { width: min(560px, 94vw); }
 /* 0.8.19: Lasso, Favoriten */
 .lasso { position: fixed; border: 1px solid var(--accent); background: #ff434b22; border-radius: 4px; pointer-events: none; z-index: 50; }
 .star { font-size: 18px; color: var(--muted); } .star.on { color: #f5b83d; border-color: #f5b83d66; }
+
+/* 0.8.19: Auswahldialog */
+.choices { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.btn.choice { height: auto; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; text-align: left; }

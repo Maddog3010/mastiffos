@@ -138,6 +138,19 @@ function askForm({ title, text, fields, confirm, danger, action }) {
 const toggle = (label, on, action, disabled) => h("button", { class: "switch", role: "switch", "aria-checked": String(on), "aria-label": label, disabled, onclick: action }, h("span", {}));
 
 // Erklärungen öffnen sich auf Wunsch, damit jede Seite auf einen Bildschirm passt
+// Dialog mit mehreren Wahlmöglichkeiten; gibt den Wert der gewählten Taste zurück (oder null bei Abbruch)
+function choice(title, text, options) {
+  return new Promise(resolve => {
+    let picked = null;
+    const dialog = h("dialog", { "aria-label": title });
+    dialog.append(h("div", { class: "form" }, h("h2", {}, title), h("p", { class: "muted" }, text),
+      h("div", { class: "choices" }, options.map(([value, label, hint]) => h("button", { class: "btn choice", type: "button", onclick: () => { picked = value; dialog.close(); } }, h("b", {}, label), hint ? h("span", { class: "muted small" }, hint) : null))),
+      h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"))));
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(picked); });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
 function info(title, ...body) {
   const dialog = h("dialog", { "aria-label": title });
   dialog.append(h("div", { class: "form" }, h("h2", {}, title), body, h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => dialog.close() }, "Schließen"))));
@@ -823,7 +836,16 @@ async function files(token, path) {
   // ---- Aktionen ----
   const transfer = async (kind, list, target) => {
     try {
-      const result = await api(kind === "move" ? "/api/move" : "/api/copy", kind === "move" ? { pfade: list, ziel: target } : { pfade: list, ziel: target, hintergrund: true });
+      let conflict = "beide";
+      if (kind === "copy") {
+        const { konflikte } = await api("/api/kopieren/pruefen", { pfade: list, ziel: target });
+        if (konflikte.length) {
+          conflict = await choice(konflikte.length === 1 ? "„" + konflikte[0] + "“ gibt es dort schon" : konflikte.length + " Namen gibt es dort schon",
+            "Wie soll weitergemacht werden?", [["beide", "Beide behalten", "Die Kopie bekommt einen Zusatz im Namen"], ["ueberspringen", "Überspringen", "Vorhandenes bleibt, die Kopie entfällt"], ["ersetzen", "Ersetzen", "Das Vorhandene kommt in den Papierkorb"]]);
+          if (!conflict) return;
+        }
+      }
+      const result = await api(kind === "move" ? "/api/move" : "/api/copy", kind === "move" ? { pfade: list, ziel: target } : { pfade: list, ziel: target, hintergrund: true, konflikt: conflict });
       explorer.cache.clear();
       if (kind === "copy") { toast("Kopieren gestartet."); watchJobs(); return; }
       const n = list.length, what = n === 1 ? "1 Element" : n + " Elemente";
@@ -1093,6 +1115,24 @@ async function files(token, path) {
   show(main, h("div", { class: "explorer" }, tree, h("div", { class: "xmain" }, toolbar, toolMenus, selNote, h("div", { class: "xwrap" }, listBox, details), foot, fab)));
   paint();
 
+  // ---- Liste aktuell halten: alle paar Sekunden nach Änderungen im Ordner fragen ----
+  if (path) {
+    let last = null;
+    const standUrl = "/api/files?stand=1&pfad=" + encodeURIComponent(path);
+    const poll = async () => {
+      if (token !== view) return;
+      if (!document.hidden && !document.querySelector("dialog[open], .ctx, .lasso") && !explorer.drag) {
+        try {
+          const { stand } = await api(standUrl);
+          if (last !== null && stand !== last) await refetch();
+          last = stand;
+        } catch { /* nächster Versuch */ }
+      }
+      setTimeout(poll, 4000);
+    };
+    poll();
+  }
+
   // ---- Tastatur ----
   if (explorer.keys) document.removeEventListener("keydown", explorer.keys);
   explorer.keys = event => {
@@ -1132,7 +1172,7 @@ function upload(list, folder) {
     const state = h("span", { class: "muted small" }, "wartet");
     const progress = h("progress", { max: 1, value: 0 });
     panel.append(h("div", {}, h("div", { class: "kv" }, h("span", {}, file.name), state), progress));
-    queue = queue.then(() => new Promise(done => {
+    queue = queue.then(() => file.size > BIG_FILE ? uploadBig(file, folder, state, progress) : new Promise(done => {
       const request = new XMLHttpRequest();
       request.open("POST", "/api/upload?pfad=" + encodeURIComponent(folder) + "&name=" + encodeURIComponent(file.name));
       request.setRequestHeader("X-Basalt", "1");
@@ -1146,6 +1186,41 @@ function upload(list, folder) {
       };
       request.send(file);
     }));
+  }
+}
+// Große Dateien in Stücken: bricht die Verbindung ab, geht es an der letzten Stelle weiter (auch nach erneutem Auswählen)
+const BIG_FILE = 16 * 1024 * 1024, PART = 8 * 1024 * 1024;
+const uploadId = (folder, file) => { let a = 0x811c9dc5, b = 0x1b873593; for (const c of folder + "|" + file.name + "|" + file.size + "|" + file.lastModified) { a = Math.imul(a ^ c.charCodeAt(0), 16777619) >>> 0; b = Math.imul(b + c.charCodeAt(0), 2246822519) >>> 0; } return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0"); };
+const sendPart = (folder, file, id, offset, blob, onProgress) => new Promise(resolve => {
+  const request = new XMLHttpRequest();
+  request.open("POST", "/api/upload/teil?pfad=" + encodeURIComponent(folder) + "&name=" + encodeURIComponent(file.name) + "&id=" + id + "&offset=" + offset + "&gesamt=" + file.size);
+  request.setRequestHeader("X-Basalt", "1");
+  request.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded); };
+  request.onloadend = () => { let data = {}; try { data = JSON.parse(request.responseText); } catch { /* keine Antwort */ } resolve({ status: request.status, data }); };
+  request.send(blob);
+});
+async function uploadBig(file, folder, state, progress) {
+  const id = uploadId(folder, file);
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  let failures = 0;
+  const have = async () => { try { return (await api("/api/upload/stand?pfad=" + encodeURIComponent(folder) + "&id=" + id)).groesse; } catch { return null; } };
+  let offset = (await have()) || 0;
+  if (offset >= file.size) offset = 0;
+  if (offset) state.textContent = "setzt bei " + size(offset) + " fort";
+  while (offset < file.size) {
+    const end = Math.min(file.size, offset + PART), base = offset;
+    const result = await sendPart(folder, file, id, base, file.slice(base, end), loaded => { progress.value = (base + loaded) / file.size; state.textContent = Math.round(progress.value * 100) + " %"; });
+    if (result.status === 200) {
+      failures = 0;
+      if (result.data.fertig) { progress.value = 1; state.textContent = result.data.name === file.name ? "fertig" : "gespeichert als " + result.data.name; if (showsFolder(folder)) route(); return; }
+      offset = result.data.groesse; continue;
+    }
+    if (result.status === 409) { const now = await have(); if (now === null) { failures++; } else { offset = now; failures++; } }
+    else if (result.status >= 400 && result.status < 500 && result.status !== 0) { state.textContent = result.data.fehler || "Abgebrochen"; state.className = "error"; return; }
+    else failures++;
+    if (failures > 6) { state.textContent = "Verbindung weg. Die Datei später erneut wählen, dann geht es an dieser Stelle weiter."; state.className = "error"; return; }
+    state.textContent = "Verbindung unterbrochen, neuer Versuch …"; await wait(Math.min(10000, 1000 * failures * 2));
+    const now = await have(); if (now !== null) offset = now;
   }
 }
 window.addEventListener("beforeunload", e => {
@@ -1167,7 +1242,7 @@ function watchJobs() {
       if (before === "laeuft") {
         jobs.seen.set(job.id, job.zustand);
         const packing = job.art === "packen", verb = packing ? "Packen" : "Kopieren";
-        if (job.zustand === "fertig") toast(packing ? job.titel + " gepackt: " + job.neu[0].split("/").pop() : job.titel + " nach „" + job.ziel.split("/").pop() + "“ kopiert.");
+        if (job.zustand === "fertig") toast(packing ? job.titel + " gepackt: " + job.neu[0].split("/").pop() : job.titel + " nach „" + job.ziel.split("/").pop() + "“ kopiert" + (job.uebersprungen ? ", " + job.uebersprungen + " übersprungen" : "") + (job.ersetzt ? ", " + job.ersetzt + " ersetzt" : "") + ".");
         else toast(job.zustand === "abgebrochen" ? verb + " abgebrochen." : verb + " fehlgeschlagen: " + job.fehler, job.zustand !== "abgebrochen");
         if (location.hash.startsWith("#dateien")) { explorer.cache.clear(); route(); }
       }

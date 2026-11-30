@@ -1,6 +1,7 @@
 """Alle Zugriffe auf den Datenordner laufen über diese Klasse."""
 import json
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -59,6 +60,7 @@ class Store:
     def __init__(self, root):
         self.root = os.path.abspath(root)
         self._lock = threading.Lock()
+        self._active_parts = set()
 
     # ---- Grundlagen -------------------------------------------------
     def available(self):
@@ -147,6 +149,99 @@ class Store:
     def free_bytes(self):
         info = os.statvfs(self.root)
         return info.f_bavail * info.f_frsize
+
+    PART_RE = re.compile(r"^[0-9a-f]{8,40}$")
+    PART_STALE = 7 * 86400
+
+    def _part_path(self, folder, ident):
+        if not self.PART_RE.match(ident or ""):
+            raise FileError("Ungültige Übertragungs-Kennung.")
+        return os.path.join(folder, ".teil-" + ident)
+
+    def conflicts(self, rels, target_rel):
+        """Namen aus rels, die im Zielordner schon vorkommen (außer dem Eintrag selbst)."""
+        folder = self._directory(target_rel)
+        result = []
+        for rel in rels:
+            name = rel.rsplit("/", 1)[-1]
+            if os.path.lexists(os.path.join(folder, name)) and os.path.join(folder, name) != self.resolve(rel):
+                result.append(name)
+        return result
+
+    def stamp(self, rel):
+        """Kennzahl, die sich ändert, wenn im Ordner etwas hinzukommt, wegfällt oder umbenannt wird."""
+        try:
+            return str(os.stat(self._directory(rel)).st_mtime_ns)
+        except OSError:
+            return "0"
+
+    def part_size(self, rel, ident):
+        """Wie viele Bytes einer angefangenen Übertragung schon da sind (0 = nichts)."""
+        part = self._part_path(self._directory(rel), ident)
+        try:
+            return os.stat(part).st_size
+        except OSError:
+            return 0
+
+    def save_part(self, rel, name, ident, offset, total, stream, length):
+        """Ein Stück einer großen Datei anhängen. Das erste Stück (offset 0) beginnt neu, jedes weitere muss genau
+        an der bisherigen Größe anschließen. Mit dem letzten Stück wird die Datei unter freiem Namen abgelegt."""
+        folder = self._directory(rel)
+        name = clean_upload_name(name)
+        part = self._part_path(folder, ident)
+        if total <= 0 or offset < 0 or length < 0 or offset + length > total:
+            raise FileError("Ungültige Angaben zur Übertragung.")
+        with self._lock:
+            if ident in self._active_parts:
+                raise FileError("Diese Übertragung läuft schon.", 409)
+            self._active_parts.add(ident)
+        try:
+            have = self.part_size(rel, ident)
+            if offset == 0:
+                if total > self.free_bytes() - RESERVE:
+                    raise FileError("Nicht genug freier Speicher.", 507)
+                have = 0
+                self._clean_parts(folder)
+            elif have != offset:
+                raise FileError("Die Übertragung passt nicht mehr (schon %d Bytes da)." % have, 409)
+            flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if offset == 0 else 0)
+            try:
+                fd = os.open(part, flags, 0o660)
+                with os.fdopen(fd, "r+b" if offset else "wb") as handle:
+                    handle.seek(offset)
+                    left = length
+                    while left:
+                        block = stream.read(min(CHUNK, left))
+                        if not block:
+                            raise FileError("Die Übertragung wurde abgebrochen.")
+                        handle.write(block)
+                        left -= len(block)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                size = os.stat(part).st_size
+                if size == total:
+                    with self._lock:
+                        final = self._free_name(folder, name)
+                        os.rename(part, os.path.join(folder, final))
+                    return {"fertig": True, "name": final, "groesse": total}
+                return {"fertig": False, "groesse": size}
+            except PermissionError:
+                raise FileError("Keine Schreibrechte in diesem Ordner.", 403) from None
+            except OSError as error:
+                raise FileError("Speichern fehlgeschlagen: %s" % error.strerror, 500) from None
+        finally:
+            with self._lock:
+                self._active_parts.discard(ident)
+
+    def _clean_parts(self, folder):
+        """Räumt angefangene Übertragungen weg, die seit einer Woche nicht weitergingen."""
+        now = time.time()
+        try:
+            for item in os.scandir(folder):
+                if item.name.startswith(".teil-") and now - item.stat().st_mtime > self.PART_STALE:
+                    os.unlink(item.path)
+        except OSError:
+            pass
 
     def save_upload(self, rel, name, stream, length):
         """Erst in eine Zwischendatei schreiben, dann umbenennen. Überschreibt nie."""
