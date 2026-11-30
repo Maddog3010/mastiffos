@@ -415,3 +415,8 @@ dialog.wide { width: min(560px, 94vw); }
 .login .card { position: relative; z-index: 1; border-color: #2c2c35; }
 .btn.primary { background: linear-gradient(180deg, #ee2a33, #c0141c); box-shadow: 0 6px 18px #d0161e55; }
 .sq.thumb { position: relative; } .sq.thumb img { position: absolute; inset: 0; opacity: 0; } .sq.thumb img.ok { opacity: 1; }
+
+/* 0.8.18: Suche */
+.chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 4px 0 10px; } .chips .grow { flex: 1; }
+.chip.on { background: var(--fill); border-color: var(--fill); color: #fff; }
+.searchnote { margin-top: 8px; } .searchnote .link { background: none; border: 0; color: var(--accent); font-weight: 700; cursor: pointer; }

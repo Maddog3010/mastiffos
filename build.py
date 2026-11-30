@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Dateimanager: Der Server liefert Ordner seitenweise und sortiert selbst, auch sehr große Ordner bleiben flott",
-         "Alle auswählen holt die Namen vom Server, auch über mehrere Seiten",
-         "Sortieren springt zurück auf Seite 1"]
+NOTES = ["Suchindex: Überall suchen in Sekundenbruchteilen, im Hintergrund aufgebaut und alle 6 Stunden erneuert",
+         "Suche mit Filtern (Bilder, Videos, Musik, Dokumente, Archive, Ordner) und wahlweise nur im aktuellen Ordner",
+         "Administratoren können den Index auf der Suchseite neu aufbauen"]
 
 
 def keep(info):

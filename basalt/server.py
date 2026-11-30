@@ -26,6 +26,7 @@ from .power import Power
 from .usb import Usb
 from .fotos import Fotos
 from .icloud import ICloud
+from .suche import Suche
 from .zusatz import Zusatz
 from .shares import Shares
 from .update import Updates
@@ -155,6 +156,7 @@ class App:
         self.usb = Usb(cfg, self.store)
         self.fotos = Fotos(cfg, self.store)
         self.icloud = ICloud(cfg, self.store)
+        self.suche = Suche(cfg, self.store)
         self.zusatz = Zusatz(cfg)
         self.gemeldet = Taeglich(os.path.join(cfg["state_dir"], "gemeldet.json"))
         self.monitor = system.Monitor()
@@ -237,6 +239,8 @@ class App:
     # ---- Hintergrundarbeit: Verlauf festhalten, Platten und Zeitreise beobachten ----
     def wartung(self):
         self.icloud.tick()
+        if self.store.available() and self.suche.due():
+            self.suche.start()
         if self.store.available():
             disk = system.disk(self.store.root)
             if disk:
@@ -566,8 +570,16 @@ class Handler(BaseHTTPRequestHandler):
             self.json(file_page(entries, query, access.level(rel) or "lesen"))
         elif path == "/api/search":
             roots = None if access.admin else [n for n, _ in access.visible()]
-            hits, more = app.store.search(query.get("q", ""), roots=roots)
-            self.json({"treffer": hits, "gekuerzt": more})
+            prefix = query.get("in", "").strip("/")
+            if prefix:
+                access.require(prefix)
+            if app.suche.ready():
+                hits, more = app.suche.find(query.get("q", ""), roots=roots, art=query.get("art", ""), prefix=prefix)
+            else:
+                hits, more = app.store.search(query.get("q", ""), roots=roots)
+                if prefix:
+                    hits = [h for h in hits if h["pfad"] == prefix or h["pfad"].startswith(prefix + "/")]
+            self.json({"treffer": hits, "gekuerzt": more, "index": app.suche.status()})
         elif path == "/api/trash":
             net, cut, size = app.store.net_trash(app.net_shares(access))
             self.json({"eintraege": [e for e in app.store.trash_list()
@@ -791,7 +803,7 @@ class Handler(BaseHTTPRequestHandler):
                        user=access.name)
             self.json({"ok": True})
             return
-        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/")):
+        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
             self._admin_actions(access, path, data)
             return
         if path in ("/api/move", "/api/copy", "/api/delete-many"):
@@ -980,6 +992,12 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("USB-Datenträger %s: %s" % ({"einbinden": "einbinden", "loesen": "lösen", "auswerfen": "auswerfen"}[word],
                                                     self._text(data, "geraet")), user=access.name)
             self.json({"ok": True})
+            return
+        if path == "/api/suche/aufbauen":
+            started = app.suche.start()
+            if started:
+                self.audit("Suchindex wird neu aufgebaut", user=access.name)
+            self.json({"ok": True, "gestartet": started})
             return
         if path == "/api/usb/abbrechen":
             app.usb.cancel()

@@ -1118,14 +1118,22 @@ window.addEventListener("beforeunload", e => {
 });
 
 // ---------- Suche ----------
+const searchState = { art: "", scope: "alle" };
+const SEARCH_KINDS = [["", "Alle"], ["bild", "Bilder"], ["video", "Videos"], ["audio", "Musik"], ["text", "Dokumente"], ["archiv", "Archive"], ["ordner", "Ordner"]];
 async function search(token, query) {
   show(main, h("div", { class: "muted" }, "Suche läuft …"));
-  const { treffer, gekuerzt } = await api("/api/search?q=" + encodeURIComponent(query));
+  const scope = searchState.scope === "hier" && explorer.pagePath ? explorer.pagePath : "";
+  const { treffer, gekuerzt, index } = await api("/api/search?q=" + encodeURIComponent(query) + "&art=" + searchState.art + (scope ? "&in=" + encodeURIComponent(scope) : ""));
   if (token !== view) return;
   const rows = treffer.map(t => h("div", { class: "item" }, h("a", { class: "open", href: dirLink(t.ordner ? t.pfad : t.pfad.split("/").slice(0, -1).join("/")) },
     fileIcon(t), h("span", { class: "n" }, t.pfad), h("span", { class: "s" }, size(t.groesse)), h("span", { class: "d" }, when(t.zeit)))));
-  show(main, h("h1", {}, "Suche: " + query), gekuerzt ? h("div", { class: "banner" }, "Nicht alle Treffer werden angezeigt. Bitte genauer suchen.") : null,
-    h("section", { class: "card pane" }, rows.length ? h("div", { class: "list" }, rows) : h("div", { class: "empty" }, "Nichts gefunden.")));
+  const chip = (label, on, action) => h("button", { class: "btn s chip" + (on ? " on" : ""), "aria-pressed": String(on), onclick: action }, label);
+  const chips = h("div", { class: "chips" }, SEARCH_KINDS.map(([v, l]) => chip(l, searchState.art === v, () => { searchState.art = v; route(); })),
+    explorer.pagePath ? [h("span", { class: "grow" }), chip("Überall", searchState.scope !== "hier", () => { searchState.scope = "alle"; route(); }), chip("Nur in „" + explorer.pagePath.split("/").pop() + "“", searchState.scope === "hier", () => { searchState.scope = "hier"; route(); })] : null);
+  const note = index && index.bereit ? "Index vom " + when(index.stand) + " mit " + index.anzahl.toLocaleString("de-DE") + " Einträgen. Neue Dateien erscheinen nach dem nächsten Aufbau." : "Der Suchindex wird noch aufgebaut, bis dahin dauert die Suche länger.";
+  show(main, h("h1", {}, "Suche: " + query), chips, gekuerzt ? h("div", { class: "banner" }, "Nicht alle Treffer werden angezeigt. Bitte genauer suchen.") : null,
+    h("section", { class: "card pane" }, rows.length ? h("div", { class: "list" }, rows) : h("div", { class: "empty" }, "Nichts gefunden.")),
+    h("div", { class: "muted small searchnote" }, note, isAdmin() ? h("button", { class: "link", disabled: index && index.laeuft, onclick: async () => { await api("/api/suche/aufbauen", {}); toast("Suchindex wird aufgebaut."); route(); } }, index && index.laeuft ? " Läuft … (" + index.gezaehlt.toLocaleString("de-DE") + ")" : " Jetzt neu aufbauen") : null));
 }
 
 // ---------- Freigaben ----------
