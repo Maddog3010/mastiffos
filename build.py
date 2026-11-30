@@ -22,7 +22,8 @@ PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "READM
          "veroeffentlichen.py"]
 NOTES = ["Suchindex: Überall suchen in Sekundenbruchteilen, im Hintergrund aufgebaut und alle 6 Stunden erneuert",
          "Suche mit Filtern (Bilder, Videos, Musik, Dokumente, Archive, Ordner) und wahlweise nur im aktuellen Ordner",
-         "Administratoren können den Index auf der Suchseite neu aufbauen"]
+         "Kopieren läuft im Hintergrund mit Fortschritt und Abbrechen; die Oberfläche bleibt frei",
+         "Administratoren können den Suchindex auf der Suchseite neu aufbauen"]
 
 
 def keep(info):

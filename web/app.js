@@ -818,8 +818,9 @@ async function files(token, path) {
   // ---- Aktionen ----
   const transfer = async (kind, list, target) => {
     try {
-      const result = await api(kind === "move" ? "/api/move" : "/api/copy", { pfade: list, ziel: target });
+      const result = await api(kind === "move" ? "/api/move" : "/api/copy", kind === "move" ? { pfade: list, ziel: target } : { pfade: list, ziel: target, hintergrund: true });
       explorer.cache.clear();
+      if (kind === "copy") { toast("Kopieren gestartet."); watchJobs(); return; }
       const n = list.length, what = n === 1 ? "1 Element" : n + " Elemente";
       if (kind === "move") {
         const parents = list.map(p => p.split("/").slice(0, -1).join("/"));
@@ -1116,6 +1117,37 @@ function upload(list, folder) {
 window.addEventListener("beforeunload", e => {
   if ([...document.querySelectorAll(".uploads progress")].some(p => p.value < 1 && !p.parentElement.querySelector(".error"))) e.preventDefault();
 });
+
+// ---------- Aufträge im Hintergrund ----------
+const jobs = { timer: null, seen: new Map(), box: null };
+function watchJobs() {
+  if (jobs.timer) return;
+  if (!jobs.box) { jobs.box = h("div", { class: "jobs", role: "status", "aria-live": "polite", hidden: true }); document.body.append(jobs.box); }
+  const tick = async () => {
+    let list = [];
+    try { list = (await api("/api/auftraege")).auftraege; } catch { /* nächster Versuch */ }
+    const shown = [];
+    for (const job of list) {
+      const before = jobs.seen.get(job.id);
+      if (job.zustand === "laeuft") { jobs.seen.set(job.id, "laeuft"); shown.push(job); continue; }
+      if (before === "laeuft") {
+        jobs.seen.set(job.id, job.zustand);
+        if (job.zustand === "fertig") toast(job.titel + " nach „" + job.ziel.split("/").pop() + "“ kopiert.");
+        else toast(job.zustand === "abgebrochen" ? "Kopieren abgebrochen." : "Kopieren fehlgeschlagen: " + job.fehler, job.zustand !== "abgebrochen");
+        if (location.hash.startsWith("#dateien")) { explorer.cache.clear(); route(); }
+      }
+    }
+    jobs.box.hidden = !shown.length;
+    show(jobs.box, shown.map(job => {
+      const percent = job.gesamt_bytes ? Math.min(100, job.fertig_bytes / job.gesamt_bytes * 100) : 0;
+      const bar = h("progress", { max: "100", value: String(percent), "aria-label": "Fortschritt" });
+      return h("div", { class: "job" }, h("div", { class: "jobhead" }, h("b", {}, "Kopiere " + job.titel), h("button", { class: "link", onclick: async () => { try { await api("/api/auftraege/abbrechen", { id: job.id }); } catch (error) { report(error); } } }, "Abbrechen")),
+        bar, h("div", { class: "muted small" }, size(job.fertig_bytes) + " von " + size(job.gesamt_bytes) + " · nach „" + job.ziel.split("/").pop() + "“"));
+    }));
+    jobs.timer = shown.length ? setTimeout(() => { jobs.timer = null; tick(); }, 800) : null;
+  };
+  jobs.timer = setTimeout(() => { jobs.timer = null; tick(); }, 0);
+}
 
 // ---------- Suche ----------
 const searchState = { art: "", scope: "alle" };
