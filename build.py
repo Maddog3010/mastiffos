@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Dateimanager im Stil von Synology File Station: Werkzeugleiste mit Menüs, Spalten Name/Größe/Dateityp/Datum, Seiten",
-         "Auswahl repariert: großes Kästchen, Haken bleiben beim Mehrfach-Antippen, Alle auswählen mit Kopfzeile",
-         "Farbige Dateitypen und echte Ordnersymbole"]
+NOTES = ["Dateimanager: neue Bezeichnungen Neu, Hinzufügen, Auswahl, Werkzeuge, Ansicht",
+         "Hinzufügen: vom Gerät, von USB-Stick oder aus iCloud; Auswahl zeigt die Anzahl",
+         "Ordner im Baum je Freigabe farbig; Spalten Art und Geändert; Meine Ordner"]
 
 
 def keep(info):
