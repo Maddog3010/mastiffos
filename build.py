@@ -20,9 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Dateimanager: neue Bezeichnungen Neu, Hinzufügen, Auswahl, Werkzeuge, Ansicht",
-         "Hinzufügen: vom Gerät, von USB-Stick oder aus iCloud; Auswahl zeigt die Anzahl",
-         "Ordner im Baum je Freigabe farbig; Spalten Art und Geändert; Meine Ordner"]
+NOTES = ["Dateimanager nach Vorschau: Kopfzeile, Trennlinien, Fußzeile am Tisch, kräftige Dateisymbole",
+         "Pfad: Pfeil zwischen den Teilen zeigt die Ordner dieser Ebene",
+         "Ansicht: Dichte Kompakt/Normal/Groß und Spalten ein- und ausblenden",
+         "Schwebende Aktionsleiste bei Auswahl am Finger"]
 
 
 def keep(info):

@@ -686,7 +686,7 @@ Object.assign(ICONS, {
   first: "M6 5v14M18 6l-6 6 6 6", last: "M18 5v14M6 6l6 6-6 6", prev: "M15 6l-6 6 6 6", next: "M9 6l6 6-6 6",
   paste: "M9 4h6v3H9zM7 5H5v16h14V5h-2", chevron: "M9 6l6 6-6 6", more: "M5 12h.01M12 12h.01M19 12h.01", cut: "M6 6a2 2 0 1 0 0 .01M6 18a2 2 0 1 0 0 .01M8 7l12 10M8 17L20 7"
 });
-const explorer = { clip: null, drag: null, open: new Set(), cache: new Map(), mode: null, sort: { key: "name", dir: 1 }, keys: null, pointer: "mouse", page: 1, pagePath: null, size: 200 };
+const explorer = { clip: null, drag: null, open: new Set(), cache: new Map(), mode: null, sort: { key: "name", dir: 1 }, keys: null, pointer: "mouse", page: 1, pagePath: null, size: 200, density: "normal", cols: { s: true, k: true, d: true } };
 document.addEventListener("pointerdown", event => { explorer.pointer = event.pointerType || "mouse"; }, true);
 const kindOf = e => e.ordner ? "Ordner" : ((e.name.match(/\.([^.]+)$/) || [])[1] || "Datei").toUpperCase();
 const folderTone = p => { let n = 0; for (const c of String(p).split("/")[0]) n = (n * 131 + c.charCodeAt(0)) % 9973; return n % 6; };
@@ -758,7 +758,12 @@ async function files(token, path) {
   const parts = path ? path.split("/") : [];
   const shareName = parts[0] || "";
   try { explorer.mode = explorer.mode || localStorage.getItem("basalt-ansicht") || "liste"; } catch { explorer.mode = explorer.mode || "liste"; }
-  try { explorer.size = Number(localStorage.getItem("basalt-seite")) || explorer.size; } catch { /* egal */ }
+  try {
+    explorer.size = Number(localStorage.getItem("basalt-seite")) || explorer.size;
+    explorer.density = localStorage.getItem("basalt-dichte") || explorer.density;
+    const saved = JSON.parse(localStorage.getItem("basalt-spalten") || "null"); if (saved) explorer.cols = { ...explorer.cols, ...saved };
+  } catch { /* egal */ }
+  const keep = () => { try { localStorage.setItem("basalt-dichte", explorer.density); localStorage.setItem("basalt-spalten", JSON.stringify(explorer.cols)); localStorage.setItem("basalt-seite", String(explorer.size)); } catch { /* egal */ } };
   let selected = new Set(), anchor = null;
   const byName = new Map(eintraege.map(e => [e.name, e]));
   const full = name => join(path, name);
@@ -870,7 +875,13 @@ async function files(token, path) {
 
   // ---- Darstellung ----
   const rootLink = h("a", { href: "#dateien" }, "Dateien");
-  const crumbs = h("div", { class: "crumbs path" }, rootLink, parts.map((p, i) => [h("span", { class: "sep" }, "›"), (() => { const a = h("a", { href: dirLink(parts.slice(0, i + 1).join("/")) }, p); dropTarget(a, parts.slice(0, i + 1).join("/"), isAdmin() || recht === "schreiben"); return a; })()]));
+  const siblings = async (event, parent) => {
+    const r = event.currentTarget.getBoundingClientRect();
+    const list = await folders(parent);
+    contextMenu(r.left, r.bottom + 4, list.length ? [{ label: "Ordner in „" + (parent.split("/").pop() || "Meine Ordner") + "“", disabled: true, action: () => {} }, ...list.map(name => ({ label: (join(parent, name) === path ? "✓ " : "") + name, icon: "folder", action: () => { location.hash = dirLink(join(parent, name)); } }))] : [{ label: "Keine Unterordner", icon: "folder", disabled: true, action: () => {} }]);
+  };
+  const sepAt = i => h("button", { class: "sep", "aria-label": "Ordner auf dieser Ebene zeigen", title: "Ordner auf dieser Ebene", onclick: event => siblings(event, parts.slice(0, i).join("/")) }, "›");
+  const crumbs = h("div", { class: "crumbs path" }, rootLink, parts.map((p, i) => [sepAt(i), (() => { const a = h("a", { href: dirLink(parts.slice(0, i + 1).join("/")) }, p); dropTarget(a, parts.slice(0, i + 1).join("/"), isAdmin() || recht === "schreiben"); return a; })()]));
   const toolbar = h("div", { class: "xtool" },
     h("a", { class: "btn s icon", href: path ? (parts.length > 1 ? dirLink(parts.slice(0, -1).join("/")) : "#dateien") : "#dateien", "aria-label": "Eine Ebene nach oben", title: "Nach oben" }, icon("up", 18)),
     crumbs,
@@ -892,10 +903,15 @@ async function files(token, path) {
     menuButton("Werkzeuge", "spark", "violet", () => [shareName ? { label: "Frühere Versionen (Zeitreise)", icon: "clock", action: () => { location.hash = "zeitreise/" + encodeURIComponent(shareName); } } : null,
       { label: "Papierkorb", icon: "trash", action: () => { location.hash = "papierkorb"; } }, { label: "Neu laden", icon: "up", action: reload }].filter(Boolean)),
     menuButton("Ansicht", "grid", "gray", () => [
-      { label: (explorer.mode === "liste" ? "✓ " : "") + "Listenansicht", icon: "list", action: () => { explorer.mode = "liste"; paint(); } },
-      { label: (explorer.mode === "kacheln" ? "✓ " : "") + "Kachelansicht", icon: "grid", action: () => { explorer.mode = "kacheln"; paint(); } }, "-",
-      ...[50, 100, 200, 500].map(n => ({ label: (explorer.size === n ? "✓ " : "") + n + " Einträge pro Seite", icon: "file", action: () => { explorer.size = n; explorer.page = 1; try { localStorage.setItem("basalt-seite", String(n)); } catch { /* egal */ } paint(); } }))]));
+      { label: (explorer.mode === "liste" ? "✓ " : "") + "Liste", icon: "list", action: () => { explorer.mode = "liste"; paint(); } },
+      { label: (explorer.mode === "kacheln" ? "✓ " : "") + "Kacheln", icon: "grid", action: () => { explorer.mode = "kacheln"; paint(); } }, "-",
+      ...[["kompakt", "Kompakt"], ["normal", "Normal"], ["gross", "Groß"]].map(([v, l]) => ({ label: (explorer.density === v ? "✓ " : "") + "Dichte: " + l, icon: "list", action: () => { explorer.density = v; keep(); paint(); } })), "-",
+      ...[["s", "Größe"], ["k", "Art"], ["d", "Geändert"]].map(([k, l]) => ({ label: (explorer.cols[k] ? "✓ " : "") + "Spalte „" + l + "“", icon: "file", action: () => { explorer.cols[k] = !explorer.cols[k]; keep(); paint(); } })), "-",
+      ...[50, 100, 200, 500].map(n => ({ label: (explorer.size === n ? "✓ " : "") + n + " Einträge pro Seite", icon: "file", action: () => { explorer.size = n; explorer.page = 1; keep(); paint(); } }))]));
   const body = h("div", { class: "xbody" });
+  toolMenus.append(h("span", { class: "grow" }), toolbar.querySelector(".seg"));
+  const downloadSel = () => { const list = paths(), single = list.length === 1 && !byName.get(names()[0]).ordner; const a = h("a", { href: single ? fileUrl(list[0]) : zipUrl(list), download: "" }); document.body.append(a); a.click(); a.remove(); };
+  const fab = h("div", { class: "fab", role: "toolbar", "aria-label": "Aktionen für die Auswahl", hidden: true });
   const details = h("aside", { class: "card xdetails", "aria-label": "Details", hidden: true });
   const listBox = h("section", { class: "xlist" }, body);
   dropTarget(listBox, path, canEdit);
@@ -954,6 +970,11 @@ async function files(token, path) {
       : [list.length + " Einträge dieser Seite gewählt. ", h("button", { class: "link", onclick: () => { selected = new Set(everything.map(e => e.name)); paint(); } }, "Stattdessen alle " + everything.length + " wählen")]);
     const items = names().map(n => byName.get(n)), total = items.reduce((s, e) => s + (e.groesse || 0), 0);
     selbar.hidden = true;
+    listBox.className = "xlist dens-" + explorer.density + Object.keys(explorer.cols).filter(k => !explorer.cols[k]).map(k => " no-" + k).join("");
+    listBox.style.setProperty("--cols", "48px minmax(0, 1fr)" + (explorer.cols.s ? " 90px" : "") + (explorer.cols.k ? " 130px" : "") + (explorer.cols.d ? " 150px" : "") + " 40px");
+    fab.hidden = !(items.length && explorer.pointer === "touch");
+    if (!fab.hidden) show(fab, h("b", {}, items.length + " gewählt"), h("button", { onclick: downloadSel }, icon("download", 16), "Laden"), h("button", { onclick: () => copyToClip("copy") }, icon("copy", 16), "Kopieren"),
+      canEdit ? h("button", { onclick: () => choose("move") }, icon("move", 16), "Verschieben") : null, canEdit ? h("button", { class: "red", onclick: () => remove(paths()) }, icon("trash", 16), "Löschen") : null);
     const selLbl = toolMenus.querySelector(".mb-amber .lbl"); if (selLbl) selLbl.textContent = items.length ? "Auswahl · " + items.length : "Auswahl";
     const go = (n, ico, label, off) => h("button", { class: "pg", disabled: off, "aria-label": label, onclick: () => { explorer.page = n; paint(); } }, icon(ico, 16));
     const numbers = []; for (let n = Math.max(1, explorer.page - 2); n <= Math.min(pages, explorer.page + 2); n++) numbers.push(h("button", { class: "pg" + (n === explorer.page ? " cur" : ""), "aria-current": n === explorer.page ? "page" : null, onclick: () => { explorer.page = n; paint(); } }, String(n)));
@@ -969,7 +990,7 @@ async function files(token, path) {
         entry.ordner ? h("a", { class: "btn primary", href: dirLink(p) }, "Öffnen") : h("a", { class: "btn primary", href: fileUrl(p), download: entry.name }, icon("download"), "Herunterladen"),
         canEdit ? h("button", { class: "btn", onclick: () => rename(entry.name) }, icon("edit"), "Umbenennen") : null);
     }
-    show(toolbar.querySelector(".seg"), ["liste", "kacheln"].map(mode => h("button", { class: explorer.mode === mode ? "on" : "", "aria-pressed": String(explorer.mode === mode), title: mode === "liste" ? "Liste" : "Kacheln", onclick: () => { explorer.mode = mode; try { localStorage.setItem("basalt-ansicht", mode); } catch { /* egal */ } paint(); } }, icon(mode === "liste" ? "list" : "grid", 16), h("span", { class: "lbl" }, mode === "liste" ? "Liste" : "Kacheln"))));
+    show(toolMenus.querySelector(".seg"), ["liste", "kacheln"].map(mode => h("button", { class: explorer.mode === mode ? "on" : "", "aria-pressed": String(explorer.mode === mode), title: mode === "liste" ? "Liste" : "Kacheln", onclick: () => { explorer.mode = mode; try { localStorage.setItem("basalt-ansicht", mode); } catch { /* egal */ } paint(); } }, icon(mode === "liste" ? "list" : "grid", 16), h("span", { class: "lbl" }, mode === "liste" ? "Liste" : "Kacheln"))));
   };
   listBox.addEventListener("click", event => { if (explorer.pointer !== "touch" && (event.target === listBox || event.target === body || event.target.classList.contains("xgrid"))) { selected = new Set(); paint(); } });
 
@@ -1000,7 +1021,7 @@ async function files(token, path) {
     tree.append(h("div", { class: "thead" }, "Orte"), h("a", { class: "tn", href: "#papierkorb" }, icon("trash", 16), "Papierkorb"), h("a", { class: "tn", href: "#zeitreise" }, icon("clock", 16), "Zeitreise"));
   })().catch(() => {});
 
-  show(main, h("div", { class: "explorer" }, tree, h("div", { class: "xmain" }, toolbar, toolMenus, selNote, h("div", { class: "xwrap" }, listBox, details), foot)));
+  show(main, h("div", { class: "explorer" }, tree, h("div", { class: "xmain" }, toolbar, toolMenus, selNote, h("div", { class: "xwrap" }, listBox, details), foot, fab)));
   paint();
 
   // ---- Tastatur ----
