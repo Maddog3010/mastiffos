@@ -277,7 +277,7 @@ function openStart(query) {
   const container = !!(D.status && D.status.geraet && D.status.geraet.art === "container");
   const row = (name, text, fn, cls) => { const b = h("button", { class: "srow " + (cls || ""), onclick: fn }, h("span", { class: "sico sm" }, sym(name, 18)), text); if (APPS[name]) b.firstChild.style.setProperty("--tile", APPS[name].tile); else b.firstChild.classList.add("plain"); return b; };
   const apps = ["uebersicht", "dateien", "fotos", "zeitreise", "papierkorb", "speicher", "usb", "apps", "benutzer", "protokoll", "einstellungen", "konto"].filter(allowed);
-  const list = h("div", { class: "slist" }, apps.map(k => row(k, label(k), () => openHash("#" + (APPS[k].hash || k)))));
+  const list = h("div", { class: "slist" }, apps.map(k => { const r = row(k, label(k), () => openHash("#" + (APPS[k].hash || k))); r.classList.add("drag"); dragFromMenu(r, k); return r; }));
   const logout2 = () => { closeMenus(); logout(); };
   const foot = h("div", { class: "slist foot" }, row("abmelden", "Abmelden", logout2),
     isAdmin() ? [row("neu", "Neu starten", () => { closeMenus(); powerAction("neustart", container); }), row("strom", "Herunterfahren", () => { closeMenus(); powerAction("herunterfahren", container); })] : null);
@@ -347,20 +347,118 @@ async function refresh() {
   D.disk.parentElement.classList.toggle("bad", s.datentraeger_da === false);
   paintBell();
 }
-function paintIcons() {
+// Desktop-Symbole: frei verschiebbar (rastet in ein Raster), pro Benutzer gemerkt. Zum Entfernen in die Leiste oben ziehen.
+const CELL = { w: 96, h: 108, pad: 8 };
+const iconKey = () => "basalt-symbole-" + mine();
+function iconBounds() {
+  const box = D.iconBox, w = box.clientWidth || innerWidth, ht = box.clientHeight || innerHeight - BAR;
+  return { cols: Math.max(1, Math.floor((w - CELL.pad) / CELL.w)), rows: Math.max(1, Math.floor((ht - CELL.pad) / CELL.h)) };
+}
+function cellPos(c, r) { return { x: CELL.pad + c * CELL.w, y: CELL.pad + r * CELL.h }; }
+function defaultIcons() {
   const keys = isAdmin() ? ["dateien", "fotos", "speicher", "einstellungen", "papierkorb"] : ["dateien", "zeitreise", "papierkorb", "konto"];
-  const coarse = matchMedia("(pointer: coarse)").matches;
-  return keys.map(k => {
-    const n = h("button", { class: "dicon", "aria-label": label(k) + " öffnen", onclick: e => { D.root.querySelectorAll(".dicon.sel").forEach(x => x.classList.remove("sel")); n.classList.add("sel"); if (coarse || e.detail === 0) openHash("#" + (APPS[k].hash || k)); },
-      ondblclick: () => openHash("#" + (APPS[k].hash || k)) }, h("span", { class: "sico big", "aria-hidden": "true" }, sym(k, 30)), h("span", { class: "dn" }, label(k)));
-    n.firstChild.style.setProperty("--tile", APPS[k].tile);
-    return n;
+  const { rows } = iconBounds();
+  return keys.map((app, i) => Object.assign({ app }, cellPos(Math.floor(i / rows), i % rows)));
+}
+function loadIcons() {
+  try {
+    const list = JSON.parse(store.get(iconKey(), "null"));
+    if (Array.isArray(list)) {
+      const seen = new Set();
+      return list.filter(i => i && allowed(i.app) && !seen.has(i.app) && seen.add(i.app) && Number.isFinite(i.x) && Number.isFinite(i.y)).slice(0, 40);
+    }
+  } catch { /* neu */ }
+  return defaultIcons();
+}
+const saveIcons = () => store.set(iconKey(), JSON.stringify(D.icons.map(i => ({ app: i.app, x: i.x, y: i.y }))));
+// nächstes freies Rasterfeld zur gewünschten Stelle
+function freeSpot(x, y, ignore) {
+  const { cols, rows } = iconBounds();
+  const taken = new Set(D.icons.filter(i => i.app !== ignore).map(i => Math.round((i.x - CELL.pad) / CELL.w) + "," + Math.round((i.y - CELL.pad) / CELL.h)));
+  const tc = Math.round((x - CELL.pad) / CELL.w), tr = Math.round((y - CELL.pad) / CELL.h);
+  let best = null;
+  for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) {
+    if (taken.has(c + "," + r)) continue;
+    const d = Math.hypot(c - tc, r - tr);
+    if (!best || d < best.d) best = { d, c, r };
+  }
+  return best ? cellPos(best.c, best.r) : cellPos(Math.max(0, Math.min(cols - 1, tc)), Math.max(0, Math.min(rows - 1, tr)));
+}
+function placeIcon(app, x, y) {
+  const spot = freeSpot(x, y, app);
+  const have = D.icons.find(i => i.app === app);
+  if (have) Object.assign(have, spot); else D.icons.push(Object.assign({ app }, spot));
+  saveIcons(); renderIcons();
+}
+function makeIcon(icon) {
+  const k = icon.app, coarse = matchMedia("(pointer: coarse)").matches;
+  const wrap = h("div", { class: "dwrap" });
+  const n = h("button", { class: "dicon", "aria-label": label(k) + " öffnen", onclick: e => { D.root.querySelectorAll(".dicon.sel").forEach(x => x.classList.remove("sel")); n.classList.add("sel"); if (coarse || e.detail === 0) openHash("#" + (APPS[k].hash || k)); },
+    ondblclick: () => openHash("#" + (APPS[k].hash || k)) }, h("span", { class: "sico big", "aria-hidden": "true" }, sym(k, 30)), h("span", { class: "dn" }, label(k)));
+  n.firstChild.style.setProperty("--tile", APPS[k].tile);
+  wrap.append(n);
+  wrap.style.left = Math.min(icon.x, Math.max(0, (D.iconBox.clientWidth || 9999) - CELL.w)) + "px";
+  wrap.style.top = Math.min(icon.y, Math.max(0, (D.iconBox.clientHeight || 9999) - CELL.h)) + "px";
+  let suppress = false;
+  n.addEventListener("click", e => { if (suppress) { e.preventDefault(); e.stopImmediatePropagation(); suppress = false; } }, true);
+  n.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0) return;
+    const sx = ev.clientX, sy = ev.clientY, ox = parseFloat(wrap.style.left), oy = parseFloat(wrap.style.top), box = D.iconBox.getBoundingClientRect();
+    let moved = false, away = false;
+    n.setPointerCapture(ev.pointerId);
+    const move = e => {
+      if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 6) return;
+      if (!moved) { moved = true; wrap.classList.add("drag"); D.root.classList.add("dragging"); }
+      wrap.style.left = ox + e.clientX - sx + "px"; wrap.style.top = oy + e.clientY - sy + "px";
+      away = e.clientY < box.top;
+      wrap.classList.toggle("removing", away); D.root.querySelector(".taskbar").classList.toggle("drop", away);
+    };
+    const end = e => {
+      n.removeEventListener("pointermove", move); n.removeEventListener("pointerup", end); n.removeEventListener("pointercancel", end);
+      try { n.releasePointerCapture(ev.pointerId); } catch { /* egal */ }
+      D.root.classList.remove("dragging"); D.root.querySelector(".taskbar").classList.remove("drop");
+      if (!moved) return;
+      suppress = true; setTimeout(() => { suppress = false; }, 0);
+      if (away && e.type === "pointerup") { D.icons = D.icons.filter(i => i.app !== k); saveIcons(); renderIcons(); }
+      else placeIcon(k, parseFloat(wrap.style.left), parseFloat(wrap.style.top));
+    };
+    n.addEventListener("pointermove", move); n.addEventListener("pointerup", end); n.addEventListener("pointercancel", end);
+  });
+  return wrap;
+}
+function renderIcons() { D.iconBox.replaceChildren(...D.icons.map(makeIcon)); }
+// Aus dem Startmenü auf den Desktop ziehen legt ein Symbol an
+function dragFromMenu(btn, key) {
+  let suppress = false;
+  btn.addEventListener("click", e => { if (suppress) { e.preventDefault(); e.stopImmediatePropagation(); suppress = false; } }, true);
+  btn.addEventListener("pointerdown", ev => {
+    if (ev.button !== 0) return;
+    const sx = ev.clientX, sy = ev.clientY;
+    let ghost = null;
+    btn.setPointerCapture(ev.pointerId);
+    const move = e => {
+      if (!ghost && Math.hypot(e.clientX - sx, e.clientY - sy) < 6) return;
+      if (!ghost) { ghost = h("div", { class: "dghost" }, h("span", { class: "sico big" }, sym(key, 30))); ghost.firstChild.style.setProperty("--tile", APPS[key].tile); D.root.append(ghost); D.menu.classList.add("dragging"); }
+      ghost.style.left = e.clientX + "px"; ghost.style.top = e.clientY + "px";
+    };
+    const end = e => {
+      btn.removeEventListener("pointermove", move); btn.removeEventListener("pointerup", end); btn.removeEventListener("pointercancel", end);
+      try { btn.releasePointerCapture(ev.pointerId); } catch { /* egal */ }
+      if (!ghost) return;
+      ghost.remove(); suppress = true; setTimeout(() => { suppress = false; }, 0);
+      const menu = D.menu, r = menu.getBoundingClientRect();
+      const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+      if (e.type === "pointerup" && !inside && e.clientY > BAR) { const b = D.iconBox.getBoundingClientRect(), x = e.clientX - b.left - CELL.w / 2, y = e.clientY - b.top - 30; closeMenus(); placeIcon(key, x, y); }
+      else menu.classList.remove("dragging");
+    };
+    btn.addEventListener("pointermove", move); btn.addEventListener("pointerup", end); btn.addEventListener("pointercancel", end);
   });
 }
 function narrowCheck() {
   const narrow = innerWidth < 760;
   if (narrow !== D.narrow) { D.narrow = narrow; D.root.classList.toggle("narrow", narrow); }
   D.wins.forEach(layout);
+  if (D.icons && D.iconBox) renderIcons();
 }
 function keys(e) {
   if (!alive()) return;
@@ -398,12 +496,15 @@ function desktopStart(session) {
   const clock = h("button", { class: "clock", title: "Meldungen", onclick: openActions }, D.clockT, D.clockD);
   const taskbar = h("div", { class: "taskbar", role: "banner" }, D.startBtn, D.tasks, h("label", { class: "tsearch" }, sym("suche", 16), D.searchBox),
     h("div", { class: "trays" }, D.net, diskBtn, D.bell, clock, h("button", { class: "tray", title: "Desktop anzeigen", "aria-label": "Desktop anzeigen", onclick: () => { D.wins.forEach(w => { if (!w.min) minimize(w); }); } }, sym("desktop", 18))));
+  D.iconBox = h("div", { class: "dicons" });
   D.work = h("div", { class: "work" }, h("div", { class: "snapprev" }));
-  const wall = h("div", { class: "wall", "aria-hidden": "true" }, h("div", { class: "ring r1" }), h("div", { class: "ring r2" }), h("div", { class: "ring r3" }), h("img", { class: "wlogo", src: "/logo.png", alt: "" }));
-  D.root = h("div", { class: "desktop" }, wall, h("div", { class: "dicons" }, paintIcons()), D.work, taskbar);
+  const wall = h("div", { class: "wall", "aria-hidden": "true" }, h("div", { class: "ring r1" }), h("div", { class: "ring r2" }), h("div", { class: "ring r3" }), h("img", { class: "wlogo", src: "/logo.png", alt: "", draggable: "false" }));
+  D.root = h("div", { class: "desktop" }, wall, D.iconBox, D.work, taskbar);
   app.replaceChildren(D.root);
+  D.icons = loadIcons(); renderIcons();
   narrowCheck();
   window.addEventListener("resize", narrowCheck); document.addEventListener("keydown", keys); window.addEventListener("message", onMessage); window.addEventListener("hashchange", onHash);
+  D.root.addEventListener("dragstart", e => e.preventDefault());
   D.root.addEventListener("pointerdown", e => { if (!e.target.closest(".dicon")) D.root.querySelectorAll(".dicon.sel").forEach(x => x.classList.remove("sel")); });
   paintClock(); D.timers.push(setInterval(paintClock, 15000));
   refresh(); D.timers.push(setInterval(refresh, 60000));
