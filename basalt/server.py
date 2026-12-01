@@ -1078,6 +1078,18 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("Speicher-Pool wird eingerichtet (%s: %s)" % (job["modus"], ", ".join(job["geraete"])), "warnung", user=access.name)
             self.json({"ok": True})
             return
+        if path in ("/api/pool/hinzufuegen", "/api/pool/ersetzen"):
+            self._confirm(access, self._text(data, "passwort"))
+            if data.get("verstanden") is not True:
+                raise FileError("Bitte bestätige, dass alle Daten auf dem neuen Laufwerk gelöscht werden.")
+            if path.endswith("hinzufuegen"):
+                job = app.pool.request_add(data.get("laufwerk"), data.get("spiegeln"))
+                self.audit("Pool: Laufwerk %s wird hinzugefügt%s" % (job["geraet"], " (Spiegel)" if job["spiegeln"] else ""), "warnung", user=access.name)
+            else:
+                job = app.pool.request_replace(data.get("devid"), data.get("laufwerk"))
+                self.audit("Pool: Laufwerk %d wird durch %s ersetzt" % (job["devid"], job["geraet"]), "warnung", user=access.name)
+            self.json({"ok": True})
+            return
         if path == "/api/pool/pruefen":
             app.pool.request_scrub()
             self.audit("Pool-Prüfung angefordert", user=access.name)

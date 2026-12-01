@@ -400,6 +400,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.15.0** ✅ | Pool: Laufwerk hinzufügen (auch als Spiegel) und ersetzen |
 | **0.14.0** ✅ | Zeitmaschine für den Mac (Samba fruit, Bonjour über avahi) |
 | **0.13.1** ✅ | Ziehen von Desktop-Symbolen am Mac (Safari/Chrome) repariert |
 | **0.13.0** ✅ | Serverseitige Vorschaubilder für Dateien (Zwischenspeicher, Rechteprüfung) |

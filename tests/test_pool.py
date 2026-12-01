@@ -46,8 +46,9 @@ def cp(out="", code=0):
 
 class Fake:
     """Täuscht Befehle vor und merkt sich die Aufrufe."""
-    def __init__(self, lsblk=LSBLK, mkfs=0, mount=0, fs="ext4", label="", show=SHOW, scrub=""):
+    def __init__(self, lsblk=LSBLK, mkfs=0, mount=0, fs="ext4", label="", show=SHOW, scrub="", df=DF, balance="", replace="", fail=()):
         self.lsblk, self.mkfs, self.mount, self.fs, self.label, self.show, self.scrub = lsblk, mkfs, mount, fs, label, show, scrub
+        self.df, self.balance, self.replace, self.fail = df, balance, replace, fail
         self.calls = []
 
     def __call__(self, args, **kw):
@@ -62,11 +63,17 @@ class Fake:
         if args[:3] == ["btrfs", "filesystem", "show"]:
             return cp(self.show)
         if args[:3] == ["btrfs", "filesystem", "df"]:
-            return cp(DF)
+            return cp(self.df)
         if args[:3] == ["btrfs", "device", "stats"]:
             return cp(STATS)
         if args[:3] == ["btrfs", "scrub", "status"]:
             return cp(self.scrub)
+        if args[:3] == ["btrfs", "balance", "status"]:
+            return cp(self.balance)
+        if args[:3] == ["btrfs", "replace", "status"]:
+            return cp(self.replace)
+        if args[:2] == ["btrfs", "device"] and args[2] == "add" or args[:2] == ["btrfs", "replace"] and args[2] == "start":
+            return cp("", 1 if args[2] in self.fail else 0)
         if name == "mkfs.btrfs":
             return cp("", self.mkfs)
         if name == "blkid":
@@ -256,6 +263,128 @@ class ApplyTests(unittest.TestCase):
         fake = Fake(fs="ext4")
         self.assertEqual(self.apply(fake), (None, "Zustand aktualisiert."))
         self.assertEqual(fake.ran("mkfs.btrfs"), [])
+
+
+SHOW_ONE = SHOW.replace("Total devices 2", "Total devices 1").replace("\tdevid    2 size 4000787030016 used 2147483648 path /dev/sdc\n", "")
+DF_ONE = "Data, single: total=1.00GiB, used=0.00B\nMetadata, DUP: total=1.00GiB, used=1.00MiB\n"
+BALANCE_RUN = "Balance on '/srv' is running\n3 out of about 10 chunks balanced (3 considered), 70% left\n"
+REPLACE_RUN = "Started on 1.Dec 10:00:00, finished on 1.Dec 10:30:00, 0 write errs, 0 uncorr. read errs\n"
+REPLACE_BUSY = "12.5% done, 0 write errs, 0 uncorr. read errs\n"
+
+
+class ChangeParseTests(unittest.TestCase):
+    def test_devid_and_progress(self):
+        self.assertEqual([d["devid"] for d in pool.parse_show(SHOW)["geraete"]], [1, 2])
+        self.assertTrue(pool.parse_balance(BALANCE_RUN)["laeuft"])
+        self.assertFalse(pool.parse_balance("No balance found on '/srv'\n")["laeuft"])
+        self.assertEqual(pool.parse_replace("Never started.\n")["zustand"], "nie")
+        self.assertEqual(pool.parse_replace(REPLACE_BUSY), {"zustand": "laeuft", "prozent": 12.5})
+        self.assertEqual(pool.parse_replace(REPLACE_RUN)["zustand"], "fertig")
+        self.assertTrue(pool.busy({"austausch": {"zustand": "laeuft"}}))
+        self.assertFalse(pool.busy({}))
+
+
+class ChangeApplyTests(ApplyTests):
+    def fake(self, **kw):
+        base = dict(fs="btrfs", label=pool.LABEL, show=SHOW_ONE, df=DF_ONE)
+        base.update(kw)
+        return Fake(**base)
+
+    def test_add_single_and_mirror(self):
+        fake = self.fake()
+        self.put({"art": "hinzufuegen", "geraet": "sdc", "spiegeln": True})
+        self.assertTrue(self.apply(fake)[1] and self.result()["ok"])
+        self.assertEqual(len(fake.ran("btrfs")) and [c for c in fake.calls if c[:3] == ["btrfs", "device", "add"]][0][3:5], ["-f", "/dev/sdc"])
+        self.assertTrue([c for c in fake.calls if c[:3] == ["btrfs", "balance", "start"] and "-dconvert=raid1" in c])
+        fake = self.fake()
+        self.put({"art": "hinzufuegen", "geraet": "sdc", "spiegeln": False})
+        self.apply(fake)
+        self.assertFalse([c for c in fake.calls if c[:3] == ["btrfs", "balance", "start"]])
+
+    def test_add_refused(self):
+        for job, kw in [({"geraet": "sda"}, {}), ({"geraet": "sdd"}, {}), ({"geraet": "../sdc"}, {}), ({"geraet": "sdc"}, {"balance": BALANCE_RUN}),
+                        ({"geraet": "sdc", "spiegeln": True}, {"show": SHOW, "df": DF}), ({"geraet": "sdc"}, {"fs": "ext4"})]:
+            fake = self.fake(**kw)
+            self.put(dict(job, art="hinzufuegen"))
+            self.apply(fake)
+            self.assertFalse(self.result()["ok"], job)
+            self.assertFalse([c for c in fake.calls if c[:3] in (["btrfs", "device", "add"], ["btrfs", "balance", "start"])], job)
+
+    def test_add_failure_reported(self):
+        fake = self.fake(fail=("add",))
+        self.put({"art": "hinzufuegen", "geraet": "sdc", "spiegeln": True})
+        self.apply(fake)
+        self.assertFalse(self.result()["ok"])
+        self.assertFalse([c for c in fake.calls if c[:3] == ["btrfs", "balance", "start"]])
+
+    def test_replace(self):
+        fake = self.fake(show=SHOW, df=DF)
+        self.put({"art": "ersetzen", "devid": 2, "geraet": "sdc"})
+        self.apply(fake)
+        self.assertTrue(self.result()["ok"])
+        self.assertTrue([c for c in fake.calls if c[:3] == ["btrfs", "replace", "start"] and c[4:6] == ["2", "/dev/sdc"] or c[:3] == ["btrfs", "replace", "start"] and c[3:6] == ["-f", "2", "/dev/sdc"]])
+
+    def test_replace_refused(self):
+        for job, kw in [({"devid": 9, "geraet": "sdc"}, {}), ({"devid": True, "geraet": "sdc"}, {}), ({"devid": "2", "geraet": "sdc"}, {}),
+                        ({"devid": 1, "geraet": "sdc"}, {"replace": REPLACE_BUSY}), ({"devid": 1, "geraet": "sda"}, {})]:
+            fake = self.fake(show=SHOW, df=DF, **kw)
+            self.put(dict(job, art="ersetzen"))
+            self.apply(fake)
+            self.assertFalse(self.result()["ok"], job)
+            self.assertFalse([c for c in fake.calls if c[:3] == ["btrfs", "replace", "start"]], job)
+
+    test_create = test_scrub = None
+
+
+class ChangeApiTests(unittest.TestCase):
+    setUp = test_admin.AdminTests.setUp
+    call = test_admin.AdminTests.call
+    login = test_admin.AdminTests.login
+    add_user = test_admin.AdminTests.add_user
+
+    def prepare(self, **kw):
+        self.login()
+        patch = mock.patch("basalt.system.machine", return_value={"art": "rechner", "name": "PC"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        base = dict(fs="btrfs", label=pool.LABEL, show=SHOW_ONE, df=DF_ONE)
+        base.update(kw)
+        run = Fake(**base)
+        pool.gather(self.cfg, run)
+        app = self.app
+        original = app.pool.overview
+        app.pool.overview = lambda run_=subprocess.run: original(run)
+        return app
+
+    def test_add_flow(self):
+        app = self.prepare()
+        data = self.call("GET", "/api/pool")[1]
+        self.assertTrue(data["aendern_moeglich"], data["aendern_grund"])
+        body = {"laufwerk": "sdc", "spiegeln": True, "verstanden": True, "passwort": PASSWORD}
+        self.assertEqual(self.call("POST", "/api/pool/hinzufuegen", dict(body, passwort="falsch!!!!"))[0].status, 403)
+        self.assertEqual(self.call("POST", "/api/pool/hinzufuegen", dict(body, verstanden=False))[0].status, 400)
+        self.assertEqual(self.call("POST", "/api/pool/hinzufuegen", dict(body, laufwerk="sda"))[0].status, 409)
+        self.assertFalse(os.path.exists(app.pool.file))
+        self.assertEqual(self.call("POST", "/api/pool/hinzufuegen", body)[0].status, 200)
+        with open(app.pool.file) as handle:
+            job = json.load(handle)
+        self.assertEqual((job["art"], job["geraet"], job["spiegeln"]), ("hinzufuegen", "sdc", True))
+
+    def test_replace_flow(self):
+        app = self.prepare(show=SHOW, df=DF)
+        body = {"devid": 2, "laufwerk": "sdd", "verstanden": True, "passwort": PASSWORD}
+        self.assertEqual(self.call("POST", "/api/pool/ersetzen", dict(body, devid=7))[0].status, 409)
+        self.assertEqual(self.call("POST", "/api/pool/ersetzen", dict(body, laufwerk="sdd"))[0].status, 409)  # belegt (NTFS)
+        self.assertEqual(self.call("POST", "/api/pool/ersetzen", dict(body, laufwerk="sdc"))[0].status, 200)
+        with open(app.pool.file) as handle:
+            self.assertEqual(json.load(handle)["devid"], 2)
+
+    def test_blocked_while_busy(self):
+        self.prepare(balance=BALANCE_RUN)
+        data = self.call("GET", "/api/pool")[1]
+        self.assertFalse(data["aendern_moeglich"])
+        body = {"laufwerk": "sdc", "verstanden": True, "passwort": PASSWORD}
+        self.assertEqual(self.call("POST", "/api/pool/hinzufuegen", body)[0].status, 409)
 
 
 class PoolApiTests(unittest.TestCase):

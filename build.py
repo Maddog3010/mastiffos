@@ -20,10 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Zeitmaschine für den Mac. Bei einer Freigabe „Mac-Backup“ einschalten, optional mit Höchstgröße",
-         "Der Mac findet die Freigabe von selbst im Netzwerk (Bonjour über avahi)",
-         "Braucht das Samba-Paket samba-vfs-modules; fehlt es, steht ein Hinweis da und die Freigabe läuft normal weiter",
-         "Dialoge in Fenstern scrollen, wenn sie höher als das Fenster sind"]
+NOTES = ["Neu: Speicher-Pool erweitern. Laufwerk hinzufügen, auf Wunsch gleich als Spiegel einrichten",
+         "Neu: defektes oder kleines Laufwerk im Pool durch ein neues ersetzen, mit Fortschrittsanzeige",
+         "Passwort und Bestätigung nötig, root prüft alles noch einmal; während eines Umbaus sind weitere Änderungen gesperrt",
+         "Der Pool muss dafür eingebunden sein (ein fehlendes Laufwerk ersetzen geht nur, solange der Pool startet)"]
 
 
 def keep(info):

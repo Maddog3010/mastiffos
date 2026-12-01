@@ -463,6 +463,39 @@ function poolDialog(p, reload) {
   document.body.append(dialog);
   dialog.showModal();
 }
+function poolChangeDialog(p, reload, replace) {
+  const free = p.laufwerke.filter(d => d.zustand === "frei");
+  const members = (p.pool.geraete || []).filter(g => g.devid != null);
+  const message = h("div", { class: "error", role: "alert" });
+  const target = h("select", { class: "field" }, free.map(d => h("option", { value: d.name }, "/dev/" + d.name + " · " + size(d.groesse) + " · " + (d.modell || d.art))));
+  const old = h("select", { class: "field" }, members.map(g => h("option", { value: g.devid }, g.pfad + " (" + size(g.groesse) + ")" + (g.fehlt ? " – fehlt" : ""))));
+  const canMirror = !replace && p.pool.modus === "einzeln";
+  const mirror = h("input", { type: "checkbox", checked: canMirror });
+  const sure = h("input", { type: "checkbox" });
+  const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", maxlength: 1024, required: true });
+  const ok = h("button", { class: "btn danger", type: "submit" }, replace ? "Laufwerk ersetzen" : "Laufwerk hinzufügen");
+  const dialog = h("dialog", { "aria-label": replace ? "Laufwerk ersetzen" : "Laufwerk hinzufügen" });
+  dialog.append(h("form", { onsubmit: async event => {
+    event.preventDefault(); message.textContent = ""; ok.disabled = true;
+    try {
+      if (replace) await api("/api/pool/ersetzen", { devid: Number(old.value), laufwerk: target.value, verstanden: sure.checked, passwort: pw.value });
+      else await api("/api/pool/hinzufuegen", { laufwerk: target.value, spiegeln: canMirror && mirror.checked, verstanden: sure.checked, passwort: pw.value });
+      dialog.close();
+      info(replace ? "Austausch läuft" : "Laufwerk wird hinzugefügt", h("p", {}, "Das kann bei vielen Daten Stunden dauern. Du kannst das NAS währenddessen weiter nutzen. Den Fortschritt siehst du hier auf der Karte."));
+      setTimeout(reload, 6000); setTimeout(reload, 20000);
+    } catch (error) { message.textContent = error.message; ok.disabled = false; }
+  } }, h("h2", {}, replace ? "Laufwerk ersetzen" : "Laufwerk hinzufügen"),
+    h("p", { class: "muted" }, replace ? "Das alte Laufwerk wird durch das neue ersetzt, die Daten werden kopiert. Das neue Laufwerk muss mindestens so groß sein." : "Das neue Laufwerk wird dem Pool hinzugefügt. Alle Daten darauf werden gelöscht."),
+    replace ? h("label", { class: "label" }, h("span", {}, "Dieses Laufwerk ersetzen"), old) : null,
+    h("label", { class: "label" }, h("span", {}, "Neues Laufwerk"), target),
+    canMirror ? h("label", { class: "choice-row" }, mirror, h("span", {}, h("b", {}, "Als Spiegel einrichten"), h("br"), h("span", { class: "muted small" }, "Alle Daten werden doppelt gespeichert. Fällt eine Platte aus, bleibt alles erhalten."))) : null,
+    h("label", { class: "choice-row" }, sure, h("span", {}, "Ich weiß, dass alle Daten auf dem neuen Laufwerk gelöscht werden.")),
+    h("label", { class: "label" }, h("span", {}, "Zur Bestätigung dein Passwort"), pw), message,
+    h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"), ok)));
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
 function poolCard(p, reload) {
   if (p.container) return card("", "Speicher-Pool", null, h("div", { class: "muted" }, p.grund));
   const state = { gesund: ["Gesund", "good"], auffaellig: ["Auffällig", "warn"], eingeschraenkt: ["Eingeschränkt", "bad"] };
@@ -474,10 +507,16 @@ function poolCard(p, reload) {
     body.push(kv("Zustand", text), kv("Betriebsart", pl.modus === "spiegel" ? "Spiegel" : "Einzelne Platte"),
       kv("Laufwerke", (pl.geraete || []).map(g => g.pfad + " (" + size(g.groesse) + ")" + (g.fehlt ? " – fehlt" : "")).join(", ") || "–"),
       kv("Letzte Prüfung", scrub.zustand === "laeuft" ? "läuft gerade" : scrub.zustand === "nie" ? "noch nie" : scrub.fehler ? scrub.fehler + " Fehler gefunden" : "ohne Fehler"));
+    const bal = pl.ausgleich || {}, rep = pl.austausch || {};
+    if (bal.laeuft) body.push(kv("Spiegel wird aufgebaut", bal.text || "läuft"));
+    if (rep.zustand === "laeuft") body.push(kv("Austausch", rep.prozent != null ? rep.prozent + " % kopiert" : "läuft"));
     if (pl.fehlend) body.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Ein Laufwerk fehlt. Deine Daten sind noch da, aber nicht mehr doppelt gesichert. Sichere sie und ersetze das Laufwerk.")));
     else if (pl.zustand === "auffaellig") body.push(h("div", { class: "banner" }, icon("alert"), h("span", {}, "Der Pool meldet Fehler. Starte eine Prüfung und sieh dir die SMART-Werte der Platten an.")));
-    body.push(h("div", { class: "actions left" }, h("button", { class: "btn", disabled: scrub.zustand === "laeuft", onclick: async () => { try { await api("/api/pool/pruefen", {}); toast("Prüfung angefordert."); setTimeout(reload, 4000); } catch (error) { report(error); } } }, "Prüfung starten")),
-      h("p", { class: "muted small" }, "Laufwerke tauschen und Speichergrenzen folgen in einer späteren Version."));
+    body.push(h("div", { class: "actions left" }, h("button", { class: "btn", disabled: scrub.zustand === "laeuft", onclick: async () => { try { await api("/api/pool/pruefen", {}); toast("Prüfung angefordert."); setTimeout(reload, 4000); } catch (error) { report(error); } } }, "Prüfung starten"),
+      h("button", { class: "btn", disabled: !p.aendern_moeglich, title: p.aendern_grund || "", onclick: () => poolChangeDialog(p, reload, false) }, "Laufwerk hinzufügen …"),
+      h("button", { class: "btn", disabled: !p.aendern_moeglich, title: p.aendern_grund || "", onclick: () => poolChangeDialog(p, reload, true) }, "Laufwerk ersetzen …")),
+      p.aendern_grund ? h("p", { class: "muted small" }, p.aendern_grund) : null,
+      h("p", { class: "muted small" }, "Speichergrenzen und das Verschieben vorhandener Daten folgen in einer späteren Version."));
     return card("", "Speicher-Pool", h("span", { class: "tag " + level }, text), body);
   }
   const free = p.laufwerke.filter(d => d.zustand === "frei");

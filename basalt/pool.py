@@ -5,8 +5,8 @@ Wie bei Platten (SMART) und Neustart: Der Webdienst bittet nur (Auftragsdatei), 
 Zustand in den Statusordner. Gelöscht wird nur auf Laufwerken, die der root-Dienst selbst gerade
 als leer erkannt hat: ohne Partitionen, ohne Dateisystem, nicht eingebunden, nicht das Systemlaufwerk.
 
-Dieser Stand richtet einen Pool nur ein, wenn der Datenordner noch leer ist. Daten verschieben,
-Laufwerke tauschen und Speichergrenzen kommen später.
+Einrichten geht nur bei leerem Datenordner. Danach lassen sich Laufwerke hinzufügen (auch um aus einer
+einzelnen Platte einen Spiegel zu machen) und ersetzen. Daten verschieben und Speichergrenzen kommen später.
 """
 import json
 import os
@@ -146,7 +146,15 @@ class Pool:
                 last = json.load(handle)
         except (OSError, ValueError):
             last = None
+        change = None
+        if container or not pool_exists:
+            change = "Es gibt keinen Pool."
+        elif busy(status):
+            change = "Es läuft gerade ein Umbau. Warte, bis er fertig ist."
+        elif not free:
+            change = "Es gibt kein freies, leeres Laufwerk."
         return {"container": container, "laufwerke": drives, "pool": status if pool_exists else None,
+                "aendern_moeglich": change is None, "aendern_grund": change,
                 "einrichten_moeglich": reason is None, "grund": reason, "letzte": last if isinstance(last, dict) else None,
                 "auftrag_offen": os.path.exists(self.file)}
 
@@ -176,6 +184,35 @@ class Pool:
         self._write(job)
         return job
 
+    def _check_change(self, name, run):
+        info = self.overview(run)
+        if not info["aendern_moeglich"]:
+            raise FileError(info["aendern_grund"], 409)
+        if not isinstance(name, str) or name not in {d["name"] for d in info["laufwerke"] if d["zustand"] == "frei"}:
+            raise FileError("Dieses Laufwerk ist nicht frei und leer.", 409)
+        return info
+
+    def request_add(self, name, mirror, run=subprocess.run):
+        info = self._check_change(name, run)
+        if mirror is True and info["pool"].get("modus") != "einzeln":
+            raise FileError("Der Pool ist schon ein Spiegel.", 409)
+        job = {"art": "hinzufuegen", "geraet": name, "spiegeln": mirror is True, "id": secrets.token_hex(4)}
+        self._write(job)
+        return job
+
+    def request_replace(self, devid, name, run=subprocess.run):
+        info = self._check_change(name, run)
+        old = next((g for g in info["pool"].get("geraete") or [] if g.get("devid") == devid), None) \
+            if isinstance(devid, int) and not isinstance(devid, bool) else None
+        if not old:
+            raise FileError("Dieses Laufwerk gehört nicht zum Pool.", 409)
+        new = next(d for d in info["laufwerke"] if d["name"] == name)
+        if not old["fehlt"] and new["groesse"] < old["groesse"]:
+            raise FileError("Das neue Laufwerk ist kleiner als das, das es ersetzen soll.", 409)
+        job = {"art": "ersetzen", "devid": devid, "geraet": name, "id": secrets.token_hex(4)}
+        self._write(job)
+        return job
+
     def request_scrub(self):
         status = _read_json(self.status_file)
         if not status or not status.get("vorhanden"):
@@ -194,10 +231,10 @@ def parse_show(text):
         match = re.search(r"uuid:\s*([0-9a-fA-F-]{36})", line)
         if match:
             uuid = match.group(1)
-        dev = re.match(r"\s*devid\s+\d+\s+size\s+(\d+)\s+used\s+(\d+)\s+path\s+(\S+)(.*)", line)
+        dev = re.match(r"\s*devid\s+(\d+)\s+size\s+(\d+)\s+used\s+(\d+)\s+path\s+(\S+)(.*)", line)
         if dev:
-            gone = "missing" in dev.group(4).lower() or dev.group(3).lower() == "<missing disk>"
-            devices.append({"pfad": dev.group(3), "groesse": int(dev.group(1)), "fehlt": gone})
+            gone = "missing" in dev.group(5).lower() or dev.group(4).lower() == "<missing disk>"
+            devices.append({"devid": int(dev.group(1)), "pfad": dev.group(4), "groesse": int(dev.group(2)), "fehlt": gone})
         if "devices missing" in line.lower():
             missing = True
     return {"uuid": uuid, "geraete": devices, "fehlend": missing or any(d["fehlt"] for d in devices)}
@@ -241,6 +278,38 @@ def parse_scrub(text):
     return {"zustand": state, "fehler": errors}
 
 
+def parse_balance(text):
+    """``btrfs balance status`` -> {"laeuft": bool, "text": Fortschritt oder None}."""
+    low = text.lower()
+    if "is running" in low or "balance on" in low and "running" in low:
+        progress = re.search(r"(\d+ out of about \d+ chunks balanced[^\n]*)", text)
+        return {"laeuft": True, "text": progress.group(1) if progress else "läuft"}
+    if "paused" in low:
+        return {"laeuft": True, "text": "pausiert"}
+    return {"laeuft": False, "text": None}
+
+
+def parse_replace(text):
+    """``btrfs replace status`` -> {"zustand": nie|laeuft|fertig|fehler, "prozent": Zahl oder None}."""
+    low = text.lower()
+    if not low.strip() or "never started" in low:
+        return {"zustand": "nie", "prozent": None}
+    percent = re.search(r"(\d+(?:\.\d+)?)\s*%\s*done", low)
+    if "finished" in low:
+        return {"zustand": "fertig", "prozent": 100.0}
+    if "started" in low and ("canceled" in low or "cancelled" in low):
+        return {"zustand": "fehler", "prozent": float(percent.group(1)) if percent else None}
+    if percent:
+        return {"zustand": "laeuft", "prozent": float(percent.group(1))}
+    return {"zustand": "fertig", "prozent": None}
+
+
+def busy(status):
+    """Läuft gerade ein Umbau? Dann ist keine weitere Änderung erlaubt."""
+    status = status or {}
+    return bool((status.get("ausgleich") or {}).get("laeuft") or (status.get("austausch") or {}).get("zustand") == "laeuft")
+
+
 def condition(status):
     if not status or not status.get("vorhanden"):
         return "keiner"
@@ -274,6 +343,8 @@ def gather(cfg, run=subprocess.run, now=time.time):
             status.update(vorhanden=True, profil=profile, uuid=shown["uuid"], geraete=shown["geraete"], fehlend=shown["fehlend"],
                           fehler=parse_stats(sh(["btrfs", "device", "stats", root])),
                           pruefung=parse_scrub(sh(["btrfs", "scrub", "status", "-R", root])),
+                          ausgleich=parse_balance(sh(["btrfs", "balance", "status", root])),
+                          austausch=parse_replace(sh(["btrfs", "replace", "status", root])),
                           modus="spiegel" if profile and profile.upper().startswith("RAID1") else "einzeln")
             status["zustand"] = condition(status)
     os.makedirs(cfg["status_dir"], mode=0o755, exist_ok=True)
@@ -356,7 +427,7 @@ def apply(cfg, run=subprocess.run, now=time.time, isblk=None, fstab="/etc/fstab"
     if job is None:
         gather(cfg, run, now)
         return None, "Zustand aktualisiert."
-    if not isinstance(job, dict) or job.get("art") not in ("einrichten", "pruefen"):
+    if not isinstance(job, dict) or job.get("art") not in ("einrichten", "pruefen", "hinzufuegen", "ersetzen"):
         return None, "Unbekannter Auftrag wurde verworfen."
     root = cfg["data_dir"]
     if job["art"] == "pruefen":
@@ -366,7 +437,55 @@ def apply(cfg, run=subprocess.run, now=time.time, isblk=None, fstab="/etc/fstab"
         run(["btrfs", "scrub", "start", root], check=False, timeout=60)
         gather(cfg, run, now)
         return job, _result(cfg, True, "Prüfung gestartet.", now)
+    if job["art"] in ("hinzufuegen", "ersetzen"):
+        return job, _change(cfg, job, run, now, isblk)
     return job, _create(cfg, job, run, now, isblk, fstab, owner)
+
+
+def _change(cfg, job, run, now, isblk):
+    """Laufwerk zum Pool hinzufügen (optional als Spiegel) oder eines ersetzen. Alles wird hier noch einmal geprüft."""
+    root = cfg["data_dir"]
+    name = job.get("geraet")
+    if not isinstance(name, str) or not DEVICE.match(name):
+        return _result(cfg, False, "Ungültiger Auftrag, nichts verändert.", now)
+    status = gather(cfg, run, now)
+    if not status.get("vorhanden"):
+        return _result(cfg, False, "Es gibt keinen Pool, nichts verändert.", now)
+    if busy(status):
+        return _result(cfg, False, "Es läuft gerade ein Umbau, nichts verändert.", now)
+    state = {d["name"]: d for d in classify(_run_lsblk(run))}
+    if (state.get(name) or {}).get("zustand") != "frei":
+        return _result(cfg, False, "/dev/%s ist nicht frei und leer, nichts verändert." % name, now)
+    try:
+        if not isblk("/dev/" + name):
+            raise OSError
+    except OSError:
+        return _result(cfg, False, "/dev/%s ist kein Laufwerk, nichts verändert." % name, now)
+    device = "/dev/" + name
+    if job["art"] == "hinzufuegen":
+        mirror = job.get("spiegeln") is True
+        if mirror and status.get("modus") != "einzeln":
+            return _result(cfg, False, "Der Pool ist schon ein Spiegel, nichts verändert.", now)
+        added = run(["btrfs", "device", "add", "-f", device, root], capture_output=True, text=True, timeout=300)
+        if getattr(added, "returncode", 1) != 0:
+            return _result(cfg, False, "Das Laufwerk ließ sich nicht hinzufügen.", now)
+        if mirror:
+            run(["btrfs", "balance", "start", "--background", "-dconvert=raid1", "-mconvert=raid1", root], check=False, timeout=60)
+        gather(cfg, run, now)
+        return _result(cfg, True, "Laufwerk hinzugefügt. Der Spiegel wird jetzt aufgebaut, das dauert je nach Datenmenge Stunden." if mirror
+                       else "Laufwerk hinzugefügt.", now)
+    devid = job.get("devid")
+    old = next((g for g in status.get("geraete") or [] if g.get("devid") == devid), None) \
+        if isinstance(devid, int) and not isinstance(devid, bool) else None
+    if not old:
+        return _result(cfg, False, "Das zu ersetzende Laufwerk gehört nicht zum Pool, nichts verändert.", now)
+    if not old.get("fehlt") and state[name]["groesse"] < old["groesse"]:
+        return _result(cfg, False, "Das neue Laufwerk ist kleiner, nichts verändert.", now)
+    started = run(["btrfs", "replace", "start", "-f", str(devid), device, root], capture_output=True, text=True, timeout=120)
+    if getattr(started, "returncode", 1) != 0:
+        return _result(cfg, False, "Der Austausch ließ sich nicht starten. Das Laufwerk ist unverändert im Pool.", now)
+    gather(cfg, run, now)
+    return _result(cfg, True, "Austausch gestartet. Das Kopieren dauert je nach Datenmenge Stunden.", now)
 
 
 def _create(cfg, job, run, now, isblk, fstab, owner):
