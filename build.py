@@ -20,10 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Beim Einrichten des Pools können vorhandene Dateien gleich auf den Pool kopiert werden",
-         "Freigaben und Anmeldung stehen dabei kurz still; klappt das Kopieren nicht, bleibt alles wie es war",
-         "Die alte Kopie bleibt verdeckt auf dem Systemlaufwerk, bis du sie löschst",
-         "Braucht das Paket rsync (wird bei der Installation nachgeholt)"]
+NOTES = ["Neu: Speichergrenze je Freigabe (in GB). Hochladen und Kopieren in der Weboberfläche stoppen an der Grenze",
+         "Windows und Mac zeigen die Grenze als Größe der Freigabe an; Samba selbst stoppt Schreibzugriffe nicht hart",
+         "Je Freigabe steht jetzt, wie viel Platz sie belegt"]
 
 
 def keep(info):

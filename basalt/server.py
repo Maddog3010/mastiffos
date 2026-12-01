@@ -148,6 +148,7 @@ class App:
         self.auth = Auth(os.path.join(cfg["state_dir"], "auth.json"), self.users)
         self.shares = Shares(self.store, cfg["state_dir"], cfg["status_dir"], self.users.rev)
         self.users.changed = self.shares.request_apply
+        self.store.limit_of = lambda name: next((s.get("grenze_gb", 0) for s in self.shares.load()["freigaben"] if s["name"] == name), 0) * 10 ** 9
         self.hostname = socket.gethostname()
         self.events = Events(os.path.join(cfg["state_dir"], "ereignisse.log"))
         self.mailer = Mailer(cfg["state_dir"], self.hostname, self.events)
@@ -1004,7 +1005,7 @@ class Handler(BaseHTTPRequestHandler):
             app.shares.add(self._text(data, "name"))
             self.audit("Freigabe „%s“ angelegt" % self._text(data, "name"), user=access.name)
         elif path == "/api/shares/update":
-            app.shares.update(self._text(data, "name"), data.get("aktiv"), data.get("nur_lesen"), data.get("zeitmaschine"), data.get("tm_gb"))
+            app.shares.update(self._text(data, "name"), data.get("aktiv"), data.get("nur_lesen"), data.get("zeitmaschine"), data.get("tm_gb"), data.get("grenze_gb"))
             self.audit("Freigabe „%s“ geändert" % self._text(data, "name"), user=access.name)
         elif path == "/api/shares/remove":
             app.shares.remove(self._text(data, "name"))

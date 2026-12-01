@@ -400,6 +400,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.17.0** ✅ | Speichergrenze je Freigabe (Weboberfläche erzwingt, Samba zeigt an) |
 | **0.16.0** ✅ | Vorhandene Daten beim Einrichten auf den Pool kopieren (rsync, Dienste kurz angehalten) |
 | **0.15.0** ✅ | Pool: Laufwerk hinzufügen (auch als Spiegel) und ersetzen |
 | **0.14.0** ✅ | Zeitmaschine für den Mac (Samba fruit, Bonjour über avahi) |

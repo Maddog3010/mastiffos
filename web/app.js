@@ -1765,7 +1765,7 @@ async function shareCards(token) {
     return h("section", { class: "card sharecard" }, h("div", { class: "cardhead" }, h("h2", {}, icon("folder", 18), " ", f.name), h("span", { class: "muted small" }, sizes[f.name] === undefined ? "" : size(sizes[f.name]))),
       h("div", { class: "muted small" }, rightsText(f, accounts.benutzer)),
       h("code", { class: "small" }, "\\\\" + host + "\\" + f.name),
-      h("div", { class: "pills" }, pill(state, f.aktiv && f.vorhanden && !f.problem ? "ok" : "warn"), f.zeitmaschine ? pill(f.tm_aktiv ? "Mac-Backup an" : "Mac-Backup wird übernommen …", f.tm_aktiv ? "ok" : "") : null, pill(time && timeOn.has(f.name) ? "Zeitreise an" : "Zeitreise aus", time && timeOn.has(f.name) ? "ok" : "")),
+      h("div", { class: "pills" }, pill(state, f.aktiv && f.vorhanden && !f.problem ? "ok" : "warn"), f.zeitmaschine ? pill(f.tm_aktiv ? "Mac-Backup an" : "Mac-Backup wird übernommen …", f.tm_aktiv ? "ok" : "") : null, f.grenze_gb ? pill("Grenze " + f.grenze_gb + " GB", f.belegt >= f.grenze_gb * 1e9 ? "warn" : "ok") : null, pill(time && timeOn.has(f.name) ? "Zeitreise an" : "Zeitreise aus", time && timeOn.has(f.name) ? "ok" : "")),
       h("div", { class: "actions left" }, h("a", { class: "btn primary", href: dirLink(f.name) }, "Öffnen"),
         h("button", { class: "btn", onclick: () => info("So verbindest du dich mit „" + f.name + "“", connectLines(host, null), h("code", {}, "\\\\" + host + "\\" + f.name), h("code", {}, "smb://" + host + "/" + encodeURIComponent(f.name))) }, "Verbinden"),
         h("button", { class: "btn", onclick: () => editShare(f, accounts.benutzer, time, data) }, icon("edit", 16), "Bearbeiten")));
@@ -1801,6 +1801,10 @@ function editShare(f, users, time, all) {
     h("div", { class: "kv" }, h("span", {}, "Nur lesen"), sw(f.name + " nur lesen", () => f.nur_lesen, async () => { const ok = await send("/api/shares/update", { name: f.name, nur_lesen: !f.nur_lesen }); if (ok) f.nur_lesen = !f.nur_lesen; return ok; })),
     h("div", { class: "kv" }, h("span", {}, "Mac-Backup (Zeitmaschine)"), sw(f.name + " Zeitmaschine", () => f.zeitmaschine, async () => { const ok = await send("/api/shares/update", { name: f.name, zeitmaschine: !f.zeitmaschine }); if (ok) { f.zeitmaschine = !f.zeitmaschine; paintTm(); } return ok; })),
     tmBox,
+    h("div", { class: "kv" }, h("span", {}, "Speichergrenze in GB (0 = keine) · belegt " + size(f.belegt || 0)),
+      h("input", { class: "field", type: "number", min: "0", max: "100000", step: "1", value: String(f.grenze_gb || 0), "aria-label": "Speichergrenze der Freigabe in GB",
+        onchange: async event => { const gb = Number.parseInt(event.target.value, 10), value = Number.isFinite(gb) ? gb : 0; if (await send("/api/shares/update", { name: f.name, grenze_gb: value })) f.grenze_gb = value; } })),
+    f.grenze_gb ? h("div", { class: "muted small" }, "Die Grenze gilt für Hochladen und Kopieren in der Weboberfläche. Windows und Mac zeigen sie als Größe der Freigabe an, erzwingen sie dort aber nicht.") : null,
     time ? h("div", { class: "kv" }, h("span", {}, "Zeitreise (frühere Versionen)"), sw(f.name + " Zeitreise", () => on.has(f.name), async () => {
       const next = new Set(on); if (next.has(f.name)) next.delete(f.name); else next.add(f.name);
       const ok = await send("/api/zeitreise/einstellungen", { freigaben: [...next], aktiv: next.size > 0 });

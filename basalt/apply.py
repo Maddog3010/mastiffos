@@ -109,7 +109,8 @@ def render(data_dir, wishes, users=(), recycle=False, fruit=False):
                 backup.append(share["name"])
             text += TEMPLATE.format(
                 name=share["name"], path=path, valid=" ".join(valid),
-                writers="" if share["nur_lesen"] else "   write list = %s\n" % " ".join(writers),
+                writers=("" if share["nur_lesen"] else "   write list = %s\n" % " ".join(writers))
+                + ("   max disk size = %d\n" % (share["grenze_gb"] * 1000) if share.get("grenze_gb") else ""),
                 recycle=TIMEMACHINE.format(limit="   fruit:time machine max size = %dG\n" % share["tm_gb"] if share.get("tm_gb") else "") if tm
                 else (RECYCLE if recycle else ""))
     return text, problems, backup
