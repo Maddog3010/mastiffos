@@ -22,6 +22,9 @@ from .geraete import Geraete, pairing_uri
 from .mail import Mailer
 from .meldungen import Taeglich
 from .platten import Platten
+from .einrichtung import Einrichtung
+from .netz import Netz
+from .pool import Pool
 from .power import Power
 from .usb import Usb
 from .fotos import Fotos
@@ -150,6 +153,9 @@ class App:
         self.online = Search(cfg, self.updates, log=self.events.add)
         self.checks = Checker(self.store, cfg["state_dir"], log=self.events.add)
         self.power = Power(cfg, self.updates)
+        self.netz = Netz(cfg, self.hostname)
+        self.pool = Pool(cfg, self.store)
+        self.einrichtung = Einrichtung(cfg["state_dir"])
         self.platten = Platten(cfg)
         self.zeitreise = Zeitreise(cfg, self.store)
         self.verlauf = prognose.Verlauf(os.path.join(cfg["state_dir"], "speicherverlauf.json"))
@@ -195,7 +201,7 @@ class App:
         return {"volumes": volumes, "container": container,
                 "laufwerke": None if container else system.block_devices(),
                 "datentraeger_da": self.store.available(),
-                "platten": self.platten.overview(), "prognose": self.forecast()}
+                "platten": self.platten.overview(), "prognose": self.forecast(), "pool": self.pool.overview()}
 
     def forecast(self):
         disk = system.disk(self.store.root) if self.store.available() else None
@@ -217,7 +223,8 @@ class App:
                  "prognose": self.forecast(), "https": self.encrypted, "zertifikat_ablauf": cert.get("server_ablauf"),
                  "ungenutzte_geraete": len(self.geraete.unused()), "neue_version": self.online.available(),
                  "strom": self.monitor.power, "temperatur": system.temperature(),
-                 "auto_suche": self.online.overview().get("auto"), "mail": mail, "fehler_24h": errors}
+                 "auto_suche": self.online.overview().get("auto"), "mail": mail, "fehler_24h": errors,
+                 "pool": self.pool.state()}
         return gesundheit.bewerten(facts)
 
     def app_status(self):
@@ -354,7 +361,8 @@ class App:
                 "datentraeger_da": ready, "https": self.encrypted,
                 "datentraeger": system.disk(self.store.root) if ready else None,
                 "netz": history, "netz_abstand": self.monitor.INTERVAL,
-                "inhalt": self.scan() if ready else None, "freigaben": shares, "prognose": self.forecast() if ready else None}
+                "inhalt": self.scan() if ready else None, "freigaben": shares, "prognose": self.forecast() if ready else None,
+                "einrichtung_offen": self.einrichtung.offen()}
 
 
 def file_kind(entry):
@@ -618,6 +626,10 @@ class Handler(BaseHTTPRequestHandler):
             self.json(dict(app.security(), verschluesselt=self.secure))
         elif path == "/api/mail":
             self.json(app.mailer.public())
+        elif path == "/api/pool":
+            self.json(app.pool.overview())
+        elif path == "/api/netz":
+            self.json(dict(app.netz.overview(), einrichtung_offen=app.einrichtung.offen()))
         elif path == "/api/storage":
             self.json(self.app.storage())
         elif path == "/api/platten":
@@ -835,7 +847,7 @@ class Handler(BaseHTTPRequestHandler):
                        user=access.name)
             self.json({"ok": True})
             return
-        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
+        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/netz/", "/api/pool/", "/api/einrichtung/", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
             self._admin_actions(access, path, data)
             return
         if path in ("/api/move", "/api/copy", "/api/delete-many"):
@@ -1031,6 +1043,35 @@ class Handler(BaseHTTPRequestHandler):
             app.power.request(action)
             self.audit("%s wurde angefordert" % {"neustart": "Neustart", "herunterfahren": "Herunterfahren"}[action],
                        "warnung", user=access.name, mail=True)
+            self.json({"ok": True})
+            return
+        if path == "/api/netz/aendern":
+            self._confirm(access, self._text(data, "passwort"))
+            name = data.get("rechnername") if isinstance(data.get("rechnername"), str) else None
+            zone = data.get("zeitzone") if isinstance(data.get("zeitzone"), str) else None
+            job = app.netz.request(name, zone)
+            self.audit("Änderung angefordert: " + ", ".join(
+                ("Rechnername " + job["name"]) if k == "name" else ("Zeitzone " + job["zone"]) for k in job),
+                "warnung", user=access.name)
+            self.json({"ok": True, "neustart_dienst": "name" in job})
+            return
+        if path == "/api/pool/einrichten":
+            self._confirm(access, self._text(data, "passwort"))
+            if data.get("verstanden") is not True:
+                raise FileError("Bitte bestätige, dass die Daten auf den Laufwerken gelöscht werden.")
+            names = data.get("laufwerke")
+            job = app.pool.request_create(data.get("modus"), names if isinstance(names, list) else [])
+            self.audit("Speicher-Pool wird eingerichtet (%s: %s)" % (job["modus"], ", ".join(job["geraete"])), "warnung", user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/pool/pruefen":
+            app.pool.request_scrub()
+            self.audit("Pool-Prüfung angefordert", user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/einrichtung/fertig":
+            app.einrichtung.fertig()
+            self.audit("Einrichtungsassistent abgeschlossen", user=access.name)
             self.json({"ok": True})
             return
         if path == "/api/geraete/koppeln-start":

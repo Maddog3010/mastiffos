@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: Poolzustand regelmäßig lesen
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

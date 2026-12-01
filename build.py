@@ -20,12 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Aufträge: Als ZIP-Datei packen läuft im Hintergrund mit Fortschritt und Abbrechen",
-         "Kopieren fragt bei gleichen Namen: beide behalten, überspringen oder ersetzen (das Alte kommt in den Papierkorb)",
-         "Große Dateien werden in Stücken hochgeladen und gehen nach einem Abbruch an der letzten Stelle weiter",
-         "Die Ordneransicht aktualisiert sich selbst, wenn sich etwas ändert",
-         "Lasso mit der Maus, Favoriten mit dem Stern, Umbenennen rückgängig",
-         "Neues, schärferes Logo (1024 px) und Symbol"]
+NOTES = ["Speicher-Pool (btrfs): freie Laufwerke erkennen, als Einzelplatte oder Spiegel einrichten, Prüfung starten",
+         "Zustand des Pools im Gesundheitsring; fehlendes Laufwerk oder Fehler werden gemeldet",
+         "Sicherheit: nur leere Laufwerke, nur bei leerem Datenordner, Passwort und Bestätigung nötig",
+         "Noch nicht: Daten auf den Pool verschieben, Laufwerke tauschen, Speichergrenzen"]
 
 
 def keep(info):

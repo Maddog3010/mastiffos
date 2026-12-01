@@ -435,3 +435,17 @@ dialog.wide { width: min(560px, 94vw); }
 /* 0.8.19: Auswahldialog */
 .choices { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
 .btn.choice { height: auto; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 14px; text-align: left; }
+
+/* 0.9.0 Einrichtungsassistent */
+.wizard { width: 600px; max-width: 100%; gap: 14px; max-height: calc(100vh - 40px); overflow: auto; }
+.wizard h2 { font-size: 24px; font-weight: 800; }
+.wizard .kicker { color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; }
+.wizard .actions { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.wsteps { display: flex; gap: 6px; } .wsteps span { flex: 1; height: 5px; border-radius: 3px; background: #26262e; } .wsteps span.on { background: var(--accent); }
+.wizard select.field { width: 100%; }
+
+/* 0.10.0 Speicher-Pool */
+.choice-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--inner); margin-top: 6px; cursor: pointer; }
+.choice-row input { margin-top: 3px; }
+.actions.left { justify-content: flex-start; }
+.tag.good { color: #3ecf8e; } .tag.bad { color: var(--accent); }

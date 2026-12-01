@@ -48,6 +48,11 @@ def checks(facts, now=None):
         else:
             out.append(_check("daten", "platten", "ok", "Platten gesund", "Alle Platten sind unauffällig.", 12, 12, "speicher"))
 
+    if facts.get("pool") in ("eingeschraenkt", "auffaellig"):
+        out = [c for c in out if c["id"] != "platten"]
+        out.append(_check("daten", "platten", "fehler", "Speicher-Pool eingeschränkt",
+                          "Ein Laufwerk fehlt oder der Pool meldet Fehler. Sieh auf der Seite Speicher nach.", 0, 12, "speicher"))
+
     zeit = facts.get("zeitreise") or {}
     settings = zeit.get("einstellungen") or {}
     if not settings.get("aktiv"):

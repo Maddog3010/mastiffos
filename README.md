@@ -54,6 +54,8 @@
 | ⏳ **Zeitreise** | Stündliche Schnappschüsse je Freigabe: alte Stände ansehen, laden, zurückholen (überschreibt nie) |
 | 🩺 **Gesundheit** | Plattenzustand (SMART) in einfacher Sprache, Prognose „Speicher voll in …“, Ring von 0 bis 100 |
 | 📱 **Geräte** | Koppeln per QR-Code, Vorbereitung für die iOS-App (nur lesen) |
+| 💽 **Speicher-Pool** | Freie Laufwerke als Einzelplatte oder Spiegel (btrfs) einrichten, Zustand und Prüfung (nur bei leerem Datenordner) |
+| 🧭 **Einrichtung** | Assistent beim ersten Start; Rechnername und Zeitzone später in den Einstellungen ändern |
 | ⏻ **Neustart** | Neu starten und Herunterfahren in der Oberfläche, optional Meldungen per E-Mail |
 
 <sub>¹ Dafür muss das Samba-Modul <code>recycle</code> vorhanden sein.</sub>
@@ -398,6 +400,8 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.10.0** ✅ | Speicher-Pool (btrfs, Einzelplatte oder Spiegel) einrichten und prüfen |
+| **0.9.0** ✅ | Einrichtungsassistent, Rechnername und Zeitzone (weiter: Image, Speicher-Manager, weitere Dienste) |
 | **0.8.8** ✅ | Freigaben in Dateien, USB-Import, Fotos, Apps mit iCloud |
 | **0.8** ✅ | Zeitreise, Plattenzustand, Gesundheitsring, Gerätekopplung (Grundlage für die iOS-App) |
 | **0.8.x** | Speichergrenzen je Benutzer, btrfs-Spiegel |

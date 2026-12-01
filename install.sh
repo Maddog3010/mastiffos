@@ -98,6 +98,12 @@ if [ "$UPDATE" -eq 0 ] && ! command -v smartctl >/dev/null; then
     warn "smartmontools fehlt. Der Plattenzustand bleibt leer. Nachholen: sudo apt install smartmontools"
 fi
 
+# Speicher-Pool (btrfs): nur bei der Erstinstallation. Ohne die Werkzeuge bleibt der Pool-Assistent gesperrt.
+if [ "$UPDATE" -eq 0 ] && ! command -v mkfs.btrfs >/dev/null; then
+  timeout 120 env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends btrfs-progs >/dev/null 2>&1 ||
+    warn "btrfs-progs fehlt. Der Pool-Assistent geht erst damit. Nachholen: sudo apt install btrfs-progs"
+fi
+
 # Für die Update-Suche (HTTPS). Fehlt das Netz, läuft alles andere trotzdem.
 if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates >/dev/null 2>&1 ||
@@ -144,6 +150,8 @@ install -m 644 -o root -g root "$SRC/update.pub" /etc/basalt/update.pub
 [ -d "$STATE/update" ] || runuser -u basalt -- mkdir -m 700 "$STATE/update"
 [ -d "$STATE/strom-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/strom-auftrag"
 [ -d "$STATE/zusatz-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/zusatz-auftrag"
+[ -d "$STATE/pool-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/pool-auftrag"
+[ -d "$STATE/netz-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/netz-auftrag"
 [ -d "$STATE/usb-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/usb-auftrag"
 
 # Ein Update fasst deine Dateien nicht an, auch nicht bei fehlendem Datenlaufwerk.
@@ -172,6 +180,10 @@ prepare_data() {
 }
 as_basalt() { runuser -u basalt -- "$@"; }
 if [ "$UPDATE" -eq 0 ]; then prepare_data; fi
+# Nur frische Installationen zeigen den Einrichtungsassistenten von selbst.
+if [ "$UPDATE" -eq 0 ] && [ ! -e "$STATE/einrichtung.json" ]; then
+  echo '{"offen": true}' | as_basalt tee "$STATE/einrichtung.json" >/dev/null
+fi
 
 if [ -n "$PW" ]; then
   say "Passwort setzen"
@@ -216,6 +228,8 @@ systemctl enable --now smbd
 systemctl enable --now basalt-freigaben.path
 systemctl enable --now basalt-update.path
 systemctl enable --now basalt-power.path
+systemctl enable --now basalt-netz.path
+systemctl enable --now basalt-pool.path basalt-pool.timer
 systemctl enable --now basalt-usb.path
 systemctl enable --now basalt-zusatz.path
 systemctl enable --now basalt-platten.path basalt-platten.timer
