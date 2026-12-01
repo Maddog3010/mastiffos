@@ -248,7 +248,7 @@ function arrange(zone) {
 // ---------------------------------------------------------------- Menüs
 function closeMenus() {
   if (!D.root) return;
-  for (const n of D.root.querySelectorAll(".start, .actionc, .shield")) n.remove();
+  for (const n of D.root.querySelectorAll(".start, .actionc, .shield, .dctx")) n.remove();
   D.menu = null;
   D.searchBox.value = "";
   D.startBtn.classList.remove("on"); D.bell.classList.remove("on");
@@ -390,6 +390,16 @@ function placeIcon(app, x, y) {
   if (have) Object.assign(have, spot); else D.icons.push(Object.assign({ app }, spot));
   saveIcons(); renderIcons();
 }
+function iconMenu(k, x, y) {
+  closeMenus(); shield();
+  const item = (name, text, fn) => h("button", { class: "pitem", onclick: () => { closeMenus(); fn(); } }, sym(name, 18), text);
+  const menu = h("div", { class: "dctx", role: "menu" }, item("dateien", "Öffnen", () => openHash("#" + (APPS[k].hash || k))),
+    item("close", "Vom Desktop entfernen", () => { D.icons = D.icons.filter(i => i.app !== k); saveIcons(); renderIcons(); }));
+  D.root.append(menu);
+  const r = D.root.getBoundingClientRect();
+  menu.style.left = Math.max(4, Math.min(x - r.left, r.width - menu.offsetWidth - 4)) + "px";
+  menu.style.top = Math.max(BAR + 4, Math.min(y - r.top, r.height - menu.offsetHeight - 4)) + "px";
+}
 function makeIcon(icon) {
   const k = icon.app, coarse = matchMedia("(pointer: coarse)").matches;
   const wrap = h("div", { class: "dwrap" });
@@ -397,6 +407,7 @@ function makeIcon(icon) {
     ondblclick: () => openHash("#" + (APPS[k].hash || k)) }, h("span", { class: "sico big", "aria-hidden": "true" }, sym(k, 30)), h("span", { class: "dn" }, label(k)));
   n.firstChild.style.setProperty("--tile", APPS[k].tile);
   wrap.append(n);
+  wrap.addEventListener("contextmenu", e => { e.preventDefault(); iconMenu(k, e.clientX, e.clientY); });
   wrap.style.left = Math.min(icon.x, Math.max(0, (D.iconBox.clientWidth || 9999) - CELL.w)) + "px";
   wrap.style.top = Math.min(icon.y, Math.max(0, (D.iconBox.clientHeight || 9999) - CELL.h)) + "px";
   let suppress = false;
@@ -404,10 +415,13 @@ function makeIcon(icon) {
   n.addEventListener("pointerdown", ev => {
     if (ev.button !== 0) return;
     const sx = ev.clientX, sy = ev.clientY, ox = parseFloat(wrap.style.left), oy = parseFloat(wrap.style.top), box = D.iconBox.getBoundingClientRect();
-    let moved = false, away = false;
+    let moved = false, away = false, long = false;
+    const press = setTimeout(() => { long = true; iconMenu(k, sx, sy); }, 500);
     n.setPointerCapture(ev.pointerId);
     const move = e => {
       if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 6) return;
+      clearTimeout(press);
+      if (long) return;
       if (!moved) { moved = true; wrap.classList.add("drag"); D.root.classList.add("dragging"); }
       wrap.style.left = ox + e.clientX - sx + "px"; wrap.style.top = oy + e.clientY - sy + "px";
       away = e.clientY < box.top;
@@ -416,7 +430,9 @@ function makeIcon(icon) {
     const end = e => {
       n.removeEventListener("pointermove", move); n.removeEventListener("pointerup", end); n.removeEventListener("pointercancel", end);
       try { n.releasePointerCapture(ev.pointerId); } catch { /* egal */ }
+      clearTimeout(press);
       D.root.classList.remove("dragging"); D.root.querySelector(".taskbar").classList.remove("drop");
+      if (long) { suppress = true; setTimeout(() => { suppress = false; }, 0); return; }
       if (!moved) return;
       suppress = true; setTimeout(() => { suppress = false; }, 0);
       if (away && e.type === "pointerup") { D.icons = D.icons.filter(i => i.app !== k); saveIcons(); renderIcons(); }

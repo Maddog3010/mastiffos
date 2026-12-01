@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Desktop-Symbole lassen sich frei verschieben, die Anordnung wird pro Benutzer gemerkt",
-         "Apps aus dem Startmenü auf den Desktop ziehen legt ein Symbol an; zum Entfernen in die Leiste oben ziehen",
-         "Startmenü als kleine Liste statt großer Kacheln"]
+NOTES = ["Desktop-Symbole entfernen: Rechtsklick oder lange drücken, dann \"Vom Desktop entfernen\" (oder in die Leiste oben ziehen)",
+         "Das Startmenü behält alle Einträge, auch wenn sie auf dem Desktop liegen",
+         "Desktop-Symbole verschiebbar, Apps aus dem Startmenü auf den Desktop ziehen"]
 
 
 def keep(info):
