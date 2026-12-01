@@ -400,6 +400,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.11.0** ✅ | Desktop-Oberfläche (Windows-10-Stil) mit Fenstern, Taskleiste, Startmenü und Ultra-HD-Optik |
 | **0.10.0** ✅ | Speicher-Pool (btrfs, Einzelplatte oder Spiegel) einrichten und prüfen |
 | **0.9.0** ✅ | Einrichtungsassistent, Rechnername und Zeitzone (weiter: Image, Speicher-Manager, weitere Dienste) |
 | **0.8.8** ✅ | Freigaben in Dateien, USB-Import, Fotos, Apps mit iCloud |

@@ -42,12 +42,14 @@ WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+          "/desktop.css": ("desktop.css", "text/css; charset=utf-8"),
+          "/desktop.js": ("desktop.js", "text/javascript; charset=utf-8"),
           "/icon.png": ("icon.png", "image/png"),
           "/logo.png": ("logo.png", "image/png")}
 IMAGES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
           ".gif": "image/gif", ".webp": "image/webp"}
 CSP = ("default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; "
-       "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+       "object-src 'none'; base-uri 'none'; form-action 'self'; frame-src 'self'; frame-ancestors 'self'")
 LOCAL_SUFFIXES = ("local", "lan", "home", "fritz.box", "home.arpa", "speedport.ip", "internal")
 SCAN_SECONDS = 300
 ROLE_TEXT = {"admin": "Administrator", "benutzer": "Benutzer"}

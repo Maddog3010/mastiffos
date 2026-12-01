@@ -20,10 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Speicher-Pool (btrfs): freie Laufwerke erkennen, als Einzelplatte oder Spiegel einrichten, Prüfung starten",
-         "Zustand des Pools im Gesundheitsring; fehlendes Laufwerk oder Fehler werden gemeldet",
-         "Sicherheit: nur leere Laufwerke, nur bei leerem Datenordner, Passwort und Bestätigung nötig",
-         "Noch nicht: Daten auf den Pool verschieben, Laufwerke tauschen, Speichergrenzen"]
+NOTES = ["Neue Desktop-Oberfläche im Windows-10-Stil: Fenster, Taskleiste, Startmenü, Meldungen, Logo als Hintergrund",
+         "Mehrere Fenster derselben App (z. B. zwei Dateien-Fenster), Dateien per Ziehen zwischen Fenstern verschieben",
+         "Fenster schnappen links/rechts/oben, Größe ändern, Tastenkürzel Strg+Alt+Pfeile; Fenster werden gemerkt",
+         "Scharfe Vektor-Symbole für 4K, Einfache Optik schaltet Schatten und Animationen ab; auf dem Handy ein Fenster im Vollbild"]
 
 
 def keep(info):

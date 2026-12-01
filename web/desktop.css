@@ -1,0 +1,82 @@
+/* MastiffOS Desktop (Windows-10-Stil). Keine Inline-Stile nötig: Geometrie setzt desktop.js per element.style. */
+html:not(.embedded) body { overflow: hidden; }
+.desktop { --bar: 40px; --acc: #d0161e; position: fixed; inset: 0; overflow: hidden; color: #f3f4f6; background: #0b1016; font-size: 14px; user-select: none; }
+.desktop .ic { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+:where(.desktop) button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+.desktop button:focus-visible, .desktop input:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.wall { position: absolute; inset: 0 0 var(--bar) 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%, #1d2733 0%, #0b1016 70%); overflow: hidden; }
+.wlogo { width: min(46vmin, 520px); height: auto; opacity: .92; filter: drop-shadow(0 0 40px rgba(208, 22, 30, .35)); position: relative; }
+.ring { position: absolute; border-radius: 50%; border: 1px solid rgba(208, 22, 30, .22); box-shadow: 0 0 60px rgba(208, 22, 30, .12) inset; animation: pulse 9s ease-in-out infinite; }
+.r1 { width: 58vmin; height: 58vmin; } .r2 { width: 82vmin; height: 82vmin; animation-delay: -3s; border-color: rgba(120, 160, 255, .14); } .r3 { width: 112vmin; height: 112vmin; animation-delay: -6s; border-color: rgba(255, 255, 255, .06); }
+@keyframes pulse { 0%, 100% { transform: scale(1); opacity: .8; } 50% { transform: scale(1.04); opacity: 1; } }
+.dicons { position: absolute; left: 8px; top: 8px; bottom: calc(var(--bar) + 8px); display: flex; flex-direction: column; flex-wrap: wrap; align-content: flex-start; gap: 4px; }
+.dicon { width: 88px; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 1px solid transparent !important; border-radius: 3px; }
+.dicon:hover { background: rgba(255, 255, 255, .1); } .dicon.sel { background: rgba(255, 255, 255, .18); border-color: rgba(255, 255, 255, .3) !important; }
+.dn { font-size: 12.5px; text-align: center; text-shadow: 0 1px 3px #000; line-height: 1.2; }
+.sico { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 10px; background: var(--tile, #444); color: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
+.sico.sm { width: 28px; height: 28px; border-radius: 6px; box-shadow: none; } .sico.plain { background: #4b5563; }
+.work { position: absolute; inset: 0 0 var(--bar) 0; pointer-events: none; }
+.win { position: absolute; display: flex; flex-direction: column; background: #1b222b; border: 1px solid #3a4553; box-shadow: 0 10px 40px rgba(0, 0, 0, .55); pointer-events: auto; min-width: 0; }
+.win.active { border-color: var(--acc); box-shadow: 0 14px 56px rgba(0, 0, 0, .7); }
+.win.min { display: none; } .win.max { border-width: 0; }
+.wbar { display: flex; align-items: center; height: 32px; flex: none; background: #232c37; padding-left: 8px; gap: 8px; touch-action: none; }
+.win.active .wbar { background: #2b3542; }
+.wico { display: grid; color: #cbd5e1; } .wtitle { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.wbtns { display: flex; height: 100%; } .wbtn { width: 46px; display: grid; place-items: center; } .wbtn:hover { background: rgba(255, 255, 255, .12); } .wbtn.x:hover { background: #e81123; }
+.wframe { flex: 1; width: 100%; border: 0; background: #fff; min-height: 0; }
+.wcover { position: absolute; left: 0; right: 0; top: 32px; bottom: 0; display: none; }
+.win:not(.active) .wcover { display: block; }
+.desktop.dragging .wframe { pointer-events: none; } .desktop.dragging .wcover { display: block; }
+.rz { position: absolute; z-index: 3; touch-action: none; }
+.rz-n, .rz-s { left: 8px; right: 8px; height: 6px; cursor: ns-resize; } .rz-n { top: -3px; } .rz-s { bottom: -3px; }
+.rz-e, .rz-w { top: 8px; bottom: 8px; width: 6px; cursor: ew-resize; } .rz-e { right: -3px; } .rz-w { left: -3px; }
+.rz-ne, .rz-nw, .rz-se, .rz-sw { width: 12px; height: 12px; } .rz-ne { top: -4px; right: -4px; cursor: nesw-resize; } .rz-sw { bottom: -4px; left: -4px; cursor: nesw-resize; } .rz-nw { top: -4px; left: -4px; cursor: nwse-resize; } .rz-se { bottom: -4px; right: -4px; cursor: nwse-resize; }
+.win.max .rz { display: none; }
+.snapprev { position: absolute; display: none; background: rgba(120, 160, 255, .18); border: 2px solid rgba(160, 190, 255, .6); pointer-events: none; z-index: 5000; } .snapprev.on { display: block; }
+.taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: var(--bar); display: flex; align-items: stretch; background: rgba(18, 24, 31, .94); backdrop-filter: blur(18px); border-top: 1px solid #2c3641; z-index: 6000; }
+.startbtn { width: 48px; display: grid; place-items: center; } .startbtn:hover, .startbtn.on { background: rgba(255, 255, 255, .12); }
+.tsearch { display: flex; align-items: center; gap: 8px; width: 240px; margin: 4px 0; padding: 0 10px; background: #e5e7eb; color: #111; border-radius: 2px; }
+.tsearch input { flex: 1; min-width: 0; border: 0; background: none; color: #111; font: inherit; user-select: text; } .tsearch input:focus-visible { outline: 0; }
+.tasks { flex: 1; display: flex; min-width: 0; overflow: hidden; margin-left: 6px; }
+.tbtn { display: flex; align-items: center; gap: 8px; min-width: 0; width: 170px; padding: 0 12px; position: relative; text-align: left; } .tbtn:hover { background: rgba(255, 255, 255, .1); }
+.tbtn .tl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.tbtn::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 0; height: 3px; background: #8b97a6; } .tbtn.on { background: rgba(255, 255, 255, .14); } .tbtn.on::after { background: var(--acc); } .tbtn.mini::after { left: 18px; right: 18px; opacity: .6; }
+.trays { display: flex; align-items: stretch; }
+.tray { display: flex; align-items: center; gap: 5px; padding: 0 9px; position: relative; font-size: 12px; } .tray:hover, .tray.on, .clock:hover { background: rgba(255, 255, 255, .12); } .tray.static { pointer-events: none; } .tray.bad { color: #fca5a5; }
+.badge { position: absolute; top: 3px; right: 2px; min-width: 15px; height: 15px; border-radius: 8px; background: var(--acc); font-size: 10px; display: grid; place-items: center; } .badge[hidden] { display: none; }
+.clock { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 10px; font-size: 12px; line-height: 1.25; } .cd { font-size: 11px; opacity: .85; }
+.showdesk { width: 8px; border-left: 1px solid #3a4553 !important; } .showdesk:hover { background: rgba(255, 255, 255, .2); }
+.shield { position: absolute; inset: 0 0 var(--bar) 0; z-index: 5500; }
+.start, .actionc, .powermenu { position: absolute; z-index: 5600; bottom: var(--bar); background: rgba(24, 31, 40, .97); backdrop-filter: blur(24px); border: 1px solid #2c3641; box-shadow: 0 -8px 40px rgba(0, 0, 0, .5); }
+.start { left: 0; display: grid; grid-template-columns: 48px 260px 440px; height: min(640px, calc(100% - var(--bar))); max-width: 100%; }
+.srail { display: flex; flex-direction: column; background: rgba(0, 0, 0, .25); } .rbtn { width: 48px; height: 48px; display: grid; place-items: center; } .rbtn:hover { background: rgba(255, 255, 255, .12); } .grow { flex: 1; }
+.slist, .stiles { overflow-y: auto; padding: 8px 0; } .sgt { padding: 10px 14px 6px; font-size: 12px; color: #9aa6b4; }
+.srow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 14px; text-align: left; } .srow:hover { background: rgba(255, 255, 255, .1); }
+.stiles { padding: 8px 14px; } .sgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 8px; }
+.stile { position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; min-height: 124px; padding: 10px; text-align: left; background: var(--tile, #444); border: 2px solid transparent !important; } .stile:hover { border-color: rgba(255, 255, 255, .5) !important; } .stile.wide { grid-column: span 2; }
+.stile .sico { background: none; box-shadow: none; width: auto; height: auto; justify-self: start; } .sname { font-size: 13px; } .slive { font-size: 12px; opacity: .9; }
+.sresults { display: none; overflow-y: auto; padding: 8px 0; } .start.searching { grid-template-columns: 48px 700px; } .start.searching .slist, .start.searching .stiles { display: none; } .start.searching .sresults { display: block; }
+.pad { padding: 10px 14px; } .muted { color: #9aa6b4; } .small { font-size: 12px; } .link { color: #9ec1ff; text-decoration: underline; }
+.powermenu { left: 0; bottom: calc(var(--bar) + 0px); margin-left: 48px; min-width: 200px; padding: 4px 0; z-index: 5700; } .pitem { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; text-align: left; } .pitem:hover { background: rgba(255, 255, 255, .1); }
+.actionc { right: 0; width: 360px; max-width: 100%; height: min(560px, calc(100% - var(--bar))); display: flex; flex-direction: column; }
+.ach { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; } .acl { flex: 1; overflow-y: auto; }
+.note { display: flex; gap: 10px; padding: 10px 14px; border-top: 1px solid #2c3641; } .nd { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: #6b7787; flex: none; } .note.warnung .nd { background: #f5a524; } .note.fehler .nd { background: #ef4444; } .note.new { background: rgba(255, 255, 255, .05); } .nt { display: flex; flex-direction: column; gap: 2px; }
+.acq { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px; border-top: 1px solid #2c3641; }
+.qa { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px; font-size: 12px; background: rgba(255, 255, 255, .08); } .qa:hover { background: rgba(255, 255, 255, .16); } .qa.on { background: var(--acc); }
+/* Schmale Schirme: ein Fenster füllt den Schirm */
+.desktop.narrow .win { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; border: 0; }
+.desktop.narrow .win:not(.active) { display: none; } .desktop.narrow .wbtn:nth-child(2), .desktop.narrow .rz, .desktop.narrow .dicons .dn { display: none; }
+.desktop.narrow .tsearch { width: 40px; padding: 0 12px; } .desktop.narrow .tsearch input, .desktop.narrow .tbtn .tl, .desktop.narrow .cd, .desktop.narrow .showdesk, .desktop.narrow .tray.static { display: none; }
+.desktop.narrow .tbtn { width: 44px; justify-content: center; padding: 0; } .desktop.narrow .start { grid-template-columns: 48px 1fr; width: 100%; } .desktop.narrow .stiles { display: none; } .desktop.narrow .start.searching { grid-template-columns: 48px 1fr; }
+.desktop.narrow .dicons { flex-direction: row; }
+/* Einfache Optik: keine Schatten, Unschärfe, Animationen */
+html.plain .desktop *, html.plain .desktop *::before, html.plain .desktop *::after { box-shadow: none !important; backdrop-filter: none !important; animation: none !important; transition: none !important; text-shadow: none !important; filter: none !important; }
+html.plain .wall { background: #12181f; } html.plain .ring { display: none; } html.plain .taskbar, html.plain .start, html.plain .actionc, html.plain .powermenu { background: #181f28; }
+@media (prefers-reduced-motion: reduce) { .ring { animation: none; } }
+/* Eingebettete Seite im Fenster: Fenster scrollt nur im Inhalt */
+html.embedded, html.embedded body { height: 100%; overflow: hidden; }
+html.embedded #app { height: 100%; min-height: 0; }
+html.embedded main { overflow-y: auto; min-height: 0; padding: 16px 18px; }
+html.embedded main > * { flex-shrink: 0; }
+html.embedded main > .row { flex: 0 0 auto !important; min-height: auto !important; }
+html.embedded main .card { flex-shrink: 0; overflow: visible; }
