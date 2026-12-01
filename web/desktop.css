@@ -9,7 +9,6 @@ html:not(.embedded) body { overflow: hidden; }
 .wall .ring { position: absolute; border-radius: 50%; border: 1px solid rgba(208, 22, 30, .22); box-shadow: 0 0 60px rgba(208, 22, 30, .12) inset; animation: pulse 9s ease-in-out infinite; }
 .wall .r1 { width: 58vmin; height: 58vmin; } .wall .r2 { width: 82vmin; height: 82vmin; animation-delay: -3s; border-color: rgba(120, 160, 255, .14); } .wall .r3 { width: 112vmin; height: 112vmin; animation-delay: -6s; border-color: rgba(255, 255, 255, .06); }
 @keyframes pulse { 0%, 100% { transform: scale(1); opacity: .8; } 50% { transform: scale(1.04); opacity: 1; } }
-.dicons { position: absolute; left: 8px; top: calc(var(--bar) + 8px); bottom: 8px; display: flex; flex-direction: column; flex-wrap: wrap; align-content: flex-start; gap: 4px; }
 .dicon { width: 88px; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 1px solid transparent !important; border-radius: 3px; }
 .dicon:hover { background: rgba(255, 255, 255, .1); } .dicon.sel { background: rgba(255, 255, 255, .18); border-color: rgba(255, 255, 255, .3) !important; }
 .dn { font-size: 12.5px; text-align: center; text-shadow: 0 1px 3px #000; line-height: 1.2; }
@@ -55,7 +54,6 @@ html:not(.embedded) body { overflow: hidden; }
 .acq { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px; border-top: 1px solid #2c3641; }
 .qa { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px; font-size: 12px; background: rgba(255, 255, 255, .08); } .qa:hover { background: rgba(255, 255, 255, .16); } .qa.on { background: var(--acc); }
 /* Schmale Schirme: ein Fenster füllt den Schirm */
-.desktop.narrow .dicons { flex-direction: row; }
 /* Einfache Optik: keine Schatten, Unschärfe, Animationen */
 html.plain .desktop *, html.plain .desktop *::before, html.plain .desktop *::after { box-shadow: none !important; backdrop-filter: none !important; animation: none !important; transition: none !important; text-shadow: none !important; filter: none !important; }
 html.plain .wall { background: #12181f; } html.plain .wall .ring { display: none; } html.plain .taskbar, html.plain .start, html.plain .actionc, html.plain .powermenu { background: #181f28; }
@@ -95,3 +93,13 @@ html.plain .taskbar, html.plain .start, html.plain .actionc { background: #181f2
 .slist { display: flex; flex-direction: column; padding: 4px; overflow-y: auto; } .slist.foot { border-top: 1px solid #2c3641; }
 .srow { padding: 6px 10px; gap: 10px; font-size: 13.5px; border-radius: 6px; } .start.searching .slist { display: none; } .start.searching { width: 320px; }
 .desktop.narrow .start { width: auto; }
+
+/* Verschiebbare Desktop-Symbole */
+.dicons { position: absolute; inset: var(--bar) 0 0 0; pointer-events: none; }
+.dwrap { position: absolute; width: 88px; pointer-events: auto; touch-action: none; } .dwrap.drag { opacity: .85; z-index: 50; } .dwrap.removing { opacity: .3; }
+.taskbar.drop { box-shadow: inset 0 -3px 0 #e81123; }
+.dghost { position: absolute; z-index: 7000; transform: translate(-50%, -50%); pointer-events: none; opacity: .9; }
+.start.dragging { opacity: .35; } .srow.drag { touch-action: none; cursor: grab; }
+.wall { pointer-events: none; } .desktop img { -webkit-user-drag: none; user-select: none; }
+.dctx { position: absolute; z-index: 5700; min-width: 220px; padding: 4px; background: rgba(24, 31, 40, .97); border: 1px solid #2c3641; border-radius: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+.pitem { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; text-align: left; border-radius: 6px; } .pitem:hover { background: rgba(255, 255, 255, .1); }

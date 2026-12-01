@@ -400,6 +400,8 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.12.3** ✅ | Desktop-Symbole per Rechtsklick oder langem Drücken entfernen |
+| **0.12.2** ✅ | Desktop-Symbole verschiebbar, Apps aus dem Startmenü auf den Desktop ziehen |
 | **0.12.1** ✅ | Desktop überarbeitet: Leiste oben, neues Startmenü, Übersicht ohne Überlappung |
 | **0.12.0** ✅ | Proxmox-VM und Raspberry-Pi-Karte mit einem Skript vorbereiten (Ersteinrichtung beim ersten Start) |
 | **0.11.0** ✅ | Desktop-Oberfläche (Windows-10-Stil) mit Fenstern, Taskleiste, Startmenü und Ultra-HD-Optik |

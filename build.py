@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Desktop überarbeitet: Leiste jetzt oben statt unten, mit Start, offenen Fenstern, Suche, Speicher, Meldungen und Uhr",
-         "Startmenü als Fenster unter der Leiste: Kacheln, Konto, Einstellungen sowie Abmelden, Neu starten und Herunterfahren",
-         "Behoben: Karten der Übersicht überlappten sich in großen Fenstern, Gesundheits-Ring saß falsch"]
+NOTES = ["Desktop-Symbole entfernen: Rechtsklick oder lange drücken, dann \"Vom Desktop entfernen\" (oder in die Leiste oben ziehen)",
+         "Das Startmenü behält alle Einträge, auch wenn sie auf dem Desktop liegen",
+         "Desktop-Symbole verschiebbar, Apps aus dem Startmenü auf den Desktop ziehen"]
 
 
 def keep(info):
