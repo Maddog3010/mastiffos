@@ -401,7 +401,65 @@ async function storagePage(token) {
     card("", "Belegung", null, table(["Zweck", "Gerät", "Dateisystem", "Größe", "Belegt", "Frei"], volumes)),
     card("pane", "Laufwerke", h("span", { class: "muted small" }, "nur Anzeige, es wird nichts verändert"), disks),
     forecastCard(data.prognose), data.container ? null : disksCard(data.platten, reload),
-    card("", "Array und Parität", h("span", { class: "muted small" }, "noch nicht vorhanden"), h("div", { class: "muted" }, "Parität und Spiegelung kommen in einer späteren Version. Zurzeit schützt MastiffOS nicht vor dem Ausfall eines Laufwerks. Die Dateiprüfung findet Schäden, repariert sie aber nicht.")));
+    poolCard(data.pool, reload));
+}
+
+// ---------- Speicher-Pool (btrfs) ----------
+function poolDialog(p, reload) {
+  const free = p.laufwerke.filter(d => d.zustand === "frei");
+  const message = h("div", { class: "error", role: "alert" });
+  const modes = [["spiegel", "Spiegel (zwei Platten)", "Fällt eine Platte aus, bleibt alles erhalten. Nutzbar ist die kleinere Platte."], ["einzeln", "Einzelne Platte", "Kein Schutz vor Plattenausfall."]];
+  let mode = free.length >= 2 ? "spiegel" : "einzeln";
+  const boxes = free.map(d => h("input", { type: "checkbox", value: d.name }));
+  const radios = modes.map(([value]) => h("input", { type: "radio", name: "modus", value, disabled: value === "spiegel" && free.length < 2, checked: value === mode }));
+  const preselect = () => boxes.forEach((b, i) => { b.checked = i < (mode === "spiegel" ? 2 : 1); });
+  radios.forEach(r => r.addEventListener("change", () => { mode = r.value; preselect(); }));
+  preselect();
+  const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", maxlength: 1024, required: true });
+  const sure = h("input", { type: "checkbox" });
+  const ok = h("button", { class: "btn danger", type: "submit" }, "Pool einrichten");
+  const dialog = h("dialog", { "aria-label": "Pool einrichten" });
+  dialog.append(h("form", { onsubmit: async event => {
+    event.preventDefault(); message.textContent = ""; ok.disabled = true;
+    try {
+      await api("/api/pool/einrichten", { modus: mode, laufwerke: boxes.filter(b => b.checked).map(b => b.value), verstanden: sure.checked, passwort: pw.value });
+      dialog.close();
+      info("Pool wird eingerichtet", h("p", {}, "Die Laufwerke werden formatiert. Das dauert einen Moment, danach startet die Oberfläche kurz neu."));
+      setTimeout(reload, 8000); setTimeout(reload, 20000);
+    } catch (error) { message.textContent = error.message; ok.disabled = false; }
+  } }, h("h2", {}, "Speicher-Pool einrichten"),
+    h("p", { class: "muted" }, "Der Pool wird dein Datenlaufwerk. Alle Daten auf den gewählten Laufwerken werden gelöscht."),
+    h("div", { class: "choices" }, modes.map(([value, label, hint], i) => h("label", { class: "choice-row" }, radios[i], h("span", {}, h("b", {}, label), h("br"), h("span", { class: "muted small" }, hint))))),
+    h("div", { class: "label" }, h("span", {}, "Laufwerke"), free.map((d, i) => h("label", { class: "choice-row" }, boxes[i], h("span", {}, h("b", {}, "/dev/" + d.name), " · " + size(d.groesse) + " · " + (d.modell || d.art))))),
+    h("label", { class: "choice-row" }, sure, h("span", {}, "Ich weiß, dass alle Daten auf diesen Laufwerken gelöscht werden.")),
+    h("label", { class: "label" }, h("span", {}, "Zur Bestätigung dein Passwort"), pw), message,
+    h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"), ok)));
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function poolCard(p, reload) {
+  if (p.container) return card("", "Speicher-Pool", null, h("div", { class: "muted" }, p.grund));
+  const state = { gesund: ["Gesund", "good"], auffaellig: ["Auffällig", "warn"], eingeschraenkt: ["Eingeschränkt", "bad"] };
+  const body = [];
+  if (p.letzte && Date.now() / 1000 - p.letzte.zeit < 86400) body.push(h("div", { class: "banner" + (p.letzte.ok ? "" : " bad") }, icon("alert"), h("span", {}, p.letzte.meldung)));
+  if (p.pool) {
+    const pl = p.pool, [text, level] = state[pl.zustand] || ["Unbekannt", ""];
+    const scrub = pl.pruefung || {};
+    body.push(kv("Zustand", text), kv("Betriebsart", pl.modus === "spiegel" ? "Spiegel" : "Einzelne Platte"),
+      kv("Laufwerke", (pl.geraete || []).map(g => g.pfad + " (" + size(g.groesse) + ")" + (g.fehlt ? " – fehlt" : "")).join(", ") || "–"),
+      kv("Letzte Prüfung", scrub.zustand === "laeuft" ? "läuft gerade" : scrub.zustand === "nie" ? "noch nie" : scrub.fehler ? scrub.fehler + " Fehler gefunden" : "ohne Fehler"));
+    if (pl.fehlend) body.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Ein Laufwerk fehlt. Deine Daten sind noch da, aber nicht mehr doppelt gesichert. Sichere sie und ersetze das Laufwerk.")));
+    else if (pl.zustand === "auffaellig") body.push(h("div", { class: "banner" }, icon("alert"), h("span", {}, "Der Pool meldet Fehler. Starte eine Prüfung und sieh dir die SMART-Werte der Platten an.")));
+    body.push(h("div", { class: "actions left" }, h("button", { class: "btn", disabled: scrub.zustand === "laeuft", onclick: async () => { try { await api("/api/pool/pruefen", {}); toast("Prüfung angefordert."); setTimeout(reload, 4000); } catch (error) { report(error); } } }, "Prüfung starten")),
+      h("p", { class: "muted small" }, "Laufwerke tauschen und Speichergrenzen folgen in einer späteren Version."));
+    return card("", "Speicher-Pool", h("span", { class: "tag " + level }, text), body);
+  }
+  const free = p.laufwerke.filter(d => d.zustand === "frei");
+  body.push(h("p", { class: "muted" }, free.length ? "Freie, leere Laufwerke: " + free.map(d => "/dev/" + d.name + " (" + size(d.groesse) + ")").join(", ") + "." : "Keine freien Laufwerke gefunden."));
+  if (p.grund) body.push(h("div", { class: "muted small" }, p.grund));
+  body.push(h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: !p.einrichten_moeglich, onclick: () => poolDialog(p, reload) }, "Pool einrichten …")));
+  return card("", "Speicher-Pool", h("span", { class: "muted small" }, "noch keiner"), body);
 }
 
 // ---------- Einstellungen und Updates ----------
@@ -1974,7 +2032,8 @@ async function wizard(status) {
         parts.push(kv("Frei", size(d.frei) + " von " + size(d.gesamt)), kv("Ort", d.eigenes ? "Eigenes Datenlaufwerk" : "Systemlaufwerk"));
         if (!d.eigenes) parts.push(h("div", { class: "banner" }, icon("alert"), h("span", {}, "Deine Dateien liegen auf dem Systemlaufwerk. Für den Alltag besser: ein eigenes Datenlaufwerk.")));
       }
-      parts.push(h("p", { class: "muted small" }, "Datenträger formatieren und Spiegel einrichten kommt in einer späteren Version."), nav(true, go));
+      parts.push(h("p", { class: "muted small" }, "Eigene Laufwerke und einen Spiegel richtest du auf der Seite Speicher ein."),
+        d && d.eigenes ? null : h("a", { class: "btn", href: "#speicher", onclick: () => overlay.remove() }, "Zur Seite Speicher"), nav(true, go));
     } else {
       const changes = [];
       if (n.name_aenderbar && st.name && st.name !== n.rechnername) changes.push("Rechnername: " + st.name);

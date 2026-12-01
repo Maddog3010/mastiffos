@@ -20,10 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Einrichtungsassistent beim ersten Start: Name, Zeitzone, Netzwerk, Datenlaufwerk (nur frische Installationen)",
-         "Einstellungen: Rechnername und Zeitzone ändern (mit Passwort; im Proxmox-Container nur die Zeitzone)",
-         "Neues, schärferes Logo",
-         "Test gegen Verbindungsabbruch beim Hochladen stabilisiert"]
+NOTES = ["Speicher-Pool (btrfs): freie Laufwerke erkennen, als Einzelplatte oder Spiegel einrichten, Prüfung starten",
+         "Zustand des Pools im Gesundheitsring; fehlendes Laufwerk oder Fehler werden gemeldet",
+         "Sicherheit: nur leere Laufwerke, nur bei leerem Datenordner, Passwort und Bestätigung nötig",
+         "Noch nicht: Daten auf den Pool verschieben, Laufwerke tauschen, Speichergrenzen"]
 
 
 def keep(info):

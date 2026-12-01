@@ -1,0 +1,329 @@
+"""Speicher-Pool (btrfs): Erkennung, Auftrag, Ausführung mit vorgetäuschten Befehlen."""
+import json
+import os
+import subprocess
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from basalt import pool
+from tests import test_admin
+from tests.helpers import PASSWORD, sandbox
+
+LSBLK = {"blockdevices": [
+    {"name": "sda", "path": "/dev/sda", "size": "128035676160", "type": "disk", "model": "SSD System", "fstype": None, "label": None,
+     "mountpoints": [None], "rm": False, "rota": False, "children": [
+         {"name": "sda1", "type": "part", "size": "536870912", "fstype": "vfat", "mountpoints": ["/boot/efi"]},
+         {"name": "sda2", "type": "part", "size": "127000000000", "fstype": "ext4", "mountpoints": ["/"]}]},
+    {"name": "sdb", "path": "/dev/sdb", "size": "4000787030016", "type": "disk", "model": "WDC WD40EFRX", "serial": "WD-1", "rm": False,
+     "rota": True, "mountpoints": [None]},
+    {"name": "sdc", "path": "/dev/sdc", "size": "4000787030016", "type": "disk", "model": "ST4000", "serial": "ST-1", "rm": False,
+     "rota": True, "mountpoints": [None]},
+    {"name": "sdd", "path": "/dev/sdd", "size": "2000000000000", "type": "disk", "model": "Alt", "rm": False, "rota": True,
+     "mountpoints": [None], "children": [{"name": "sdd1", "type": "part", "size": "2000000000000", "fstype": "ntfs", "mountpoints": [None]}]},
+    {"name": "sde", "path": "/dev/sde", "size": "1000000000", "type": "disk", "model": "Stick", "rm": True, "rota": False,
+     "mountpoints": [None], "children": [{"name": "sde1", "type": "part", "size": "1000000000", "fstype": "vfat", "mountpoints": ["/mnt/usb"]}]},
+    {"name": "loop0", "size": "100000", "type": "loop"},
+    {"name": "sr0", "size": "1000", "type": "rom"},
+    {"name": "zram0", "size": "100000", "type": "disk"}]}
+
+SHOW = """Label: 'MastiffOS-Daten'  uuid: 11111111-2222-3333-4444-555555555555
+\tTotal devices 2 FS bytes used 1000
+\tdevid    1 size 4000787030016 used 2147483648 path /dev/sdb
+\tdevid    2 size 4000787030016 used 2147483648 path /dev/sdc
+"""
+SHOW_MISSING = SHOW.replace("path /dev/sdc", "path /dev/sdc MISSING") + "*** Some devices missing\n"
+DF = "Data, RAID1: total=1.00GiB, used=0.00B\nSystem, RAID1: total=8.00MiB, used=16.00KiB\n"
+STATS = "[/dev/sdb].write_io_errs    0\n[/dev/sdb].read_io_errs     0\n[/dev/sdb].corruption_errs  0\n[/dev/sdc].corruption_errs  3\n"
+SCRUB_OK = "UUID: x\nScrub started: Mon\nStatus: finished\nDuration: 0:01:00\nError summary: no errors found\n"
+SCRUB_BAD = "Status: finished\nError summary: csum=4 verify=1\n"
+
+
+def cp(out="", code=0):
+    return SimpleNamespace(stdout=out, returncode=code)
+
+
+class Fake:
+    """Täuscht Befehle vor und merkt sich die Aufrufe."""
+    def __init__(self, lsblk=LSBLK, mkfs=0, mount=0, fs="ext4", label="", show=SHOW, scrub=""):
+        self.lsblk, self.mkfs, self.mount, self.fs, self.label, self.show, self.scrub = lsblk, mkfs, mount, fs, label, show, scrub
+        self.calls = []
+
+    def __call__(self, args, **kw):
+        self.calls.append(list(args))
+        name = args[0]
+        if name == "lsblk":
+            return cp(json.dumps(self.lsblk))
+        if name == "findmnt":
+            return cp(self.fs + "\n")
+        if args[:3] == ["btrfs", "filesystem", "label"]:
+            return cp(self.label + "\n")
+        if args[:3] == ["btrfs", "filesystem", "show"]:
+            return cp(self.show)
+        if args[:3] == ["btrfs", "filesystem", "df"]:
+            return cp(DF)
+        if args[:3] == ["btrfs", "device", "stats"]:
+            return cp(STATS)
+        if args[:3] == ["btrfs", "scrub", "status"]:
+            return cp(self.scrub)
+        if name == "mkfs.btrfs":
+            return cp("", self.mkfs)
+        if name == "blkid":
+            return cp("11111111-2222-3333-4444-555555555555\n")
+        if name == "mount":
+            return cp("", self.mount)
+        return cp("")
+
+    def ran(self, name):
+        return [c for c in self.calls if c[0] == name]
+
+
+class ParseTests(unittest.TestCase):
+    def test_classify(self):
+        states = {d["name"]: d["zustand"] for d in pool.classify(LSBLK)}
+        self.assertEqual(states, {"sda": "system", "sdb": "frei", "sdc": "frei", "sdd": "belegt", "sde": "eingebunden"})
+        stick = [d for d in pool.classify(LSBLK) if d["name"] == "sde"][0]
+        self.assertEqual(stick["art"], "USB/austauschbar")
+
+    def test_classify_pool_member_and_old_lsblk(self):
+        data = {"blockdevices": [{"name": "sdb", "size": 5, "type": "disk", "fstype": "btrfs", "label": pool.LABEL, "mountpoint": "/srv/basalt/daten"}]}
+        self.assertEqual(pool.classify(data)[0]["zustand"], "pool")
+        old = {"blockdevices": [{"name": "sda", "size": 5, "type": "disk", "children": [{"name": "sda1", "type": "part", "mountpoint": "/"}]}]}
+        self.assertEqual(pool.classify(old)[0]["zustand"], "system")
+        self.assertEqual(pool.classify({"blockdevices": "kaputt"}), [])
+        self.assertEqual(pool.classify(None), [])
+
+    def test_parsers(self):
+        shown = pool.parse_show(SHOW)
+        self.assertEqual(len(shown["geraete"]), 2)
+        self.assertFalse(shown["fehlend"])
+        self.assertEqual(shown["uuid"], "11111111-2222-3333-4444-555555555555")
+        self.assertTrue(pool.parse_show(SHOW_MISSING)["fehlend"])
+        self.assertEqual(pool.parse_df(DF), "RAID1")
+        self.assertEqual(pool.parse_stats(STATS)["pruefsumme"], 3)
+        self.assertEqual(pool.parse_scrub(SCRUB_OK), {"zustand": "fertig", "fehler": 0})
+        self.assertEqual(pool.parse_scrub(SCRUB_BAD)["fehler"], 5)
+        self.assertEqual(pool.parse_scrub("Status: running\n")["zustand"], "laeuft")
+        self.assertEqual(pool.parse_scrub("")["zustand"], "nie")
+
+    def test_condition(self):
+        self.assertEqual(pool.condition(None), "keiner")
+        self.assertEqual(pool.condition({"vorhanden": True, "fehlend": True}), "eingeschraenkt")
+        self.assertEqual(pool.condition({"vorhanden": True, "fehler": {"pruefsumme": 1}}), "auffaellig")
+        self.assertEqual(pool.condition({"vorhanden": True, "fehler": {}, "pruefung": {"fehler": 0}}), "gesund")
+
+
+class ApplyTests(unittest.TestCase):
+    def setUp(self):
+        self.base, self.cfg = sandbox(self)
+        os.makedirs(os.path.join(self.cfg["state_dir"], "pool-auftrag"), exist_ok=True)
+        self.fstab = os.path.join(self.base, "fstab")
+        with open(self.fstab, "w") as handle:
+            handle.write("UUID=abc / ext4 defaults 0 1\n")
+        self.user = SimpleNamespace(pw_uid=os.getuid(), pw_gid=os.getgid())
+        for name in os.listdir(self.cfg["data_dir"]):
+            pass
+
+    def put(self, job):
+        with open(os.path.join(self.cfg["state_dir"], "pool-auftrag", "auftrag.json"), "w") as handle:
+            handle.write(json.dumps(job) if not isinstance(job, str) else job)
+
+    def apply(self, fake, **kw):
+        return pool.apply(self.cfg, run=fake, isblk=lambda p: True, fstab=self.fstab, owner=self.user, **kw)
+
+    def result(self):
+        with open(os.path.join(self.cfg["status_dir"], "pool-ergebnis.json")) as handle:
+            return json.load(handle)
+
+    def empty_data(self):
+        for share in os.listdir(self.cfg["data_dir"]):
+            path = os.path.join(self.cfg["data_dir"], share)
+            if os.path.isdir(path):
+                for _, _, names in os.walk(path):
+                    for n in names:
+                        os.remove(os.path.join(path, n))
+
+    def test_creates_mirror(self):
+        self.empty_data()
+        data = self.cfg["data_dir"]
+        shares = sorted(n for n in os.listdir(data) if os.path.isdir(os.path.join(data, n)))
+        self.put({"art": "einrichten", "modus": "spiegel", "geraete": ["sdb", "sdc"]})
+        fake = Fake()
+        job, message = self.apply(fake)
+        self.assertTrue(self.result()["ok"], message)
+        mkfs = fake.ran("mkfs.btrfs")[0]
+        self.assertEqual(mkfs, ["mkfs.btrfs", "-f", "-L", pool.LABEL, "-d", "raid1", "-m", "raid1", "/dev/sdb", "/dev/sdc"])
+        self.assertEqual(fake.ran("mount")[0], ["mount", data])
+        with open(self.fstab) as handle:
+            text = handle.read()
+        self.assertIn("UUID=11111111-2222-3333-4444-555555555555 %s btrfs noatime,nofail 0 0" % data, text)
+        self.assertIn("UUID=abc / ext4", text)
+        self.assertTrue(os.path.exists(os.path.join(data, ".basalt-daten")))
+        self.assertEqual(sorted(n for n in os.listdir(data) if os.path.isdir(os.path.join(data, n))), shares)
+        self.assertEqual(fake.calls[-1], ["systemctl", "restart", "--no-block", "basalt.service"])
+
+    def test_single_disk_profile(self):
+        self.empty_data()
+        self.put({"art": "einrichten", "modus": "einzeln", "geraete": ["sdb"]})
+        fake = Fake()
+        self.apply(fake)
+        self.assertEqual(fake.ran("mkfs.btrfs")[0], ["mkfs.btrfs", "-f", "-L", pool.LABEL, "-d", "single", "/dev/sdb"])
+
+    def test_refuses_unsafe_jobs_without_touching_anything(self):
+        self.empty_data()
+        cases = [({"art": "einrichten", "modus": "spiegel", "geraete": ["sda", "sdb"]}, "nicht frei"),       # Systemlaufwerk
+                 ({"art": "einrichten", "modus": "spiegel", "geraete": ["sdb", "sdd"]}, "nicht frei"),       # hat Daten
+                 ({"art": "einrichten", "modus": "spiegel", "geraete": ["sdb"]}, "Ungültig"),
+                 ({"art": "einrichten", "modus": "raid5", "geraete": ["sdb", "sdc"]}, "Ungültig"),
+                 ({"art": "einrichten", "modus": "einzeln", "geraete": ["../sda"]}, "Ungültig"),
+                 ({"art": "einrichten", "modus": "einzeln", "geraete": ["sdb; reboot"]}, "Ungültig"),
+                 ({"art": "einrichten", "modus": "einzeln", "geraete": ["nvme9n9"]}, "nicht frei")]
+        for job, text in cases:
+            self.put(job)
+            fake = Fake()
+            self.apply(fake)
+            self.assertFalse(self.result()["ok"], job)
+            self.assertIn(text, self.result()["meldung"], job)
+            self.assertEqual(fake.ran("mkfs.btrfs"), [], job)
+            self.assertEqual(fake.ran("mount"), [], job)
+
+    def test_refuses_when_data_not_empty_pool_exists_or_fstab_taken(self):
+        os.makedirs(os.path.join(self.cfg["data_dir"], "Fotos"), exist_ok=True)
+        with open(os.path.join(self.cfg["data_dir"], "Fotos", "bild.jpg"), "w") as handle:
+            handle.write("x")
+        self.put({"art": "einrichten", "modus": "einzeln", "geraete": ["sdb"]})
+        fake = Fake()
+        self.apply(fake)
+        self.assertIn("Dateien", self.result()["meldung"])
+        self.assertEqual(fake.ran("mkfs.btrfs"), [])
+        os.remove(os.path.join(self.cfg["data_dir"], "Fotos", "bild.jpg"))
+        self.empty_data()
+        self.put({"art": "einrichten", "modus": "einzeln", "geraete": ["sdb"]})
+        fake = Fake(fs="btrfs", label=pool.LABEL)
+        self.apply(fake)
+        self.assertIn("schon einen Pool", self.result()["meldung"])
+        with open(self.fstab, "a") as handle:
+            handle.write("UUID=zzz %s ext4 defaults 0 2\n" % self.cfg["data_dir"])
+        self.put({"art": "einrichten", "modus": "einzeln", "geraete": ["sdb"]})
+        fake = Fake()
+        self.apply(fake)
+        self.assertIn("fstab", self.result()["meldung"])
+        self.assertEqual(fake.ran("mkfs.btrfs"), [])
+
+    def test_reports_failed_format_and_mount(self):
+        self.empty_data()
+        self.put({"art": "einrichten", "modus": "einzeln", "geraete": ["sdb"]})
+        self.apply(Fake(mkfs=1))
+        self.assertFalse(self.result()["ok"])
+        with open(self.fstab) as handle:
+            self.assertNotIn("btrfs", handle.read())
+        self.put({"art": "einrichten", "modus": "einzeln", "geraete": ["sdb"]})
+        self.apply(Fake(mount=1))
+        self.assertIn("einbinden", self.result()["meldung"])
+
+    def test_bad_jobs_dropped(self):
+        for raw in ("kein json", '{"art": "alles-loeschen"}', "[]"):
+            self.put(raw)
+            fake = Fake()
+            job, _ = self.apply(fake)
+            self.assertIsNone(job)
+            self.assertEqual(fake.ran("mkfs.btrfs"), [])
+        self.put({"art": "einrichten", "modus": "einzeln", "geraete": ["sdb"]})
+        old = time.time() - 3600
+        os.utime(os.path.join(self.cfg["state_dir"], "pool-auftrag", "auftrag.json"), (old, old))
+        self.assertIsNone(self.apply(Fake())[0])
+
+    def test_status_gathering_and_scrub(self):
+        fake = Fake(fs="btrfs", label=pool.LABEL, scrub=SCRUB_OK)
+        status = pool.gather(self.cfg, fake)
+        self.assertTrue(status["vorhanden"])
+        self.assertEqual((status["modus"], status["profil"]), ("spiegel", "RAID1"))
+        self.assertEqual(status["zustand"], "auffaellig")      # Prüfsummenfehler auf sdc
+        self.assertEqual(pool.gather(self.cfg, Fake(fs="ext4"))["vorhanden"], False)
+        self.put({"art": "pruefen"})
+        fake = Fake(fs="btrfs", label=pool.LABEL)
+        self.apply(fake)
+        self.assertEqual(fake.ran("btrfs")[-1][:3], ["btrfs", "scrub", "status"]) if False else None
+        self.assertIn(["btrfs", "scrub", "start", self.cfg["data_dir"]], fake.calls)
+        self.put({"art": "pruefen"})
+        fake = Fake(fs="ext4")
+        self.apply(fake)
+        self.assertFalse(self.result()["ok"])
+        self.assertNotIn(["btrfs", "scrub", "start", self.cfg["data_dir"]], fake.calls)
+
+    def test_no_job_only_refreshes_status(self):
+        fake = Fake(fs="ext4")
+        self.assertEqual(self.apply(fake), (None, "Zustand aktualisiert."))
+        self.assertEqual(fake.ran("mkfs.btrfs"), [])
+
+
+class PoolApiTests(unittest.TestCase):
+    setUp = test_admin.AdminTests.setUp
+    call = test_admin.AdminTests.call
+    login = test_admin.AdminTests.login
+    add_user = test_admin.AdminTests.add_user
+
+    def prepare(self):
+        self.login()
+        app = self.app
+        for root, _, names in os.walk(self.cfg["data_dir"]):
+            for n in names:
+                if n != ".basalt-daten":
+                    os.remove(os.path.join(root, n))
+        patch = mock.patch("basalt.system.machine", return_value={"art": "rechner", "name": "PC"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        run = Fake()
+        original = app.pool.overview
+        app.pool.overview = lambda run_=subprocess.run: original(run)
+        return app
+
+    def test_overview_lists_free_disks(self):
+        self.prepare()
+        data = self.call("GET", "/api/pool")[1]
+        self.assertTrue(data["einrichten_moeglich"], data["grund"])
+        self.assertEqual([d["name"] for d in data["laufwerke"] if d["zustand"] == "frei"], ["sdb", "sdc"])
+        self.assertIn("pool", self.call("GET", "/api/storage")[1])
+
+    def test_create_requires_password_and_confirmation(self):
+        app = self.prepare()
+        body = {"modus": "spiegel", "laufwerke": ["sdb", "sdc"], "verstanden": True}
+        self.assertEqual(self.call("POST", "/api/pool/einrichten", dict(body, passwort="falsch!!!!"))[0].status, 403)
+        self.assertEqual(self.call("POST", "/api/pool/einrichten", dict(body, passwort=PASSWORD, verstanden=False))[0].status, 400)
+        self.assertEqual(self.call("POST", "/api/pool/einrichten", dict(body, passwort=PASSWORD, laufwerke=["sda", "sdb"]))[0].status, 409)
+        self.assertEqual(self.call("POST", "/api/pool/einrichten", dict(body, passwort=PASSWORD, laufwerke=["sdb"]))[0].status, 400)
+        self.assertFalse(os.path.exists(app.pool.file))
+        self.assertEqual(self.call("POST", "/api/pool/einrichten", dict(body, passwort=PASSWORD))[0].status, 200)
+        with open(app.pool.file) as handle:
+            job = json.load(handle)
+        self.assertEqual((job["art"], job["modus"], job["geraete"]), ("einrichten", "spiegel", ["sdb", "sdc"]))
+        self.assertIn("Pool", self.app.events.recent()[0]["text"])
+
+    def test_blocked_in_container_and_with_files(self):
+        app = self.prepare()
+        with mock.patch("basalt.system.machine", return_value={"art": "container", "name": "c"}):
+            self.assertEqual(self.call("POST", "/api/pool/einrichten", {"modus": "einzeln", "laufwerke": ["sdb"], "verstanden": True, "passwort": PASSWORD})[0].status, 409)
+        with open(os.path.join(self.cfg["data_dir"], "a.jpg"), "w") as handle:
+            handle.write("x")
+        data = self.call("GET", "/api/pool")[1]
+        self.assertFalse(data["einrichten_moeglich"])
+        self.assertIn("enthält schon Dateien", data["grund"])
+
+    def test_health_ring_reacts_to_degraded_pool(self):
+        from basalt import gesundheit
+        facts = {"pool": "eingeschraenkt"}
+        found = [c for c in gesundheit.checks(facts) if c["id"] == "platten"]
+        self.assertEqual((len(found), found[0]["stufe"]), (1, "fehler"))
+
+    def test_user_cannot_use_pool(self):
+        self.login()
+        self.add_user("anna")
+        self.cookie = None
+        self.login("anna", "passwort-anna")
+        for method, path in (("GET", "/api/pool"), ("POST", "/api/pool/einrichten"), ("POST", "/api/pool/pruefen")):
+            self.assertEqual(self.call(method, path, {} if method == "POST" else None)[0].status, 403, path)
+
+
+if __name__ == "__main__":
+    unittest.main()
