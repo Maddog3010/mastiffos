@@ -1418,11 +1418,13 @@ async function search(token, query) {
 }
 
 // ---------- Freigaben ----------
+function davBase(host) { return "https://" + host + (location.port && location.port !== "443" ? ":" + location.port : "") + "/dav/"; }
 function connectLines(host, name) {
   return [h("div", { class: "muted" }, "Windows: Adresse in die Adresszeile des Explorers eingeben. Mac: Finder, „Gehe zu“, „Mit Server verbinden“."),
     h("div", { class: "muted" }, name ? "Benutzername: " + name + ". Passwort: dasselbe wie hier." : "Jeder meldet sich mit seinem MastiffOS-Namen und Passwort an. Der Hauptadministrator heißt basalt."),
     h("div", { class: "muted small" }, "Windows merkt sich je Server nur eine Anmeldung. Für einen anderen Benutzer erst abmelden oder die Verbindung trennen."),
-    name ? null : h("div", { class: "muted small" }, "Adresse: \\\\" + host + "\\Ordnername oder smb://" + host + "/Ordnername")];
+    name ? null : h("div", { class: "muted small" }, "Adresse: \\\\" + host + "\\Ordnername oder smb://" + host + "/Ordnername"),
+    h("div", { class: "muted small" }, "Alternativ WebDAV: " + davBase(host) + (name ? encodeURIComponent(name) + "/" : "Ordnername/") + " (verschlüsselt). Mac: Finder, „Mit Server verbinden“. Windows: „Netzlaufwerk verbinden“. iPhone: Dateien, „Mit Server verbinden“.")];
 }
 function rightsText(share, users) {
   const normal = users.filter(u => u.rolle === "benutzer");
@@ -1767,7 +1769,7 @@ async function shareCards(token) {
       h("code", { class: "small" }, "\\\\" + host + "\\" + f.name),
       h("div", { class: "pills" }, pill(state, f.aktiv && f.vorhanden && !f.problem ? "ok" : "warn"), f.zeitmaschine ? pill(f.tm_aktiv ? "Mac-Backup an" : "Mac-Backup wird übernommen …", f.tm_aktiv ? "ok" : "") : null, f.grenze_gb ? pill("Grenze " + f.grenze_gb + " GB", f.belegt >= f.grenze_gb * 1e9 ? "warn" : "ok") : null, pill(time && timeOn.has(f.name) ? "Zeitreise an" : "Zeitreise aus", time && timeOn.has(f.name) ? "ok" : "")),
       h("div", { class: "actions left" }, h("a", { class: "btn primary", href: dirLink(f.name) }, "Öffnen"),
-        h("button", { class: "btn", onclick: () => info("So verbindest du dich mit „" + f.name + "“", connectLines(host, null), h("code", {}, "\\\\" + host + "\\" + f.name), h("code", {}, "smb://" + host + "/" + encodeURIComponent(f.name))) }, "Verbinden"),
+        h("button", { class: "btn", onclick: () => info("So verbindest du dich mit „" + f.name + "“", connectLines(host, null), h("code", {}, "\\\\" + host + "\\" + f.name), h("code", {}, "smb://" + host + "/" + encodeURIComponent(f.name)), h("code", {}, davBase(host) + encodeURIComponent(f.name) + "/")) }, "Verbinden"),
         h("button", { class: "btn", onclick: () => editShare(f, accounts.benutzer, time, data) }, icon("edit", 16), "Bearbeiten")));
   });
   const add = () => ask({ title: "Neue Freigabe", text: "Name des Ordners. Ist er schon vorhanden, wird er freigegeben.", value: "", confirm: "Freigeben", action: async name => { await api("/api/shares/add", { name }); route(); } });

@@ -29,6 +29,7 @@ from .power import Power
 from .usb import Usb
 from .fotos import Fotos
 from .vorschau import Vorschau
+from .webdav import PREFIX as DAV, Dav
 from .icloud import ICloud
 from .suche import Suche
 from .auftraege import Auftraege
@@ -167,6 +168,7 @@ class App:
         self.usb = Usb(cfg, self.store)
         self.fotos = Fotos(cfg, self.store)
         self.vorschau = Vorschau(cfg, self.store)
+        self.dav = Dav(self)
         self.icloud = ICloud(cfg, self.store)
         self.suche = Suche(cfg, self.store)
         self.auftraege = Auftraege(self.store, on_done=self._auftrag_fertig)
@@ -519,7 +521,32 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+    def _is_dav(self):
+        path = urlsplit(self.path).path
+        return path == DAV or path.startswith(DAV + "/")
+
+    def _dav(self):
+        """WebDAV: eigene Anmeldung (Basic) und eigene Antworten, deshalb außerhalb von _handle."""
+        try:
+            if not self._gate():
+                return
+            if not self._is_dav():
+                return self.fail("Diese Methode gibt es hier nicht.", 405)
+            self.app.dav.handle(self)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
+        except Exception as error:
+            print("Fehler bei WebDAV: %r" % (error,), file=sys.stderr)
+            try:
+                self.fail("Interner Fehler. Details im Systemprotokoll.", 500)
+            except OSError:
+                pass
+
+    do_PUT = do_DELETE = do_PROPFIND = do_PROPPATCH = do_MKCOL = do_MOVE = do_COPY = do_LOCK = do_UNLOCK = do_OPTIONS = do_HEAD = _dav
+
     def do_GET(self):
+        if self._is_dav():
+            return self._dav()
         self._handle(self._get)
 
     def do_POST(self):

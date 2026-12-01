@@ -20,9 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Speichergrenze je Freigabe (in GB). Hochladen und Kopieren in der Weboberfläche stoppen an der Grenze",
-         "Windows und Mac zeigen die Grenze als Größe der Freigabe an; Samba selbst stoppt Schreibzugriffe nicht hart",
-         "Je Freigabe steht jetzt, wie viel Platz sie belegt"]
+NOTES = ["Neu: WebDAV unter /dav/ als verschlüsseltes Netzlaufwerk für Mac, Windows, iPhone und Linux",
+         "Gleiche Freigaben, Rechte, Papierkorb und Speichergrenzen wie in der Weboberfläche; Anmeldung mit MastiffOS-Name und Passwort",
+         "Die Adresse steht unter „Verbinden“ bei jeder Freigabe",
+         "Sperren (LOCK) wird nur vorgetäuscht, das reicht Mac und Office zum Speichern"]
 
 
 def keep(info):
