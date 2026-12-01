@@ -75,6 +75,13 @@ function when(seconds) {
   return date.toDateString() === new Date().toDateString() ? "heute, " + time : date.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 const join = (...parts) => parts.filter(Boolean).join("/");
+const thumbUrl = (path, size) => "/api/vorschau?groesse=" + size + "&pfad=" + encodeURIComponent(path);
+// Verkleinertes Bild vom Server; fehlt es (kein Pillow, zu groß), wird kleines Original gezeigt
+function thumbImg(path, size, limit, attrs) {
+  const img = h("img", Object.assign({ src: thumbUrl(path, size), alt: "", loading: "lazy", draggable: "false" }, attrs || {}));
+  img.addEventListener("error", () => { if (!img.dataset.retry && limit) { img.dataset.retry = "1"; img.src = fileUrl(path, true); } else img.remove(); });
+  return img;
+}
 const fileUrl = (path, preview) => "/api/download?pfad=" + encodeURIComponent(path) + (preview ? "&ansicht=1" : "");
 const dirLink = path => "#dateien/" + path.split("/").map(encodeURIComponent).join("/");
 
@@ -783,12 +790,12 @@ function sheetArt(label, color) {
     svg("path", { d: "M3 1h13l8 8v18a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z", fill: "#2a2a33", stroke: "#4a4a58" }), svg("path", { d: "M16 1v8h8", fill: "#3a3a46" }),
     svg("rect", { x: 1, y: 17, width: 24, height: 9, rx: 2, fill: color }), (() => { const t = svg("text", { x: 13, y: 24.2, "text-anchor": "middle", fill: "#fff", "font-size": label.length > 3 ? 5.2 : 6.5, "font-weight": 800 }); t.textContent = label; return t; })());
 }
-function fileIcon(entry, thumb) {
+function fileIcon(entry, thumb, path) {
   const kind = typeOf(entry);
   if (kind === "ordner") return h("div", { class: "sq fold" }, folderArt());
-  if (kind === "bild" && thumb && (entry.groesse || 0) < 6e6 && PREVIEW.test(entry.name)) {
-    const ph = icon("image", 16), img = h("img", { src: thumb, alt: "", loading: "lazy", draggable: "false" }), box = h("div", { class: "sq thumb" }, ph, img);
-    img.addEventListener("load", () => { ph.remove(); img.classList.add("ok"); }); img.addEventListener("error", () => img.remove()); return box;
+  if (kind === "bild" && thumb && (entry.groesse || 0) < 80e6 && PREVIEW.test(entry.name)) {
+    const ph = icon("image", 16), img = thumbImg(path, "klein", (entry.groesse || 0) < 6e6), box = h("div", { class: "sq thumb" }, ph, img);
+    img.addEventListener("load", () => { ph.remove(); img.classList.add("ok"); }); return box;
   }
   if (kind === "video" || kind === "audio") return h("div", { class: "sq t-" + kind }, icon(kind === "video" ? "film" : "music", 17));
   const ext = ((entry.name.match(/\.([^.]+)$/) || [])[1] || "").toUpperCase().slice(0, 4);
@@ -1084,7 +1091,7 @@ async function files(token, path) {
     const more = h("button", { class: "more", "aria-label": "Menü für " + entry.name, onclick: event => { event.stopPropagation(); const r = event.currentTarget.getBoundingClientRect(); contextMenu(r.left - 190, r.bottom, menuFor(entry)); } }, icon("more", 18));
     const name = entry.ordner ? h("a", { class: "n", href: dirLink(full(entry.name)), onclick: event => event.stopPropagation() }, entry.name) : h("span", { class: "n" }, entry.name);
     const row = h("div", { class: "xrow" + (on ? " on" : "") + (cut ? " cut" : "") + (entry.ordner ? " isdir" : ""), role: "row", "data-name": entry.name, tabindex: "-1" },
-      check, h("span", { class: "f" }, fileIcon(entry, fileUrl(full(entry.name), true)), name), h("span", { class: "s" }, entry.ordner ? "–" : size(entry.groesse)), h("span", { class: "k" }, h("b", { class: "pill t-" + typeOf(entry) }, kindLabel(entry))), h("span", { class: "d" }, when(entry.zeit)), more);
+      check, h("span", { class: "f" }, fileIcon(entry, true, full(entry.name)), name), h("span", { class: "s" }, entry.ordner ? "–" : size(entry.groesse)), h("span", { class: "k" }, h("b", { class: "pill t-" + typeOf(entry) }, kindLabel(entry))), h("span", { class: "d" }, when(entry.zeit)), more);
     row.addEventListener("click", event => select(entry, event));
     row.addEventListener("dblclick", () => open(entry));
     row.addEventListener("contextmenu", event => { event.preventDefault(); contextMenu(event.clientX, event.clientY, menuFor(entry)); });
@@ -1094,8 +1101,8 @@ async function files(token, path) {
   };
   const tileFor = entry => {
     const on = selected.has(entry.name);
-    const thumb = !entry.ordner && PREVIEW.test(entry.name) && entry.groesse < 8e6
-      ? h("img", { src: fileUrl(full(entry.name), true), alt: "", loading: "lazy", draggable: "false" }) : fileIcon(entry);
+    const thumb = !entry.ordner && PREVIEW.test(entry.name) && entry.groesse < 80e6
+      ? thumbImg(full(entry.name), "mittel", entry.groesse < 8e6) : fileIcon(entry);
     const tile = h("div", { class: "tile2" + (on ? " on" : ""), role: "gridcell", "data-name": entry.name, tabindex: "-1" },
       h("div", { class: "th" }, thumb), h("b", {}, entry.name), h("small", {}, entry.ordner ? "Ordner" : size(entry.groesse)),
       h("button", { class: "more", "aria-label": "Menü für " + entry.name, onclick: event => { event.stopPropagation(); const r = event.currentTarget.getBoundingClientRect(); contextMenu(r.left - 190, r.bottom, menuFor(entry)); } }, icon("more", 18)));
@@ -1141,7 +1148,7 @@ async function files(token, path) {
     details.hidden = items.length !== 1;
     if (items.length === 1) {
       const entry = items[0], p = full(entry.name), kv = (a, b) => h("div", { class: "kv" }, h("span", {}, a), h("span", {}, b));
-      show(details, !entry.ordner && PREVIEW.test(entry.name) && entry.groesse < 25e6 ? h("img", { src: fileUrl(p, true), alt: "Vorschau von " + entry.name }) : null,
+      show(details, !entry.ordner && PREVIEW.test(entry.name) && entry.groesse < 80e6 ? thumbImg(p, "gross", entry.groesse < 25e6, { alt: "Vorschau von " + entry.name, loading: "eager" }) : null,
         h("h2", {}, entry.name), kv("Art", kindLabel(entry)), kv("Größe", entry.ordner ? "–" : size(entry.groesse)), kv("Geändert", when(entry.zeit)), kv("Ort", path || "Hauptordner"),
         entry.ordner ? h("a", { class: "btn primary", href: dirLink(p) }, "Öffnen") : h("a", { class: "btn primary", href: fileUrl(p), download: entry.name }, icon("download"), "Herunterladen"),
         canEdit ? h("button", { class: "btn", onclick: () => rename(entry.name) }, icon("edit"), "Umbenennen") : null);

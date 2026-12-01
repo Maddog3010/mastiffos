@@ -20,9 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Desktop-Symbole entfernen: Rechtsklick oder lange drücken, dann \"Vom Desktop entfernen\" (oder in die Leiste oben ziehen)",
-         "Das Startmenü behält alle Einträge, auch wenn sie auf dem Desktop liegen",
-         "Desktop-Symbole verschiebbar, Apps aus dem Startmenü auf den Desktop ziehen"]
+NOTES = ["Dateien zeigen kleine Vorschaubilder vom Server statt der Originale: schneller und spart Datenvolumen",
+         "Vorschaubilder liegen in einem Zwischenspeicher (bis 400 MB, Älteres wird automatisch gelöscht), Originale bleiben unverändert",
+         "Behoben: Vorschaubilder der Fotoverwaltung wurden mit neuem Pillow nie erzeugt",
+         "Rechte wie beim Herunterladen: Benutzer sehen nur Vorschauen aus ihren Freigaben"]
 
 
 def keep(info):

@@ -28,6 +28,7 @@ from .pool import Pool
 from .power import Power
 from .usb import Usb
 from .fotos import Fotos
+from .vorschau import Vorschau
 from .icloud import ICloud
 from .suche import Suche
 from .auftraege import Auftraege
@@ -55,7 +56,7 @@ SCAN_SECONDS = 300
 ROLE_TEXT = {"admin": "Administrator", "benutzer": "Benutzer"}
 CA_PATH = "/mastiffos-zertifikat.crt"        # öffentlich: nur das Zertifikat der Zertifizierungsstelle
 # Nur das dürfen normale Benutzer. Alles andere ist Administratoren vorbehalten.
-USER_GET = {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/zip", "/api/zeitreise/freigaben",
+USER_GET = {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/vorschau", "/api/zip", "/api/zeitreise/freigaben",
             "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege", "/api/upload/stand"}
 USER_POST = {"/api/upload", "/api/folder", "/api/rename", "/api/delete", "/api/delete-many", "/api/move", "/api/copy", "/api/trash/restore",
              "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen", "/api/zippen", "/api/upload/teil", "/api/kopieren/pruefen"}
@@ -164,6 +165,7 @@ class App:
         self.geraete = Geraete(cfg["state_dir"])
         self.usb = Usb(cfg, self.store)
         self.fotos = Fotos(cfg, self.store)
+        self.vorschau = Vorschau(cfg, self.store)
         self.icloud = ICloud(cfg, self.store)
         self.suche = Suche(cfg, self.store)
         self.auftraege = Auftraege(self.store, on_done=self._auftrag_fertig)
@@ -437,7 +439,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", CSP)
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("Cache-Control", "no-store")
+        if not any(key == "Cache-Control" for key, _ in extra):
+            self.send_header("Cache-Control", "no-store")
         for key, value in extra:
             self.send_header(key, value)
         self.end_headers()
@@ -684,6 +687,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/download":
             access.require(query.get("pfad", ""))
             self._download(query.get("pfad", ""), query.get("ansicht") == "1")
+        elif path == "/api/vorschau":
+            rel = query.get("pfad", "")
+            access.require(rel)
+            thumb = self.app.vorschau.thumbnail(rel, query.get("groesse", "mittel"))
+            if not thumb:
+                raise FileError("Keine Vorschau möglich.", 404)
+            self._send_file(thumb, True, cache=True)
         elif path == "/api/zip":
             rels = self._paths(query.get("pfade", "").split("|") if query.get("pfade") else [])
             for rel in rels:
@@ -726,7 +736,7 @@ class Handler(BaseHTTPRequestHandler):
     def _download(self, rel, preview):
         self._send_file(self.app.store.resolve(rel), preview)
 
-    def _send_file(self, real, preview):
+    def _send_file(self, real, preview, cache=False):
         if not os.path.isfile(real):
             raise FileError("Nur Dateien können heruntergeladen werden.")
         name = os.path.basename(real)
@@ -742,8 +752,10 @@ class Handler(BaseHTTPRequestHandler):
             raise FileError("Keine Leserechte für diese Datei.", 403) from None
         with handle:
             size = os.fstat(handle.fileno()).st_size
-            self._headers(200, kind, size, [("Content-Disposition",
-                          "%s; filename*=UTF-8''%s" % (mode, quote(name, safe="")))])
+            extra = [("Content-Disposition", "%s; filename*=UTF-8''%s" % (mode, quote(name, safe="")))]
+            if cache:                                  # Vorschaubilder ändern sich nur mit der Datei: kurz im Browser behalten
+                extra.append(("Cache-Control", "private, max-age=600"))
+            self._headers(200, kind, size, extra)
             left = size
             while left:
                 block = handle.read(min(CHUNK, left))
