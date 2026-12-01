@@ -1004,7 +1004,7 @@ class Handler(BaseHTTPRequestHandler):
             app.shares.add(self._text(data, "name"))
             self.audit("Freigabe „%s“ angelegt" % self._text(data, "name"), user=access.name)
         elif path == "/api/shares/update":
-            app.shares.update(self._text(data, "name"), data.get("aktiv"), data.get("nur_lesen"))
+            app.shares.update(self._text(data, "name"), data.get("aktiv"), data.get("nur_lesen"), data.get("zeitmaschine"), data.get("tm_gb"))
             self.audit("Freigabe „%s“ geändert" % self._text(data, "name"), user=access.name)
         elif path == "/api/shares/remove":
             app.shares.remove(self._text(data, "name"))

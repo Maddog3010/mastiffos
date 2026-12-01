@@ -14,6 +14,11 @@ DEFAULT_FOLDERS = ("Fotos", "Videos", "Dokumente", "Backups")
 RIGHTS = ("lesen", "schreiben")
 
 
+def _gb(value):
+    """Höchstgröße für Mac-Backups in GB, 0 = unbegrenzt."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100000 else 0
+
+
 def valid_name(name):
     return isinstance(name, str) and bool(NAME.fullmatch(name)) and name.casefold() not in RESERVED
 
@@ -32,6 +37,8 @@ def sanitize(data):
         rights = item.get("rechte") if isinstance(item.get("rechte"), dict) else {}
         result.append({"name": name, "aktiv": item.get("aktiv") is True,
                        "nur_lesen": item.get("nur_lesen") is True,
+                       "zeitmaschine": item.get("zeitmaschine") is True,
+                       "tm_gb": _gb(item.get("tm_gb")),
                        "rechte": {u: r for u, r in list(rights.items())[:users.MAX_USERS]
                                   if users.valid_name(u) and u != users.MAIN and r in RIGHTS}})
     rev = data.get("rev") if isinstance(data, dict) else 0
@@ -83,7 +90,8 @@ class Shares:
         for share in data["freigaben"]:
             share["vorhanden"] = os.path.isdir(os.path.join(self.store.root, share["name"]))
             share["problem"] = problems.get(share["name"])
-        return {"freigaben": data["freigaben"], "uebernommen": applied,
+            share["tm_aktiv"] = applied and share["name"] in (status.get("zeitmaschine") or {}).get("freigaben", [])
+        return {"freigaben": data["freigaben"], "zeitmaschine_moeglich": (status.get("zeitmaschine") or {}).get("moeglich") if applied else None, "uebernommen": applied,
                 "fehler": status.get("fehler") if applied else None,
                 "konten": status.get("konten") or {} if applied else {},
                 "netz_papierkorb": status.get("netz_papierkorb") if applied else None}
@@ -113,10 +121,10 @@ class Shares:
                 raise FileError("Unter diesem Namen liegt schon eine Datei.", 409)
             if not os.path.isdir(path):
                 self.store.mkdir("", name)
-            data["freigaben"].append({"name": name, "aktiv": True, "nur_lesen": False, "rechte": {}})
+            data["freigaben"].append({"name": name, "aktiv": True, "nur_lesen": False, "zeitmaschine": False, "tm_gb": 0, "rechte": {}})
             self._save(data)
 
-    def update(self, name, active=None, read_only=None):
+    def update(self, name, active=None, read_only=None, zeitmaschine=None, tm_gb=None):
         with self._lock:
             data = self.load()
             share = next((s for s in data["freigaben"] if s["name"] == name), None)
@@ -126,6 +134,14 @@ class Shares:
                 share["aktiv"] = active is True
             if read_only is not None:
                 share["nur_lesen"] = read_only is True
+            if zeitmaschine is not None:
+                if zeitmaschine is True and share["nur_lesen"]:
+                    raise FileError("Ein Mac kann auf eine Freigabe „nur lesen“ nichts sichern. Schalte „Nur lesen“ zuerst aus.")
+                share["zeitmaschine"] = zeitmaschine is True
+            if tm_gb is not None:
+                if _gb(tm_gb) != tm_gb:
+                    raise FileError("Die Höchstgröße muss eine ganze Zahl von 0 bis 100000 GB sein (0 = unbegrenzt).")
+                share["tm_gb"] = tm_gb
             self._save(data)
 
     def set_right(self, name, user, right):

@@ -38,6 +38,36 @@ RECYCLE = """   vfs objects = recycle
 """ % NET_TRASH
 
 
+# Mac-Backups (Time Machine): braucht die Samba-Erweiterung fruit. Der Papierkorb läuft hier nicht mit, Backups verwaltet der Mac selbst.
+TIMEMACHINE = """   vfs objects = catia fruit streams_xattr
+   fruit:time machine = yes
+   fruit:metadata = stream
+   fruit:encoding = native
+   fruit:resource = file
+   fruit:nfs_aces = no
+{limit}"""
+
+AVAHI = """<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- Von MastiffOS erzeugt. Macht Freigaben für die Zeitmaschine im Netzwerk sichtbar. -->
+<service-group>
+  <name replace-wildcards="yes">%h</name>
+  <service><type>_smb._tcp</type><port>445</port></service>
+  <service><type>_device-info._tcp</type><port>0</port><txt-record>model=RackMac</txt-record></service>
+  <service>
+    <type>_adisk._tcp</type>
+    <txt-record>sys=waMa=0,adVF=0x100</txt-record>
+{disks}  </service>
+</service-group>
+"""
+
+
+def avahi_xml(names):
+    from xml.sax.saxutils import escape
+    disks = "".join("    <txt-record>dk%d=adVN=%s,adVF=0x82</txt-record>\n" % (i, escape(name)) for i, name in enumerate(names))
+    return AVAHI.format(disks=disks)
+
+
 def access_lists(share, users):
     """(darf verbinden, darf schreiben). Administratoren immer beides."""
     admins = ["basalt"] + [u["name"] for u in users if u["aktiv"] and u["rolle"] == "admin"]
@@ -57,11 +87,12 @@ def read_wishes(path):
     return shares.sanitize(json.loads(raw.decode("utf-8")))
 
 
-def render(data_dir, wishes, users=(), recycle=False):
+def render(data_dir, wishes, users=(), recycle=False, fruit=False):
     # Ein Passwortwechsel über das Netzwerk darf nie ein Linux-Passwort setzen.
     text = ("# Von MastiffOS erzeugt. Änderungen hier werden überschrieben.\n\n"
             "[global]\n   unix password sync = no\n\n")
     problems = {}
+    backup = []                      # Freigaben, die der Mac als Zeitmaschine-Ziel findet
     mounted = os.path.isfile(os.path.join(data_dir, MARKER))
     for share in wishes["freigaben"]:
         if not share["aktiv"]:
@@ -73,11 +104,15 @@ def render(data_dir, wishes, users=(), recycle=False):
             problems[share["name"]] = "Ordner fehlt"
         else:
             valid, writers = access_lists(share, users)
+            tm = fruit and share.get("zeitmaschine") and not share["nur_lesen"]
+            if tm:
+                backup.append(share["name"])
             text += TEMPLATE.format(
                 name=share["name"], path=path, valid=" ".join(valid),
                 writers="" if share["nur_lesen"] else "   write list = %s\n" % " ".join(writers),
-                recycle=RECYCLE if recycle else "")
-    return text, problems
+                recycle=TIMEMACHINE.format(limit="   fruit:time machine max size = %dG\n" % share["tm_gb"] if share.get("tm_gb") else "") if tm
+                else (RECYCLE if recycle else ""))
+    return text, problems, backup
 
 
 def _sections(path):
@@ -120,15 +155,31 @@ def run(cfg, command=subprocess.run, rounds=5, system=accounts.System):
     return status
 
 
+def _announce(cfg, names):
+    """Macht Zeitmaschine-Freigaben per Bonjour (avahi) sichtbar. Ohne avahi bleibt es beim manuellen Verbinden."""
+    path = cfg["avahi_datei"]
+    try:
+        if names:
+            if os.path.isdir(os.path.dirname(path)):
+                _write(path, avahi_xml(names))
+        elif os.path.exists(path):
+            os.unlink(path)
+    except OSError:
+        pass
+
+
 def _run_once(cfg, command, system):
     recycle = any(glob.glob(pattern) for pattern in cfg["recycle_modules"])
+    fruit = any(glob.glob(pattern) for pattern in cfg["fruit_modules"])
     synced = accounts.sync(cfg, command, system)
     status = {"rev": None, "fehler": None, "probleme": {}, "benutzer_rev": synced["rev"],
-              "konten": synced["konten"], "netz_papierkorb": recycle}
+              "konten": synced["konten"], "netz_papierkorb": recycle,
+              "zeitmaschine": {"moeglich": fruit, "freigaben": []}}
     try:
         wishes = read_wishes(os.path.join(cfg["state_dir"], "freigaben.json"))
         status["rev"] = wishes["rev"]
-        text, status["probleme"] = render(cfg["data_dir"], wishes, synced["benutzer"], recycle)
+        text, status["probleme"], backup = render(cfg["data_dir"], wishes, synced["benutzer"], recycle, fruit)
+        status["zeitmaschine"]["freigaben"] = backup
         candidate = cfg["smb_conf"] + ".pruefen"
         with open(candidate, "w", encoding="utf-8") as handle:
             handle.write("[global]\n\n" + text)
@@ -145,6 +196,7 @@ def _run_once(cfg, command, system):
         closed |= {s["name"] for s in wishes["freigaben"] if not s["aktiv"]}
         for name in sorted(closed):
             command(["smbcontrol", "smbd", "close-share", name], check=False, capture_output=True, timeout=30)
+        _announce(cfg, status["zeitmaschine"]["freigaben"])
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         status["fehler"] = "Freigaben konnten nicht übernommen werden (%s)." % type(error).__name__
     status["fehler"] = status["fehler"] or synced["fehler"]

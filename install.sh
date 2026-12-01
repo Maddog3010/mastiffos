@@ -98,6 +98,12 @@ if [ "$UPDATE" -eq 0 ] && ! command -v smartctl >/dev/null; then
     warn "smartmontools fehlt. Der Plattenzustand bleibt leer. Nachholen: sudo apt install smartmontools"
 fi
 
+# Bonjour für die Zeitmaschine des Mac: nur bei der Erstinstallation, optional.
+if [ "$UPDATE" -eq 0 ] && ! command -v avahi-daemon >/dev/null; then
+  timeout 120 env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends avahi-daemon >/dev/null 2>&1 ||
+    warn "avahi-daemon fehlt. Der Mac findet Zeitmaschine-Freigaben dann nicht von selbst. Nachholen: sudo apt install avahi-daemon"
+fi
+
 # Speicher-Pool (btrfs): nur bei der Erstinstallation. Ohne die Werkzeuge bleibt der Pool-Assistent gesperrt.
 if [ "$UPDATE" -eq 0 ] && ! command -v mkfs.btrfs >/dev/null; then
   timeout 120 env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends btrfs-progs >/dev/null 2>&1 ||

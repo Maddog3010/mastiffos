@@ -105,3 +105,4 @@ html.plain .taskbar, html.plain .start, html.plain .actionc { background: #181f2
 .pitem { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; text-align: left; border-radius: 6px; } .pitem:hover { background: rgba(255, 255, 255, .1); }
 .desktop, .desktop * { -webkit-user-select: none; -webkit-touch-callout: none; }
 .desktop input { -webkit-user-select: text; user-select: text; }
+html.embedded dialog { max-height: calc(100vh - 24px); overflow-y: auto; }

@@ -20,8 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Behoben: Desktop-Symbole und Menüeinträge ließen sich am Mac im Browser nicht ziehen (Safari wählte Text aus, Langdruck-Menü kam auch mit der Maus)",
-         "Mit der Maus entfernt man Symbole per Rechtsklick, mit Finger oder Stift per langem Drücken"]
+NOTES = ["Neu: Zeitmaschine für den Mac. Bei einer Freigabe „Mac-Backup“ einschalten, optional mit Höchstgröße",
+         "Der Mac findet die Freigabe von selbst im Netzwerk (Bonjour über avahi)",
+         "Braucht das Samba-Paket samba-vfs-modules; fehlt es, steht ein Hinweis da und die Freigabe läuft normal weiter",
+         "Dialoge in Fenstern scrollen, wenn sie höher als das Fenster sind"]
 
 
 def keep(info):

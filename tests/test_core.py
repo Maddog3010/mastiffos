@@ -131,7 +131,7 @@ class ShareTests(unittest.TestCase):
         self.assertTrue(valid_name("Küche 2"))
         cleaned = sanitize({"rev": 1, "freigaben": [{"name": "ok", "path": "/etc", "aktiv": "ja"},
                                                    {"name": "a\npath=/"}, 7]})
-        self.assertEqual(cleaned["freigaben"], [{"name": "ok", "aktiv": False, "nur_lesen": False, "rechte": {}}])
+        self.assertEqual(cleaned["freigaben"], [{"name": "ok", "aktiv": False, "nur_lesen": False, "zeitmaschine": False, "tm_gb": 0, "rechte": {}}])
 
     def test_apply(self):
         self.shares.add("Fotos")

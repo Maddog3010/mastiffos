@@ -2,7 +2,7 @@
 import json
 import os
 
-VERSION = "0.13.1"
+VERSION = "0.14.0"
 DEFAULT_PATH = "/etc/basalt/basalt.conf"
 DEFAULTS = {
     "data_dir": "/srv/basalt/daten",
@@ -18,6 +18,8 @@ DEFAULTS = {
     "run_dir": "/run/basalt-auftrag",
     "usb_dir": "/run/basalt-usb",       # hier bindet der root-Dienst USB-Datenträger nur lesend ein
     "dienst_benutzer": "basalt",
+    "fruit_modules": ["/usr/lib/*/samba/vfs/fruit.so", "/usr/lib/samba/vfs/fruit.so"],
+    "avahi_datei": "/etc/avahi/services/mastiffos-zeitmaschine.service",
     "recycle_modules": ["/usr/lib/*/samba/vfs/recycle.so", "/usr/lib/samba/vfs/recycle.so"],
     # hier liegen die signierten Veröffentlichungen
     "update_url": "https://github.com/Maddog3010/mastiffos/releases/latest/download/",
