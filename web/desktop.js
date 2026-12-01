@@ -248,7 +248,7 @@ function arrange(zone) {
 // ---------------------------------------------------------------- Menüs
 function closeMenus() {
   if (!D.root) return;
-  for (const n of D.root.querySelectorAll(".start, .actionc, .powermenu, .shield")) n.remove();
+  for (const n of D.root.querySelectorAll(".start, .actionc, .shield")) n.remove();
   D.menu = null;
   D.searchBox.value = "";
   D.startBtn.classList.remove("on"); D.bell.classList.remove("on");
@@ -270,19 +270,19 @@ function liveText(key) {
   if (key === "speicher" && s.datentraeger) return h("span", { class: "slive" }, Math.round(s.datentraeger.belegt / s.datentraeger.gesamt * 100) + " % belegt · " + size(s.datentraeger.gesamt - s.datentraeger.belegt) + " frei");
   return null;
 }
+const logout = async () => { await api("/api/logout", {}).catch(() => {}); stop(); showLogin(); };
 function openStart(query) {
   closeMenus(); shield();
   D.startBtn.classList.add("on");
-  const list = Object.keys(APPS).filter(allowed).sort((a, b) => label(a).localeCompare(label(b), "de"));
+  const container = !!(D.status && D.status.geraet && D.status.geraet.art === "container");
+  const row = (name, text, fn, cls) => { const b = h("button", { class: "srow " + (cls || ""), onclick: fn }, h("span", { class: "sico sm" }, sym(name, 18)), text); if (APPS[name]) b.firstChild.style.setProperty("--tile", APPS[name].tile); else b.firstChild.classList.add("plain"); return b; };
+  const apps = ["uebersicht", "dateien", "fotos", "zeitreise", "papierkorb", "speicher", "usb", "apps", "benutzer", "protokoll", "einstellungen", "konto"].filter(allowed);
+  const list = h("div", { class: "slist" }, apps.map(k => row(k, label(k), () => openHash("#" + (APPS[k].hash || k)))));
+  const logout2 = () => { closeMenus(); logout(); };
+  const foot = h("div", { class: "slist foot" }, row("abmelden", "Abmelden", logout2),
+    isAdmin() ? [row("neu", "Neu starten", () => { closeMenus(); powerAction("neustart", container); }), row("strom", "Herunterfahren", () => { closeMenus(); powerAction("herunterfahren", container); })] : null);
   const results = h("div", { class: "sresults" });
-  const power = h("button", { class: "rbtn", title: "Ein/Aus", "aria-label": "Ein/Aus", onclick: e => { e.stopPropagation(); powerMenu(); } }, sym("strom", 20));
-  const rail = h("div", { class: "srail" }, h("button", { class: "rbtn", title: me.name, "aria-label": "Mein Konto", onclick: () => openHash("#konto") }, sym("konto", 20)),
-    isAdmin() ? h("button", { class: "rbtn", title: "Einstellungen", "aria-label": "Einstellungen", onclick: () => openHash("#einstellungen") }, sym("einstellungen", 20)) : null, h("span", { class: "grow" }), power);
-  const group = (title, keys) => h("div", { class: "sgroup" }, h("div", { class: "sgt" }, title), h("div", { class: "sgrid" }, keys.filter(allowed).map(k => tile(k, k === "speicher" || k === "uebersicht", liveText(k)))));
-  const tiles = h("div", { class: "stiles" }, group("Alltag", ["uebersicht", "dateien", "fotos", "zeitreise", "papierkorb", "konto"]),
-    isAdmin() ? group("System", ["speicher", "usb", "apps", "benutzer", "protokoll", "einstellungen"]) : null);
-  const apps = h("div", { class: "slist", role: "list" }, h("div", { class: "sgt" }, "Alle Apps"), list.map(k => { const b = h("button", { class: "srow", onclick: () => openHash("#" + (APPS[k].hash || k)) }, h("span", { class: "sico sm" }, sym(k, 18)), label(k)); b.firstChild.style.setProperty("--tile", APPS[k].tile); return b; }));
-  const menu = h("div", { class: "start", role: "dialog", "aria-label": "Startmenü" }, rail, apps, tiles, results);
+  const menu = h("div", { class: "start", role: "dialog", "aria-label": "Startmenü" }, list, results, foot);
   D.menu = menu; D.root.append(menu);
   paintResults(query || "");
 }
@@ -295,13 +295,6 @@ function paintResults(q) {
   const hits = Object.keys(APPS).filter(allowed).filter(k => label(k).toLowerCase().includes(low) || APPS[k].t.toLowerCase().includes(low));
   box.replaceChildren(h("div", { class: "sgt" }, "Apps"), hits.length ? hits.map(k => { const b = h("button", { class: "srow", "data-go": "#" + (APPS[k].hash || k), onclick: () => openHash("#" + (APPS[k].hash || k)) }, h("span", { class: "sico sm" }, sym(k, 18)), label(k)); b.firstChild.style.setProperty("--tile", APPS[k].tile); return b; }) : h("div", { class: "muted small pad" }, "Keine App gefunden."),
     h("div", { class: "sgt" }, "Dateien"), h("button", { class: "srow", "data-go": "#suche/" + encodeURIComponent(q.trim()), onclick: () => openHash("#suche/" + encodeURIComponent(q.trim())) }, h("span", { class: "sico sm plain" }, sym("suche", 18)), "In Dateien suchen: „" + q.trim() + "“"));
-}
-function powerMenu() {
-  D.root.querySelectorAll(".powermenu").forEach(n => n.remove());
-  const container = D.status && D.status.geraet && D.status.geraet.art === "container";
-  const item = (name, text, fn) => h("button", { class: "pitem", onclick: () => { closeMenus(); fn(); } }, sym(name, 18), text);
-  D.root.append(h("div", { class: "powermenu", role: "menu" }, item("abmelden", "Abmelden", async () => { await api("/api/logout", {}).catch(() => {}); stop(); showLogin(); }),
-    isAdmin() ? [item("neu", "Neu starten", () => powerAction("neustart", container)), item("strom", "Herunterfahren", () => powerAction("herunterfahren", container))] : null));
 }
 function openActions() {
   const wasOpen = !!D.root.querySelector(".actionc");
@@ -319,7 +312,7 @@ function openActions() {
     h("div", { class: "acq" }, quick("optik", "Einfache Optik", plain, () => { store.set("basalt-einfach", plain ? "0" : "1"); applyPlain(); }),
       quick("vollbild", "Vollbild", !!document.fullscreenElement, () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }),
       quick("desktop", "Desktop zeigen", false, () => { closeMenus(); D.wins.forEach(w => { if (!w.min) minimize(w); }); }),
-      quick("abmelden", "Abmelden", false, async () => { await api("/api/logout", {}).catch(() => {}); stop(); showLogin(); })));
+      quick("abmelden", "Abmelden", false, logout)));
   D.root.append(panel);
   store.set("basalt-meldungen-" + mine(), now); paintBell(true);
 }
@@ -371,7 +364,7 @@ function narrowCheck() {
 }
 function keys(e) {
   if (!alive()) return;
-  if (e.key === "Escape" && D.root.querySelector(".start, .actionc, .powermenu")) { closeMenus(); return; }
+  if (e.key === "Escape" && D.root.querySelector(".start, .actionc")) { closeMenus(); return; }
   if (e.ctrlKey && e.altKey) {
     const map = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "max", ArrowDown: "restore" };
     if (map[e.key]) { e.preventDefault(); arrange(map[e.key]); }
@@ -390,8 +383,8 @@ function onHash() { if (!alive()) return; const hash = location.hash; if (hash &
 
 function desktopStart(session) {
   Object.assign(D, { wins: [], z: 10, active: null, seq: 0, menu: null, status: null, health: null, events: [], timers: [], wizardShown: false });
-  D.startBtn = h("button", { class: "startbtn", title: "Start", "aria-label": "Startmenü", "aria-haspopup": "dialog", onclick: () => { if (D.menu) closeMenus(); else openStart(); } }, h("img", { src: "/icon.png", width: 28, height: 28, alt: "" }));
-  D.searchBox = h("input", { type: "search", placeholder: "Hier suchen", "aria-label": "Suchen", autocomplete: "off", spellcheck: "false",
+  D.startBtn = h("button", { class: "startbtn", title: "Start", "aria-label": "Startmenü", "aria-haspopup": "dialog", onclick: () => { if (D.menu) closeMenus(); else openStart(); } }, h("img", { src: "/icon.png", width: 28, height: 28, alt: "" }), h("span", { class: "sbname" }, "MastiffOS"));
+  D.searchBox = h("input", { type: "search", placeholder: "Suchen", "aria-label": "Suchen", autocomplete: "off", spellcheck: "false",
     oninput: () => { if (!D.menu) openStart(D.searchBox.value); else paintResults(D.searchBox.value); },
     onfocus: () => { if (!D.menu) openStart(D.searchBox.value); },
     onkeydown: e => { if (e.key === "Enter") { const go = D.menu && D.menu.querySelector("[data-go]"); if (go) go.click(); } else if (e.key === "Escape") closeMenus(); } });
@@ -403,8 +396,8 @@ function desktopStart(session) {
   const diskBtn = h("button", { class: "tray", title: "Speicher", "aria-label": "Speicher öffnen", onclick: () => openHash(isAdmin() ? "#speicher" : "#dateien") }, sym("speicher", 18), D.disk);
   D.clockT = h("span", {}); D.clockD = h("span", { class: "cd" });
   const clock = h("button", { class: "clock", title: "Meldungen", onclick: openActions }, D.clockT, D.clockD);
-  const taskbar = h("div", { class: "taskbar" }, D.startBtn, h("label", { class: "tsearch" }, sym("suche", 16), D.searchBox), D.tasks,
-    h("div", { class: "trays" }, D.net, diskBtn, D.bell, clock, h("button", { class: "showdesk", title: "Desktop anzeigen", "aria-label": "Desktop anzeigen", onclick: () => { D.wins.forEach(w => { if (!w.min) minimize(w); }); } })));
+  const taskbar = h("div", { class: "taskbar", role: "banner" }, D.startBtn, D.tasks, h("label", { class: "tsearch" }, sym("suche", 16), D.searchBox),
+    h("div", { class: "trays" }, D.net, diskBtn, D.bell, clock, h("button", { class: "tray", title: "Desktop anzeigen", "aria-label": "Desktop anzeigen", onclick: () => { D.wins.forEach(w => { if (!w.min) minimize(w); }); } }, sym("desktop", 18))));
   D.work = h("div", { class: "work" }, h("div", { class: "snapprev" }));
   const wall = h("div", { class: "wall", "aria-hidden": "true" }, h("div", { class: "ring r1" }), h("div", { class: "ring r2" }), h("div", { class: "ring r3" }), h("img", { class: "wlogo", src: "/logo.png", alt: "" }));
   D.root = h("div", { class: "desktop" }, wall, h("div", { class: "dicons" }, paintIcons()), D.work, taskbar);
