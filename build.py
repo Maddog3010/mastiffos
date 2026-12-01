@@ -20,10 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neue Desktop-Oberfläche im Windows-10-Stil: Fenster, Taskleiste, Startmenü, Meldungen, Logo als Hintergrund",
-         "Mehrere Fenster derselben App (z. B. zwei Dateien-Fenster), Dateien per Ziehen zwischen Fenstern verschieben",
-         "Fenster schnappen links/rechts/oben, Größe ändern, Tastenkürzel Strg+Alt+Pfeile; Fenster werden gemerkt",
-         "Scharfe Vektor-Symbole für 4K, Einfache Optik schaltet Schatten und Animationen ab; auf dem Handy ein Fenster im Vollbild"]
+NOTES = ["Fertige Einrichtung für Proxmox: ein Skript legt die MastiffOS-VM an und installiert alles beim ersten Start",
+         "Fertige Einrichtung für Raspberry Pi: SD-Karte mit dem Imager beschreiben, Skript ausführen, einschalten",
+         "Zufallspasswort für die erste Anmeldung, Adresse und Passwort erscheinen auf dem Bildschirm",
+         "Noch nicht: fertiges Image zum Herunterladen (die Skripte laden Debian beziehungsweise Raspberry Pi OS selbst)"]
 
 
 def keep(info):

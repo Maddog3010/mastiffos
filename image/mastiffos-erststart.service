@@ -1,0 +1,17 @@
+[Unit]
+Description=MastiffOS Ersteinrichtung
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=!/var/lib/mastiffos-erststart.fertig
+StartLimitIntervalSec=1800
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mastiffos-erststart
+TimeoutStartSec=1500
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=multi-user.target

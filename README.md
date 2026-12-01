@@ -400,6 +400,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.12.0** ✅ | Proxmox-VM und Raspberry-Pi-Karte mit einem Skript vorbereiten (Ersteinrichtung beim ersten Start) |
 | **0.11.0** ✅ | Desktop-Oberfläche (Windows-10-Stil) mit Fenstern, Taskleiste, Startmenü und Ultra-HD-Optik |
 | **0.10.0** ✅ | Speicher-Pool (btrfs, Einzelplatte oder Spiegel) einrichten und prüfen |
 | **0.9.0** ✅ | Einrichtungsassistent, Rechnername und Zeitzone (weiter: Image, Speicher-Manager, weitere Dienste) |
