@@ -144,6 +144,7 @@ install -m 644 -o root -g root "$SRC/update.pub" /etc/basalt/update.pub
 [ -d "$STATE/update" ] || runuser -u basalt -- mkdir -m 700 "$STATE/update"
 [ -d "$STATE/strom-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/strom-auftrag"
 [ -d "$STATE/zusatz-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/zusatz-auftrag"
+[ -d "$STATE/netz-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/netz-auftrag"
 [ -d "$STATE/usb-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/usb-auftrag"
 
 # Ein Update fasst deine Dateien nicht an, auch nicht bei fehlendem Datenlaufwerk.
@@ -172,6 +173,10 @@ prepare_data() {
 }
 as_basalt() { runuser -u basalt -- "$@"; }
 if [ "$UPDATE" -eq 0 ]; then prepare_data; fi
+# Nur frische Installationen zeigen den Einrichtungsassistenten von selbst.
+if [ "$UPDATE" -eq 0 ] && [ ! -e "$STATE/einrichtung.json" ]; then
+  echo '{"offen": true}' | as_basalt tee "$STATE/einrichtung.json" >/dev/null
+fi
 
 if [ -n "$PW" ]; then
   say "Passwort setzen"
@@ -216,6 +221,7 @@ systemctl enable --now smbd
 systemctl enable --now basalt-freigaben.path
 systemctl enable --now basalt-update.path
 systemctl enable --now basalt-power.path
+systemctl enable --now basalt-netz.path
 systemctl enable --now basalt-usb.path
 systemctl enable --now basalt-zusatz.path
 systemctl enable --now basalt-platten.path basalt-platten.timer

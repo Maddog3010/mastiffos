@@ -445,7 +445,7 @@ function waitForUpdate(version, previous) {
   const poll = setInterval(check, 1500);
 }
 async function settings(token) {
-  const [u, status, sec, mail] = await Promise.all([api("/api/updates"), api("/api/status"), api("/api/security"), api("/api/mail")]);
+  const [u, status, sec, mail, netz] = await Promise.all([api("/api/updates"), api("/api/status"), api("/api/security"), api("/api/mail"), api("/api/netz").catch(() => null)]);
   if (token !== view) return;
   deviceBox(status);
   // kein accept-Filter: auf iPad und iPhone wäre die .sh-Datei sonst ausgegraut; der Server prüft die Signatur
@@ -505,6 +505,9 @@ async function settings(token) {
     card("w2", "Updates", h("span", { class: "muted small" }, "installiert: MastiffOS " + u.installiert), last, ready, found,
       auto, h("div", { class: "actions left" }, searchButton, choose, picker, h("button", { class: "btn", onclick: how }, "Wie funktioniert das?")), message),
     card("w1", "System", null, kv("Rechnername", status.hostname), kv("Adresse", status.adresse || "–"), kv("Modell", status.geraet.name), kv("Version", status.version),
+      netz ? kv("Zeitzone", netz.zeitzone || "–") : null,
+      netz ? h("div", { class: "actions left" }, h("button", { class: "btn", onclick: () => netzDialog(netz, () => setTimeout(route, 4000)) }, "Name und Zeit ändern"),
+        h("button", { class: "btn", onclick: () => wizard(status) }, "Einrichtungsassistent")) : null,
       h("a", { class: "small", href: "#konto" }, "Eigenes Passwort ändern"),
       h("div", { class: "muted small" }, "Passwort des Hauptadministrators vergessen: auf dem Server „basalt-passwort“ ausführen."))),
     h("div", { class: "row quad" }, securityCard(sec), backupCard(), powerCard(status), mailCard(mail)));
@@ -1899,6 +1902,107 @@ function icloudWizard(cloud) {
 }
 
 // ---------- Wegweiser ----------
+// ---------- Einrichtungsassistent, Rechnername und Zeitzone ----------
+function netzDialog(n, done) {
+  const fields = [];
+  if (n.name_aenderbar) fields.push({ key: "rechnername", label: "Rechnername", value: n.rechnername, max: 32 });
+  fields.push({ key: "zeitzone", label: "Zeitzone", options: n.zonen.map(z => [z, z]), value: n.zeitzone || "Europe/Berlin" });
+  fields.push({ key: "passwort", label: "Dein Passwort", type: "password", auto: "current-password" });
+  askForm({ title: "Name und Zeitzone ändern",
+    text: n.name_aenderbar ? "Ein neuer Rechnername startet die Oberfläche neu und erzeugt ein neues Zertifikat: Geräte müssen ihm danach noch einmal vertrauen." : "Im Container ändert man den Namen in Proxmox (Container → Optionen → Hostname).",
+    fields, confirm: "Speichern", action: async v => {
+      const r = await api("/api/netz/aendern", { rechnername: v.rechnername, zeitzone: v.zeitzone, passwort: v.passwort });
+      if (r.neustart_dienst) info("Name wird geändert", h("p", {}, "MastiffOS startet gleich neu. Öffne danach „" + v.rechnername + ".local“ oder die Adresse " + (n.adresse || "des Geräts") + " und vertraue dem neuen Zertifikat."));
+      else toast("Zeitzone wird geändert.");
+      if (done) done();
+    } });
+}
+async function wizard(status) {
+  let n;
+  try { n = await api("/api/netz"); } catch (error) { return; }
+  let browserZone = null;
+  try { browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (error) { /* ältere Browser */ }
+  const st = { i: 0, name: n.rechnername, zone: n.zeitzone || (n.zonen.includes(browserZone) ? browserZone : "Europe/Berlin") };
+  const STEPS = ["Willkommen", "Name", "Zeit", "Netzwerk", "Speicher", "Fertig"];
+  const box = h("div", { class: "card wizard" });
+  const overlay = h("div", { class: "overlay", role: "dialog", "aria-label": "Einrichtung" }, box);
+  document.body.append(overlay);
+  const nav = (back, next, nextText) => h("div", { class: "actions" }, back ? h("button", { class: "btn", onclick: () => { st.i--; render(); } }, "Zurück") : h("span"),
+    h("button", { class: "btn primary", onclick: next }, nextText || "Weiter"));
+  const go = () => { st.i++; render(); };
+  const dots = () => h("div", { class: "wsteps", "aria-hidden": "true" }, STEPS.map((_, k) => h("span", { class: k <= st.i ? "on" : "" })));
+  const clock = () => { try { return new Date(n.zeit * 1000).toLocaleString("de-DE", { timeZone: st.zone, dateStyle: "medium", timeStyle: "short" }); } catch (error) { return "–"; } };
+  const names = () => st.name || n.rechnername;
+  function render() {
+    const parts = [dots(), h("div", { class: "kicker" }, "Schritt " + (st.i + 1) + " von " + STEPS.length + " · " + STEPS[st.i])];
+    if (st.i === 0) {
+      parts.push(h("h2", {}, "Willkommen bei MastiffOS"),
+        h("p", { class: "muted" }, "In wenigen Schritten ist dein NAS startklar. Jeden Schritt kannst du überspringen und später in den Einstellungen nachholen."),
+        h("div", { class: "actions" }, h("button", { class: "btn", onclick: async () => { try { await api("/api/einrichtung/fertig", {}); } catch (error) { report(error); } overlay.remove(); } }, "Nicht mehr anzeigen"),
+          h("button", { class: "btn", onclick: () => overlay.remove() }, "Später"), h("button", { class: "btn primary", onclick: go }, "Los geht’s")));
+    } else if (st.i === 1) {
+      const input = h("input", { class: "field", maxlength: 32, value: st.name, autocomplete: "off", disabled: !n.name_aenderbar });
+      input.addEventListener("input", () => { st.name = input.value.trim().toLowerCase(); });
+      parts.push(h("h2", {}, "Wie soll dein NAS heißen?"),
+        h("p", { class: "muted" }, n.name_aenderbar ? "Unter diesem Namen findest du es im Netzwerk. Nur Kleinbuchstaben, Ziffern und Bindestriche. Ändern kostet später einen Neustart der Oberfläche und ein neues Zertifikat." : "Dieses NAS läuft als Container. Den Namen ändert man in Proxmox (Container → Optionen → Hostname)."),
+        h("label", { class: "label" }, h("span", {}, "Rechnername"), input), message(), nav(true, () => {
+          if (n.name_aenderbar && st.name !== n.rechnername && !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(st.name)) { message("Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten."); return; }
+          go();
+        }));
+    } else if (st.i === 2) {
+      const select = h("select", { class: "field" }, n.zonen.map(z => h("option", { value: z, selected: z === st.zone }, z)));
+      const shown = h("div", { class: "muted small" });
+      const paint = () => { shown.textContent = "Dann ist es jetzt: " + clock() + (n.uhr_synchron === false ? " (Die Uhr des Geräts ist noch nicht abgeglichen.)" : ""); };
+      select.addEventListener("change", () => { st.zone = select.value; paint(); });
+      paint();
+      parts.push(h("h2", {}, "In welcher Zeitzone steht das NAS?"), h("p", { class: "muted" }, "Sie bestimmt Zeitstempel, Schnappschüsse und Prüfzeiten."),
+        h("label", { class: "label" }, h("span", {}, "Zeitzone"), select), shown,
+        browserZone && browserZone !== st.zone && n.zonen.includes(browserZone) ? h("button", { class: "btn", onclick: () => { st.zone = browserZone; render(); } }, "Wie dein Browser: " + browserZone) : null,
+        nav(true, go));
+    } else if (st.i === 3) {
+      const base = names() + ".local";
+      parts.push(h("h2", {}, "So erreichst du dein NAS"), h("p", { class: "muted" }, "Das sind die Wege von Windows, Mac und Browser."),
+        kv("Adresse", n.adresse || "–"), kv("Browser", "https://" + base + ":" + (location.port || "443")), kv("Windows", "\\\\" + names()), kv("Mac", "smb://" + names()),
+        kv("DNS", n.dns.length ? n.dns.join(", ") : "–"),
+        h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tipp: Reserviere im Router eine feste Adresse für dieses Gerät. Eine feste Adresse stellt MastiffOS später selbst ein.")),
+        nav(true, go));
+    } else if (st.i === 4) {
+      const d = status.datentraeger;
+      parts.push(h("h2", {}, "Wo liegen deine Dateien?"));
+      if (!status.datentraeger_da || !d) parts.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Der Datenordner ist nicht erreichbar. Prüfe das Datenlaufwerk.")));
+      else {
+        parts.push(kv("Frei", size(d.frei) + " von " + size(d.gesamt)), kv("Ort", d.eigenes ? "Eigenes Datenlaufwerk" : "Systemlaufwerk"));
+        if (!d.eigenes) parts.push(h("div", { class: "banner" }, icon("alert"), h("span", {}, "Deine Dateien liegen auf dem Systemlaufwerk. Für den Alltag besser: ein eigenes Datenlaufwerk.")));
+      }
+      parts.push(h("p", { class: "muted small" }, "Datenträger formatieren und Spiegel einrichten kommt in einer späteren Version."), nav(true, go));
+    } else {
+      const changes = [];
+      if (n.name_aenderbar && st.name && st.name !== n.rechnername) changes.push("Rechnername: " + st.name);
+      if (st.zone && st.zone !== n.zeitzone) changes.push("Zeitzone: " + st.zone);
+      const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", maxlength: 1024 });
+      const finish = async () => {
+        message("");
+        try {
+          if (changes.length) await api("/api/netz/aendern", { rechnername: n.name_aenderbar && st.name !== n.rechnername ? st.name : undefined, zeitzone: st.zone !== n.zeitzone ? st.zone : undefined, passwort: pw.value });
+          await api("/api/einrichtung/fertig", {});
+          overlay.remove();
+          if (changes.some(c => c.startsWith("Rechnername"))) info("Name wird geändert", h("p", {}, "MastiffOS startet gleich neu. Öffne danach „" + st.name + ".local“ oder " + (n.adresse || "die Adresse des Geräts") + " und vertraue dem neuen Zertifikat."));
+          else route();
+        } catch (error) { message(error.message); }
+      };
+      parts.push(h("h2", {}, "Fast geschafft"), changes.length ? h("div", {}, h("p", { class: "muted" }, "Diese Änderungen werden jetzt übernommen:"), h("ul", { class: "limits" }, changes.map(c => h("li", {}, c))),
+        h("label", { class: "label" }, h("span", {}, "Zur Bestätigung dein Passwort"), pw)) : h("p", { class: "muted" }, "Es gibt nichts zu ändern."),
+        h("p", { class: "muted" }, "Als Nächstes lohnt sich:"), h("ul", { class: "limits" }, h("li", {}, h("a", { href: "#benutzer", onclick: () => overlay.remove() }, "Benutzer anlegen")),
+          h("li", {}, h("a", { href: "#dateien", onclick: () => overlay.remove() }, "Dateien hochladen und Freigaben prüfen")),
+          h("li", {}, h("a", { href: "#einstellungen", onclick: () => overlay.remove() }, "Sicherung und E-Mail-Meldungen einrichten"))),
+        message(), nav(true, finish, "Einrichtung abschließen"));
+    }
+    box.replaceChildren(...parts.filter(Boolean));
+  }
+  const errorBox = h("div", { class: "error", role: "alert" });
+  function message(text) { if (text === undefined) return errorBox; errorBox.textContent = text; return errorBox; }
+  render();
+}
 async function route() {
   if (!main || !main.isConnected) return;
   const token = ++view; clearInterval(timer); current = "";
@@ -1939,7 +2043,7 @@ async function start() {
     if (!session.angemeldet) return showLogin();
     me = { name: session.benutzer, rolle: session.rolle };
     buildShell();
-    api(isAdmin() ? "/api/status" : "/api/home").then(deviceBox).catch(() => {});
+    api(isAdmin() ? "/api/status" : "/api/home").then(s => { deviceBox(s); if (isAdmin() && s.einrichtung_offen) wizard(s); }).catch(() => {});
     route();
   } catch (error) { app.textContent = error.message; }
 }
