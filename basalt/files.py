@@ -1,6 +1,7 @@
 """Alle Zugriffe auf den Datenordner laufen über diese Klasse."""
 import json
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -59,6 +60,7 @@ class Store:
     def __init__(self, root):
         self.root = os.path.abspath(root)
         self._lock = threading.Lock()
+        self._active_parts = set()
 
     # ---- Grundlagen -------------------------------------------------
     def available(self):
@@ -147,6 +149,99 @@ class Store:
     def free_bytes(self):
         info = os.statvfs(self.root)
         return info.f_bavail * info.f_frsize
+
+    PART_RE = re.compile(r"^[0-9a-f]{8,40}$")
+    PART_STALE = 7 * 86400
+
+    def _part_path(self, folder, ident):
+        if not self.PART_RE.match(ident or ""):
+            raise FileError("Ungültige Übertragungs-Kennung.")
+        return os.path.join(folder, ".teil-" + ident)
+
+    def conflicts(self, rels, target_rel):
+        """Namen aus rels, die im Zielordner schon vorkommen (außer dem Eintrag selbst)."""
+        folder = self._directory(target_rel)
+        result = []
+        for rel in rels:
+            name = rel.rsplit("/", 1)[-1]
+            if os.path.lexists(os.path.join(folder, name)) and os.path.join(folder, name) != self.resolve(rel):
+                result.append(name)
+        return result
+
+    def stamp(self, rel):
+        """Kennzahl, die sich ändert, wenn im Ordner etwas hinzukommt, wegfällt oder umbenannt wird."""
+        try:
+            return str(os.stat(self._directory(rel)).st_mtime_ns)
+        except OSError:
+            return "0"
+
+    def part_size(self, rel, ident):
+        """Wie viele Bytes einer angefangenen Übertragung schon da sind (0 = nichts)."""
+        part = self._part_path(self._directory(rel), ident)
+        try:
+            return os.stat(part).st_size
+        except OSError:
+            return 0
+
+    def save_part(self, rel, name, ident, offset, total, stream, length):
+        """Ein Stück einer großen Datei anhängen. Das erste Stück (offset 0) beginnt neu, jedes weitere muss genau
+        an der bisherigen Größe anschließen. Mit dem letzten Stück wird die Datei unter freiem Namen abgelegt."""
+        folder = self._directory(rel)
+        name = clean_upload_name(name)
+        part = self._part_path(folder, ident)
+        if total <= 0 or offset < 0 or length < 0 or offset + length > total:
+            raise FileError("Ungültige Angaben zur Übertragung.")
+        with self._lock:
+            if ident in self._active_parts:
+                raise FileError("Diese Übertragung läuft schon.", 409)
+            self._active_parts.add(ident)
+        try:
+            have = self.part_size(rel, ident)
+            if offset == 0:
+                if total > self.free_bytes() - RESERVE:
+                    raise FileError("Nicht genug freier Speicher.", 507)
+                have = 0
+                self._clean_parts(folder)
+            elif have != offset:
+                raise FileError("Die Übertragung passt nicht mehr (schon %d Bytes da)." % have, 409)
+            flags = os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if offset == 0 else 0)
+            try:
+                fd = os.open(part, flags, 0o660)
+                with os.fdopen(fd, "r+b" if offset else "wb") as handle:
+                    handle.seek(offset)
+                    left = length
+                    while left:
+                        block = stream.read(min(CHUNK, left))
+                        if not block:
+                            raise FileError("Die Übertragung wurde abgebrochen.")
+                        handle.write(block)
+                        left -= len(block)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                size = os.stat(part).st_size
+                if size == total:
+                    with self._lock:
+                        final = self._free_name(folder, name)
+                        os.rename(part, os.path.join(folder, final))
+                    return {"fertig": True, "name": final, "groesse": total}
+                return {"fertig": False, "groesse": size}
+            except PermissionError:
+                raise FileError("Keine Schreibrechte in diesem Ordner.", 403) from None
+            except OSError as error:
+                raise FileError("Speichern fehlgeschlagen: %s" % error.strerror, 500) from None
+        finally:
+            with self._lock:
+                self._active_parts.discard(ident)
+
+    def _clean_parts(self, folder):
+        """Räumt angefangene Übertragungen weg, die seit einer Woche nicht weitergingen."""
+        now = time.time()
+        try:
+            for item in os.scandir(folder):
+                if item.name.startswith(".teil-") and now - item.stat().st_mtime > self.PART_STALE:
+                    os.unlink(item.path)
+        except OSError:
+            pass
 
     def save_upload(self, rel, name, stream, length):
         """Erst in eine Zwischendatei schreiben, dann umbenennen. Überschreibt nie."""
@@ -322,6 +417,70 @@ class Store:
                         if progress:
                             progress(len(block))
             os.chmod(target, 0o660)
+
+    def zip_make(self, rels, folder_rel, progress=None, cancelled=None):
+        """Packt die Pfade als ZIP-Datei in den Ordner (ohne Komprimierung). Gibt den neuen Pfad zurück.
+        Geschrieben wird erst in eine versteckte Datei, dann umbenannt; bei Abbruch bleibt nichts liegen."""
+        folder = self._directory(folder_rel)
+        sources = []
+        for rel in rels:
+            path = self.resolve(rel)
+            if path == self.root:
+                raise FileError("Der Hauptordner lässt sich nicht packen.")
+            sources.append(path)
+        count = total = 0
+        for path in sources:
+            c, b = self._walk_copy(path)
+            count += c
+            total += b
+        if total > self.free_bytes() - RESERVE:
+            raise FileError("Nicht genug freier Speicher.", 507)
+        base_name = os.path.basename(sources[0]) if len(sources) == 1 else "Archiv"
+        temp = os.path.join(folder, ".zip-%d-%d.tmp" % (os.getpid(), int(time.time() * 1000)))
+        try:
+            with zipfile.ZipFile(temp, "w", zipfile.ZIP_STORED, allowZip64=True) as archive:
+                for path in sources:
+                    base = os.path.dirname(path)
+                    stack = [path]
+                    while stack:
+                        current = stack.pop()
+                        info = os.lstat(current)
+                        if stat.S_ISLNK(info.st_mode):
+                            continue
+                        arcname = os.path.relpath(current, base)
+                        if stat.S_ISDIR(info.st_mode):
+                            archive.writestr(arcname + "/", b"")
+                            with os.scandir(current) as items:
+                                stack.extend(sorted((os.path.join(current, i.name) for i in items if not i.name.startswith(".")), reverse=True))
+                        elif stat.S_ISREG(info.st_mode):
+                            try:
+                                src = open(current, "rb")
+                            except PermissionError:
+                                continue
+                            with src, archive.open(zipfile.ZipInfo.from_file(current, arcname), "w", force_zip64=True) as dst:
+                                while True:
+                                    if cancelled and cancelled():
+                                        raise FileError("Abgebrochen.", 499)
+                                    block = src.read(CHUNK)
+                                    if not block:
+                                        break
+                                    dst.write(block)
+                                    if progress:
+                                        progress(len(block))
+            with self._lock:
+                name = self._free_name(folder, base_name + ".zip")
+                target = os.path.join(folder, name)
+                os.replace(temp, target)
+            os.chmod(target, 0o660)
+        except BaseException as error:
+            try:
+                os.remove(temp)
+            except OSError:
+                pass
+            if isinstance(error, OSError):
+                raise FileError("Packen fehlgeschlagen: %s" % (error.strerror or "Fehler")) from None
+            raise
+        return os.path.relpath(target, self.root)
 
     def zip_to(self, rels, out):
         """Schreibt die Pfade als ZIP (ohne Komprimierung, schont den Prozessor) in einen Strom. Ohne Verknüpfungen."""

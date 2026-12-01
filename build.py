@@ -20,10 +20,12 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Suchindex: Überall suchen in Sekundenbruchteilen, im Hintergrund aufgebaut und alle 6 Stunden erneuert",
-         "Suche mit Filtern (Bilder, Videos, Musik, Dokumente, Archive, Ordner) und wahlweise nur im aktuellen Ordner",
-         "Kopieren läuft im Hintergrund mit Fortschritt und Abbrechen; die Oberfläche bleibt frei",
-         "Administratoren können den Suchindex auf der Suchseite neu aufbauen"]
+NOTES = ["Aufträge: Als ZIP-Datei packen läuft im Hintergrund mit Fortschritt und Abbrechen",
+         "Kopieren fragt bei gleichen Namen: beide behalten, überspringen oder ersetzen (das Alte kommt in den Papierkorb)",
+         "Große Dateien werden in Stücken hochgeladen und gehen nach einem Abbruch an der letzten Stelle weiter",
+         "Die Ordneransicht aktualisiert sich selbst, wenn sich etwas ändert",
+         "Lasso mit der Maus, Favoriten mit dem Stern, Umbenennen rückgängig",
+         "Neues, schärferes Logo (1024 px) und Symbol"]
 
 
 def keep(info):

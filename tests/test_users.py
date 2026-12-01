@@ -376,9 +376,9 @@ class PermissionTests(unittest.TestCase):
                 self.assertEqual(self.call("POST", path, {})[0].status, 403, path)
         self.assertEqual(server.USER_GET, {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/zip",
                                            "/api/zeitreise/freigaben", "/api/zeitreise/punkte", "/api/zeitreise/ordner",
-                                           "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege"})
+                                           "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege", "/api/upload/stand"})
         self.assertEqual(server.USER_POST, {"/api/upload", "/api/folder", "/api/rename", "/api/delete", "/api/delete-many", "/api/move", "/api/copy", "/api/trash/restore",
-                                            "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen"})
+                                            "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen", "/api/zippen", "/api/upload/teil", "/api/kopieren/pruefen"})
 
     def test_sees_only_own_shares(self):
         home = self.get("/api/home")

@@ -51,9 +51,9 @@ ROLE_TEXT = {"admin": "Administrator", "benutzer": "Benutzer"}
 CA_PATH = "/mastiffos-zertifikat.crt"        # öffentlich: nur das Zertifikat der Zertifizierungsstelle
 # Nur das dürfen normale Benutzer. Alles andere ist Administratoren vorbehalten.
 USER_GET = {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/zip", "/api/zeitreise/freigaben",
-            "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege"}
+            "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege", "/api/upload/stand"}
 USER_POST = {"/api/upload", "/api/folder", "/api/rename", "/api/delete", "/api/delete-many", "/api/move", "/api/copy", "/api/trash/restore",
-             "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen"}
+             "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen", "/api/zippen", "/api/upload/teil", "/api/kopieren/pruefen"}
 
 
 def _percent(part, whole):
@@ -241,7 +241,8 @@ class App:
     # ---- Hintergrundarbeit: Verlauf festhalten, Platten und Zeitreise beobachten ----
     def _auftrag_fertig(self, job):
         self.dirty = True
-        text = {"fertig": "kopiert", "abgebrochen": "Kopieren abgebrochen", "fehler": "Kopieren fehlgeschlagen"}[job["zustand"]]
+        word = "Packen" if job["art"] == "packen" else "Kopieren"
+        text = {"fertig": "gepackt" if job["art"] == "packen" else "kopiert", "abgebrochen": word + " abgebrochen", "fehler": word + " fehlgeschlagen"}[job["zustand"]]
         self.events.add("aenderung" if job["zustand"] == "fertig" else "warnung",
                         "%s: %s%s" % (job["titel"], text, " (" + job["fehler"] + ")" if job["fehler"] and job["zustand"] == "fehler" else ""),
                         user=job["benutzer"])
@@ -570,6 +571,10 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/files":
             rel = query.get("pfad", "")
             top = not rel.strip("/")
+            if query.get("stand") == "1" and not top:
+                access.require(rel)
+                self.json({"stand": app.store.stamp(rel)})
+                return
             if top and not access.admin:       # nur die eigenen Freigaben zeigen
                 mine = dict(access.visible())
                 entries = [e for e in app.store.listdir("") if e["ordner"] and e["name"] in mine]
@@ -577,6 +582,10 @@ class Handler(BaseHTTPRequestHandler):
                 access.require(rel)
                 entries = app.store.listdir(rel)
             self.json(file_page(entries, query, access.level(rel) or "lesen"))
+        elif path == "/api/upload/stand":
+            rel = query.get("pfad", "")
+            access.require(rel, write=True)
+            self.json({"groesse": app.store.part_size(rel, query.get("id", ""))})
         elif path == "/api/auftraege":
             self.json({"auftraege": app.auftraege.listing(access.name, access.admin)})
         elif path == "/api/search":
@@ -776,6 +785,18 @@ class Handler(BaseHTTPRequestHandler):
             app.dirty = True
             self.json({"name": final})
             return
+        if path == "/api/upload/teil":
+            rel = query.get("pfad", "")
+            access.require(rel, write=True)
+            try:
+                offset, total = int(query.get("offset", "")), int(query.get("gesamt", ""))
+            except ValueError:
+                raise FileError("Ungültige Angaben zur Übertragung.") from None
+            result = app.store.save_part(rel, query.get("name", ""), query.get("id", ""), offset, total, self.rfile, self._length())
+            if result["fertig"]:
+                app.dirty = True
+            self.json(result)
+            return
         if path == "/api/updates/upload":
             self.json(app.updates.save(self.rfile, self._length()))
             return
@@ -836,7 +857,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.audit("%d Element(e) in den Papierkorb gelegt" % len(rels), user=access.name)
                 result = {"ok": True, "ids": ids}
             elif path == "/api/copy" and data.get("hintergrund"):
-                ident = app.auftraege.copy(access.name, rels, target)
+                mode = data.get("konflikt") if data.get("konflikt") in ("beide", "ueberspringen", "ersetzen") else "beide"
+                ident = app.auftraege.copy(access.name, rels, target, mode=mode)
                 self.audit("Kopieren im Hintergrund gestartet (%d Element(e))" % len(rels), user=access.name)
                 result = {"ok": True, "auftrag": ident}
             else:
@@ -845,6 +867,24 @@ class Handler(BaseHTTPRequestHandler):
                 result = {"ok": True, "neu": done}
             app.dirty = True
             self.json(result)
+            return
+        if path == "/api/kopieren/pruefen":
+            rels = self._paths(data.get("pfade"))
+            target = self._text(data, "ziel").strip("/")
+            access.require(target, write=True)
+            for rel in rels:
+                access.require(rel, inside=True)
+            self.json({"konflikte": app.store.conflicts(rels, target)})
+            return
+        if path == "/api/zippen":
+            rels = self._paths(data.get("pfade"))
+            target = self._text(data, "ziel").strip("/")
+            access.require(target, write=True)
+            for rel in rels:
+                access.require(rel, inside=True)
+            ident = app.auftraege.copy(access.name, rels, target, art="packen")
+            self.audit("Packen im Hintergrund gestartet (%d Element(e))" % len(rels), user=access.name)
+            self.json({"ok": True, "auftrag": ident})
             return
         if path == "/api/auftraege/abbrechen":
             if not app.auftraege.cancel(self._text(data, "id"), access.name, access.admin):
