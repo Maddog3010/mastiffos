@@ -442,12 +442,13 @@ function poolDialog(p, reload) {
   preselect();
   const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", maxlength: 1024, required: true });
   const sure = h("input", { type: "checkbox" });
+  const move = h("input", { type: "checkbox", checked: true });
   const ok = h("button", { class: "btn danger", type: "submit" }, "Pool einrichten");
   const dialog = h("dialog", { "aria-label": "Pool einrichten" });
   dialog.append(h("form", { onsubmit: async event => {
     event.preventDefault(); message.textContent = ""; ok.disabled = true;
     try {
-      await api("/api/pool/einrichten", { modus: mode, laufwerke: boxes.filter(b => b.checked).map(b => b.value), verstanden: sure.checked, passwort: pw.value });
+      await api("/api/pool/einrichten", { modus: mode, laufwerke: boxes.filter(b => b.checked).map(b => b.value), verschieben: !!p.verschieben_moeglich && move.checked, verstanden: sure.checked, passwort: pw.value });
       dialog.close();
       info("Pool wird eingerichtet", h("p", {}, "Die Laufwerke werden formatiert. Das dauert einen Moment, danach startet die Oberfläche kurz neu."));
       setTimeout(reload, 8000); setTimeout(reload, 20000);
@@ -456,6 +457,7 @@ function poolDialog(p, reload) {
     h("p", { class: "muted" }, "Der Pool wird dein Datenlaufwerk. Alle Daten auf den gewählten Laufwerken werden gelöscht."),
     h("div", { class: "choices" }, modes.map(([value, label, hint], i) => h("label", { class: "choice-row" }, radios[i], h("span", {}, h("b", {}, label), h("br"), h("span", { class: "muted small" }, hint))))),
     h("div", { class: "label" }, h("span", {}, "Laufwerke"), free.map((d, i) => h("label", { class: "choice-row" }, boxes[i], h("span", {}, h("b", {}, "/dev/" + d.name), " · " + size(d.groesse) + " · " + (d.modell || d.art))))),
+    p.verschieben_moeglich ? h("label", { class: "choice-row" }, move, h("span", {}, h("b", {}, "Vorhandene Dateien auf den Pool kopieren"), h("br"), h("span", { class: "muted small" }, "Freigaben und Anmeldung sind währenddessen kurz nicht erreichbar. Klappt das Kopieren nicht, bleibt alles wie es war."))) : null,
     h("label", { class: "choice-row" }, sure, h("span", {}, "Ich weiß, dass alle Daten auf diesen Laufwerken gelöscht werden.")),
     h("label", { class: "label" }, h("span", {}, "Zur Bestätigung dein Passwort"), pw), message,
     h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"), ok)));
@@ -516,13 +518,14 @@ function poolCard(p, reload) {
       h("button", { class: "btn", disabled: !p.aendern_moeglich, title: p.aendern_grund || "", onclick: () => poolChangeDialog(p, reload, false) }, "Laufwerk hinzufügen …"),
       h("button", { class: "btn", disabled: !p.aendern_moeglich, title: p.aendern_grund || "", onclick: () => poolChangeDialog(p, reload, true) }, "Laufwerk ersetzen …")),
       p.aendern_grund ? h("p", { class: "muted small" }, p.aendern_grund) : null,
-      h("p", { class: "muted small" }, "Speichergrenzen und das Verschieben vorhandener Daten folgen in einer späteren Version."));
+      h("p", { class: "muted small" }, "Speichergrenzen folgen in einer späteren Version."));
     return card("", "Speicher-Pool", h("span", { class: "tag " + level }, text), body);
   }
   const free = p.laufwerke.filter(d => d.zustand === "frei");
   body.push(h("p", { class: "muted" }, free.length ? "Freie, leere Laufwerke: " + free.map(d => "/dev/" + d.name + " (" + size(d.groesse) + ")").join(", ") + "." : "Keine freien Laufwerke gefunden."));
-  if (p.grund) body.push(h("div", { class: "muted small" }, p.grund));
-  body.push(h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: !p.einrichten_moeglich, onclick: () => poolDialog(p, reload) }, "Pool einrichten …")));
+  if (p.grund && !p.verschieben_moeglich) body.push(h("div", { class: "muted small" }, p.grund));
+  if (p.verschieben_moeglich) body.push(h("div", { class: "muted small" }, "Im Datenordner liegen schon Dateien. Beim Einrichten können sie auf den Pool kopiert werden."));
+  body.push(h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: !(p.einrichten_moeglich || p.verschieben_moeglich), onclick: () => poolDialog(p, reload) }, "Pool einrichten …")));
   return card("", "Speicher-Pool", h("span", { class: "muted small" }, "noch keiner"), body);
 }
 

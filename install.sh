@@ -109,6 +109,10 @@ if [ "$UPDATE" -eq 0 ] && ! command -v mkfs.btrfs >/dev/null; then
   timeout 120 env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends btrfs-progs >/dev/null 2>&1 ||
     warn "btrfs-progs fehlt. Der Pool-Assistent geht erst damit. Nachholen: sudo apt install btrfs-progs"
 fi
+if ! command -v rsync >/dev/null; then
+  timeout 120 env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rsync >/dev/null 2>&1 ||
+    warn "rsync fehlt. Ohne geht das Verschieben vorhandener Daten auf den Pool nicht. Nachholen: sudo apt install rsync"
+fi
 
 # Für die Update-Suche (HTTPS). Fehlt das Netz, läuft alles andere trotzdem.
 if [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then

@@ -74,6 +74,8 @@ class Fake:
             return cp(self.replace)
         if args[:2] == ["btrfs", "device"] and args[2] == "add" or args[:2] == ["btrfs", "replace"] and args[2] == "start":
             return cp("", 1 if args[2] in self.fail else 0)
+        if name == "rsync":
+            return cp("", 1 if "rsync" in self.fail else 0)
         if name == "mkfs.btrfs":
             return cp("", self.mkfs)
         if name == "blkid":
@@ -272,6 +274,70 @@ REPLACE_RUN = "Started on 1.Dec 10:00:00, finished on 1.Dec 10:30:00, 0 write er
 REPLACE_BUSY = "12.5% done, 0 write errs, 0 uncorr. read errs\n"
 
 
+class MoveTests(unittest.TestCase):
+    setUp = ApplyTests.setUp
+    put = ApplyTests.put
+    apply = ApplyTests.apply
+    result = ApplyTests.result
+
+    def setUp(self):
+        ApplyTests.setUp(self)
+        with open(os.path.join(self.cfg["data_dir"], "wichtig.txt"), "w") as handle:
+            handle.write("x" * 1000)
+        self.job = {"art": "einrichten", "modus": "einzeln", "geraete": ["sdb"], "verschieben": True}
+
+    def test_move_copies_then_mounts(self):
+        fake = Fake()
+        self.put(self.job)
+        self.apply(fake)
+        self.assertTrue(self.result()["ok"], self.result())
+        order = [c[0] for c in fake.calls if c[0] in ("mkfs.btrfs", "mount", "rsync", "umount")]
+        self.assertEqual(order, ["mkfs.btrfs", "mount", "rsync", "umount", "mount"])
+        copy = fake.ran("rsync")[0]
+        self.assertTrue(copy[-2].endswith("/") and copy[-1].endswith("pool-neu/"))
+        stops = [c[2] for c in fake.calls if c[:2] == ["systemctl", "stop"]]
+        self.assertIn("smbd", stops)
+        self.assertIn("kopiert", self.result()["meldung"])
+        self.assertTrue(os.path.exists(os.path.join(self.cfg["data_dir"], "wichtig.txt")))
+
+    def test_failed_copy_keeps_everything(self):
+        fake = Fake(fail=("rsync",))
+        self.put(self.job)
+        self.apply(fake)
+        self.assertFalse(self.result()["ok"])
+        with open(self.fstab) as handle:
+            self.assertNotIn("btrfs", handle.read())
+        starts = [c[2] for c in fake.calls if c[:2] == ["systemctl", "start"]]
+        self.assertEqual(sorted(starts), ["basalt.service", "smbd"])
+        self.assertEqual(len(fake.ran("mount")), 1)       # nie über den Datenordner eingebunden
+
+    def test_without_flag_still_refused(self):
+        fake = Fake()
+        self.put(dict(self.job, verschieben=False))
+        self.apply(fake)
+        self.assertFalse(self.result()["ok"])
+        self.assertFalse(fake.ran("mkfs.btrfs"))
+
+    def test_too_big_refused(self):
+        small = json.loads(json.dumps(LSBLK))
+        for d in small["blockdevices"]:
+            if d["name"] == "sdb":
+                d["size"] = "1000"
+        fake = Fake(lsblk=small)
+        self.put(self.job)
+        self.apply(fake)
+        self.assertFalse(self.result()["ok"])
+        self.assertFalse(fake.ran("mkfs.btrfs"))
+
+    def test_already_mounted_refused(self):
+        fake = Fake()
+        self.put(self.job)
+        with mock.patch("os.path.ismount", return_value=True):
+            self.apply(fake)
+        self.assertFalse(self.result()["ok"])
+        self.assertFalse(fake.ran("mkfs.btrfs"))
+
+
 class ChangeParseTests(unittest.TestCase):
     def test_devid_and_progress(self):
         self.assertEqual([d["devid"] for d in pool.parse_show(SHOW)["geraete"]], [1, 2])
@@ -284,7 +350,12 @@ class ChangeParseTests(unittest.TestCase):
         self.assertFalse(pool.busy({}))
 
 
-class ChangeApplyTests(ApplyTests):
+class ChangeApplyTests(unittest.TestCase):
+    setUp = ApplyTests.setUp
+    put = ApplyTests.put
+    apply = ApplyTests.apply
+    result = ApplyTests.result
+
     def fake(self, **kw):
         base = dict(fs="btrfs", label=pool.LABEL, show=SHOW_ONE, df=DF_ONE)
         base.update(kw)
@@ -332,8 +403,6 @@ class ChangeApplyTests(ApplyTests):
             self.apply(fake)
             self.assertFalse(self.result()["ok"], job)
             self.assertFalse([c for c in fake.calls if c[:3] == ["btrfs", "replace", "start"]], job)
-
-    test_create = test_scrub = None
 
 
 class ChangeApiTests(unittest.TestCase):
@@ -385,6 +454,34 @@ class ChangeApiTests(unittest.TestCase):
         self.assertFalse(data["aendern_moeglich"])
         body = {"laufwerk": "sdc", "verstanden": True, "passwort": PASSWORD}
         self.assertEqual(self.call("POST", "/api/pool/hinzufuegen", body)[0].status, 409)
+
+
+class MoveApiTests(unittest.TestCase):
+    setUp = test_admin.AdminTests.setUp
+    call = test_admin.AdminTests.call
+    login = test_admin.AdminTests.login
+    add_user = test_admin.AdminTests.add_user
+
+    def test_move_request(self):
+        self.login()
+        patch = mock.patch("basalt.system.machine", return_value={"art": "rechner", "name": "PC"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        app = self.app
+        with open(os.path.join(self.cfg["data_dir"], "datei.bin"), "w") as handle:
+            handle.write("abc")
+        run = Fake()
+        original = app.pool.overview
+        app.pool.overview = lambda run_=subprocess.run: original(run)
+        data = self.call("GET", "/api/pool")[1]
+        self.assertFalse(data["einrichten_moeglich"])
+        self.assertTrue(data["verschieben_moeglich"])
+        body = {"modus": "einzeln", "laufwerke": ["sdb"], "verstanden": True, "passwort": PASSWORD}
+        self.assertEqual(self.call("POST", "/api/pool/einrichten", body)[0].status, 409)       # ohne Verschieben
+        self.assertFalse(os.path.exists(app.pool.file))
+        self.assertEqual(self.call("POST", "/api/pool/einrichten", dict(body, verschieben=True))[0].status, 200)
+        with open(app.pool.file) as handle:
+            self.assertTrue(json.load(handle)["verschieben"])
 
 
 class PoolApiTests(unittest.TestCase):

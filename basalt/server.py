@@ -1074,8 +1074,8 @@ class Handler(BaseHTTPRequestHandler):
             if data.get("verstanden") is not True:
                 raise FileError("Bitte bestätige, dass die Daten auf den Laufwerken gelöscht werden.")
             names = data.get("laufwerke")
-            job = app.pool.request_create(data.get("modus"), names if isinstance(names, list) else [])
-            self.audit("Speicher-Pool wird eingerichtet (%s: %s)" % (job["modus"], ", ".join(job["geraete"])), "warnung", user=access.name)
+            job = app.pool.request_create(data.get("modus"), names if isinstance(names, list) else [], move=data.get("verschieben") is True)
+            self.audit("Speicher-Pool wird eingerichtet (%s: %s)%s" % (job["modus"], ", ".join(job["geraete"]), ", Daten werden kopiert" if job.get("verschieben") else ""), "warnung", user=access.name)
             self.json({"ok": True})
             return
         if path in ("/api/pool/hinzufuegen", "/api/pool/ersetzen"):

@@ -20,10 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Speicher-Pool erweitern. Laufwerk hinzufügen, auf Wunsch gleich als Spiegel einrichten",
-         "Neu: defektes oder kleines Laufwerk im Pool durch ein neues ersetzen, mit Fortschrittsanzeige",
-         "Passwort und Bestätigung nötig, root prüft alles noch einmal; während eines Umbaus sind weitere Änderungen gesperrt",
-         "Der Pool muss dafür eingebunden sein (ein fehlendes Laufwerk ersetzen geht nur, solange der Pool startet)"]
+NOTES = ["Neu: Beim Einrichten des Pools können vorhandene Dateien gleich auf den Pool kopiert werden",
+         "Freigaben und Anmeldung stehen dabei kurz still; klappt das Kopieren nicht, bleibt alles wie es war",
+         "Die alte Kopie bleibt verdeckt auf dem Systemlaufwerk, bis du sie löschst",
+         "Braucht das Paket rsync (wird bei der Installation nachgeholt)"]
 
 
 def keep(info):

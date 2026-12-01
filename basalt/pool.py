@@ -5,8 +5,9 @@ Wie bei Platten (SMART) und Neustart: Der Webdienst bittet nur (Auftragsdatei), 
 Zustand in den Statusordner. Gelöscht wird nur auf Laufwerken, die der root-Dienst selbst gerade
 als leer erkannt hat: ohne Partitionen, ohne Dateisystem, nicht eingebunden, nicht das Systemlaufwerk.
 
-Einrichten geht nur bei leerem Datenordner. Danach lassen sich Laufwerke hinzufügen (auch um aus einer
-einzelnen Platte einen Spiegel zu machen) und ersetzen. Daten verschieben und Speichergrenzen kommen später.
+Einrichten geht bei leerem Datenordner sofort; liegen schon Dateien dort, werden sie auf Wunsch auf den neuen
+Pool kopiert (Dienste stehen dabei kurz still, bei jedem Fehler bleibt alles beim Alten). Danach lassen sich Laufwerke hinzufügen (auch um aus einer
+einzelnen Platte einen Spiegel zu machen) und ersetzen. Speichergrenzen kommen später.
 """
 import json
 import os
@@ -97,6 +98,28 @@ def _read_json(path):
         return None
 
 
+def data_bytes(path):
+    """Summe der Dateigrößen unter path (ohne Symlinks)."""
+    total = 0
+    for base, _, names in os.walk(path):
+        for name in names:
+            try:
+                total += os.lstat(os.path.join(base, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def capacity(drives, names, mode):
+    sizes = [d["groesse"] for d in drives if d["name"] in names]
+    return min(sizes) if mode == "spiegel" and sizes else sum(sizes[:1]) if sizes else 0
+
+
+def too_big(used, drives, names, mode):
+    """Passen die Daten (mit etwas Reserve) auf den Pool?"""
+    return used * 1.1 + (1 << 30) > capacity(drives, names, mode)
+
+
 def data_dir_empty(path):
     """Leer heißt: keine Dateien. Der Merker und leere Freigabe-Ordner sind erlaubt."""
     try:
@@ -146,6 +169,7 @@ class Pool:
                 last = json.load(handle)
         except (OSError, ValueError):
             last = None
+        movable = not container and not pool_exists and not own and not empty and bool(free)
         change = None
         if container or not pool_exists:
             change = "Es gibt keinen Pool."
@@ -155,7 +179,7 @@ class Pool:
             change = "Es gibt kein freies, leeres Laufwerk."
         return {"container": container, "laufwerke": drives, "pool": status if pool_exists else None,
                 "aendern_moeglich": change is None, "aendern_grund": change,
-                "einrichten_moeglich": reason is None, "grund": reason, "letzte": last if isinstance(last, dict) else None,
+                "einrichten_moeglich": reason is None, "grund": reason, "verschieben_moeglich": movable, "letzte": last if isinstance(last, dict) else None,
                 "auftrag_offen": os.path.exists(self.file)}
 
     def state(self):
@@ -169,9 +193,10 @@ class Pool:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(job, handle)
 
-    def request_create(self, mode, names, run=subprocess.run):
+    def request_create(self, mode, names, run=subprocess.run, move=False):
         info = self.overview(run)
-        if not info["einrichten_moeglich"]:
+        move = move is True and info["verschieben_moeglich"]
+        if not info["einrichten_moeglich"] and not move:
             raise FileError(info["grund"], 409)
         if mode not in MODES:
             raise FileError("Unbekannte Betriebsart.")
@@ -181,6 +206,10 @@ class Pool:
         if not set(names) <= free:
             raise FileError("Eines der Laufwerke ist nicht frei und leer.", 409)
         job = {"art": "einrichten", "modus": mode, "geraete": sorted(names), "id": secrets.token_hex(4)}
+        if move:
+            if too_big(data_bytes(self.store.root), info["laufwerke"], names, mode):
+                raise FileError("Die vorhandenen Daten passen nicht auf die gewählten Laufwerke.", 409)
+            job["verschieben"] = True
         self._write(job)
         return job
 
@@ -496,8 +525,11 @@ def _create(cfg, job, run, now, isblk, fstab, owner):
         return _result(cfg, False, "Ungültiger Auftrag, nichts verändert.", now)
     if gather(cfg, run, now).get("vorhanden"):
         return _result(cfg, False, "Es gibt schon einen Pool, nichts verändert.", now)
-    if not data_dir_empty(root):
+    move = job.get("verschieben") is True and not data_dir_empty(root)
+    if not data_dir_empty(root) and not move:
         return _result(cfg, False, "Der Datenordner enthält Dateien, nichts verändert.", now)
+    if move and os.path.ismount(root):
+        return _result(cfg, False, "Der Datenordner ist schon ein eigenes Laufwerk, nichts verändert.", now)
     if _fstab_has(fstab, root):
         return _result(cfg, False, "Für den Datenordner gibt es schon einen Eintrag in /etc/fstab, nichts verändert.", now)
     state = {d["name"]: d["zustand"] for d in classify(_run_lsblk(run))}
@@ -509,6 +541,8 @@ def _create(cfg, job, run, now, isblk, fstab, owner):
                 raise OSError
         except OSError:
             return _result(cfg, False, "/dev/%s ist kein Laufwerk, nichts verändert." % name, now)
+    if move and too_big(data_bytes(root), classify(_run_lsblk(run)), names, mode):
+        return _result(cfg, False, "Die vorhandenen Daten passen nicht auf die gewählten Laufwerke, nichts verändert.", now)
     keep = []
     try:
         keep = [n for n in os.listdir(root) if os.path.isdir(os.path.join(root, n)) and not os.path.islink(os.path.join(root, n))]
@@ -523,6 +557,10 @@ def _create(cfg, job, run, now, isblk, fstab, owner):
     uuid = (run(["blkid", "-s", "UUID", "-o", "value", devices[0]], capture_output=True, text=True, timeout=30).stdout or "").strip()
     if not re.match(r"^[0-9a-fA-F-]{36}$", uuid):
         return _result(cfg, False, "Das Laufwerk wurde formatiert, die Kennung ließ sich aber nicht lesen. Bitte neu starten und prüfen.", now)
+    if move:
+        failure = _copy_over(cfg, run, uuid, root)
+        if failure:
+            return _result(cfg, False, failure, now)
     _add_fstab(fstab, uuid, root)
     run(["systemctl", "daemon-reload"], check=False, timeout=60)
     mounted = run(["mount", root], capture_output=True, text=True, timeout=120)
@@ -546,4 +584,34 @@ def _create(cfg, job, run, now, isblk, fstab, owner):
         os.chown(marker, uid, gid)
     gather(cfg, run, now)
     run(["systemctl", "restart", "--no-block", "basalt.service"], check=False, timeout=30)
-    return _result(cfg, True, "Pool eingerichtet (%s)." % MODE_TEXT[mode], now)
+    text = "Pool eingerichtet (%s)." % MODE_TEXT[mode]
+    if move:
+        text += " Deine Dateien wurden kopiert. Die alte Kopie liegt verdeckt auf dem Systemlaufwerk und gibt dort noch Platz frei, sobald du sie löschst."
+    return _result(cfg, True, text, now)
+
+
+SERVICES = ["smbd", "basalt.service"]
+
+
+def _copy_over(cfg, run, uuid, root):
+    """Pool vorübergehend einbinden, Daten kopieren, wieder lösen. Gibt eine Fehlermeldung zurück oder None.
+    Bei jedem Fehler bleibt der alte Datenordner unverändert; die Dienste laufen danach wieder."""
+    temp = os.path.join(cfg["state_dir"], "pool-neu")
+    os.makedirs(temp, exist_ok=True)
+    mounted = run(["mount", "-t", "btrfs", "UUID=" + uuid, temp], capture_output=True, text=True, timeout=120)
+    if getattr(mounted, "returncode", 1) != 0:
+        return "Der neue Pool ließ sich nicht einbinden, die Daten wurden nicht kopiert. Dein Datenordner ist unverändert."
+    for name in SERVICES:
+        run(["systemctl", "stop", name], check=False, timeout=60)
+    try:
+        copied = run(["rsync", "-aHAX", "--numeric-ids", root.rstrip("/") + "/", temp + "/"], capture_output=True, text=True, timeout=6 * 3600)
+        ok = getattr(copied, "returncode", 1) == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    run(["umount", temp], check=False, timeout=120)
+    for name in reversed(SERVICES):
+        if not ok:
+            run(["systemctl", "start", name], check=False, timeout=60)
+    if not ok:
+        return "Das Kopieren ist fehlgeschlagen. Dein Datenordner ist unverändert, der Pool bleibt leer angelegt."
+    return None
