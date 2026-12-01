@@ -20,10 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Speicher-Pool (btrfs): freie Laufwerke erkennen, als Einzelplatte oder Spiegel einrichten, Prüfung starten",
-         "Zustand des Pools im Gesundheitsring; fehlendes Laufwerk oder Fehler werden gemeldet",
-         "Sicherheit: nur leere Laufwerke, nur bei leerem Datenordner, Passwort und Bestätigung nötig",
-         "Noch nicht: Daten auf den Pool verschieben, Laufwerke tauschen, Speichergrenzen"]
+NOTES = ["Fertige Einrichtung für Proxmox: ein Skript legt die MastiffOS-VM an und installiert alles beim ersten Start",
+         "Fertige Einrichtung für Raspberry Pi: SD-Karte mit dem Imager beschreiben, Skript ausführen, einschalten",
+         "Zufallspasswort für die erste Anmeldung, Adresse und Passwort erscheinen auf dem Bildschirm",
+         "Noch nicht: fertiges Image zum Herunterladen (die Skripte laden Debian beziehungsweise Raspberry Pi OS selbst)"]
 
 
 def keep(info):

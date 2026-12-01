@@ -12,6 +12,16 @@ const ICONS = {
   box: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9", plus: "M12 5v14M5 12h14",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14", user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.6-6 8-6s8 2 8 6", out: "M10 4H5v16h5M15 8l4 4-4 4M19 12H9"
 };
+// Eingebettet: Die Seite läuft als Fenster im Desktop (iframe). Dann gibt es keine eigene Kopfzeile.
+const embedded = window.self !== window.top && new URLSearchParams(location.search).get("fenster") === "1";
+document.documentElement.classList.toggle("embedded", embedded);
+function applyPlain() { let on = false; try { on = localStorage.getItem("basalt-einfach") === "1"; } catch { /* egal */ } document.documentElement.classList.toggle("plain", on); }
+applyPlain();
+window.addEventListener("storage", applyPlain);
+if (embedded) document.addEventListener("keydown", event => {
+  if (event.ctrlKey && event.altKey && event.key) { event.preventDefault(); try { parent.postMessage({ basalt: "taste", key: event.key }, location.origin); } catch {} }
+});
+function notifyParent() { if (embedded) try { parent.postMessage({ basalt: "seite", hash: location.hash }, location.origin); } catch { /* egal */ } }
 const PREVIEW = /\.(jpe?g|png|gif|webp)$/i;
 let view = 0;          // erhöht sich bei jedem Seitenwechsel
 let timer = null;
@@ -161,6 +171,7 @@ function info(title, ...body) {
 
 // ---------- Anmeldung ----------
 function showLogin() {
+  if (embedded) { try { parent.location.reload(); } catch { /* egal */ } return; }
   view++; clearInterval(timer);
   document.querySelectorAll("dialog, .uploads, .overlay").forEach(n => n.remove());
   const notice = remember("basalt-update");
@@ -187,7 +198,14 @@ let main, deviceInfo, deviceState, navLinks, searchBox, filePicker;
 let current = "";      // Ordner, in den hochgeladen wird
 const TABS = [["uebersicht", "Übersicht"], ["dateien", "Dateien"], ["fotos", "Fotos"], ["usb", "USB"], ["zeitreise", "Zeitreise"], ["speicher", "Speicher"], ["benutzer", "Benutzer"], ["apps", "Apps"], ["protokoll", "Protokoll"], ["einstellungen", "Einstellungen"]];
 const USER_TABS = [["uebersicht", "Start"], ["dateien", "Dateien"], ["zeitreise", "Zeitreise"], ["konto", "Mein Konto"]];
+function buildEmbedded() {
+  deviceInfo = h("small", {}); deviceState = h("div", {}); navLinks = h("nav", {}); searchBox = h("input", { type: "search" });
+  filePicker = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { upload([...filePicker.files], current); filePicker.value = ""; } });
+  main = h("main", {});
+  app.replaceChildren(subBar, main, filePicker);
+}
 function buildShell() {
+  if (embedded) return buildEmbedded();
   deviceInfo = h("small", {}, hostname);
   deviceState = h("div", { class: "state" });
   navLinks = h("nav", { "aria-label": "Hauptmenü" }, (isAdmin() ? TABS : USER_TABS).map(([key, label]) => key ? h("a", { href: "#" + key, "data-key": key }, label)
@@ -666,15 +684,20 @@ function waitForPower(action) {
     finally { busy = false; }
   }, 2000);
 }
-function powerCard(status) {
-  const container = status.geraet && status.geraet.art === "container";
-  const go = (action, title, extra) => ask({ title, danger: true, confirm: title, value: "", type: "password",
+// Neustart/Herunterfahren mit Passwort. Gebraucht von den Einstellungen und vom Startmenü des Desktops.
+function powerAction(action, container) {
+  const title = action === "neustart" ? "Neu starten" : "Herunterfahren";
+  const extra = container ? "MastiffOS läuft in einem Container: Er lässt sich danach nur in Proxmox wieder starten." : "Danach lässt sich das Gerät nur am Netzschalter oder per Stecker wieder starten.";
+  ask({ title, danger: true, confirm: title, value: "", type: "password",
     text: "Laufende Übertragungen brechen ab" + (action === "herunterfahren" ? ". " + extra : ", danach meldest du dich neu an. Eine laufende Dateiprüfung wird danach fortgesetzt.") + " Zur Bestätigung dein Passwort:",
     action: async passwort => { await api("/api/power", { aktion: action, passwort }); setTimeout(() => waitForPower(action), 0); } });
+}
+function powerCard(status) {
+  const container = status.geraet && status.geraet.art === "container";
   return card("w1", "Neustart und Herunterfahren", null,
     h("div", { class: "muted small" }, "Startet das ganze Gerät neu oder schaltet es aus. Dafür ist dein Passwort nötig."),
-    h("div", { class: "actions left" }, h("button", { class: "btn", onclick: () => go("neustart", "Neu starten") }, "Neu starten"),
-      h("button", { class: "btn danger", onclick: () => go("herunterfahren", "Herunterfahren", container ? "MastiffOS läuft in einem Container: Er lässt sich danach nur in Proxmox wieder starten." : "Danach lässt sich das Gerät nur am Netzschalter oder per Stecker wieder starten.") }, "Herunterfahren")),
+    h("div", { class: "actions left" }, h("button", { class: "btn", onclick: () => powerAction("neustart", container) }, "Neu starten"),
+      h("button", { class: "btn danger", onclick: () => powerAction("herunterfahren", container) }, "Herunterfahren")),
     container ? h("div", { class: "muted small" }, "Unter Proxmox startet nur der Container neu, nicht der Host.") : null);
 }
 
@@ -980,7 +1003,8 @@ async function files(token, path) {
   };
 
   // ---- Ziehen und Ablegen ----
-  const acceptsDrop = event => explorer.drag || [...(event.dataTransfer?.types || [])].includes("Files");
+  const FROM_WINDOW = "application/x-basalt-dateien";
+  const acceptsDrop = event => explorer.drag || [...(event.dataTransfer?.types || [])].some(t => t === "Files" || t === FROM_WINDOW);
   const dropTarget = (node, target, writableTarget = canEdit) => {
     node.addEventListener("dragover", event => { if (!writableTarget || !acceptsDrop(event)) return; event.preventDefault(); event.stopPropagation(); node.classList.add("drop"); });
     node.addEventListener("dragleave", () => node.classList.remove("drop"));
@@ -989,7 +1013,11 @@ async function files(token, path) {
       if (!writableTarget || !acceptsDrop(event)) return;
       event.preventDefault(); event.stopPropagation();
       if (explorer.drag) { const list = explorer.drag; explorer.drag = null; if (!list.includes(target)) transfer(event.altKey ? "copy" : "move", list, target); }
-      else { if ([...event.dataTransfer.items].some(i => i.webkitGetAsEntry && i.webkitGetAsEntry()?.isDirectory)) return toast("Ordner bitte über die Netzwerkfreigabe kopieren.", true); upload([...event.dataTransfer.files], target); }
+      else if ([...event.dataTransfer.types].includes(FROM_WINDOW)) {
+        let list = [];
+        try { list = JSON.parse(event.dataTransfer.getData(FROM_WINDOW)).pfade.filter(p => typeof p === "string"); } catch { /* ungültig */ }
+        if (list.length && !list.includes(target)) transfer(event.altKey ? "copy" : "move", list, target);
+      } else { if ([...event.dataTransfer.items].some(i => i.webkitGetAsEntry && i.webkitGetAsEntry()?.isDirectory)) return toast("Ordner bitte über die Netzwerkfreigabe kopieren.", true); upload([...event.dataTransfer.files], target); }
     });
   };
   const draggable = (node, entry) => {
@@ -999,6 +1027,7 @@ async function files(token, path) {
       if (!selected.has(entry.name)) { selected = new Set([entry.name]); anchor = entry.name; paint(); }
       explorer.drag = paths();
       event.dataTransfer.effectAllowed = "copyMove"; event.dataTransfer.setData("text/plain", names().join("\n"));
+      try { event.dataTransfer.setData(FROM_WINDOW, JSON.stringify({ pfade: explorer.drag })); } catch { /* egal */ }
     });
     node.addEventListener("dragend", () => { explorer.drag = null; });
   };
@@ -2065,6 +2094,7 @@ async function wizard(status) {
 async function route() {
   if (!main || !main.isConnected) return;
   const token = ++view; clearInterval(timer); current = "";
+  notifyParent();
   document.querySelectorAll(".overlay").forEach(n => n.remove());
   const [key, ...rest] = (location.hash.slice(1) || "uebersicht").split("/");
   if (key !== "suche") searchBox.value = "";
@@ -2101,10 +2131,11 @@ async function start() {
     httpsActive = session.https === true;
     if (!session.angemeldet) return showLogin();
     me = { name: session.benutzer, rolle: session.rolle };
+    if (!embedded) return desktopStart(session);
     buildShell();
-    api(isAdmin() ? "/api/status" : "/api/home").then(s => { deviceBox(s); if (isAdmin() && s.einrichtung_offen) wizard(s); }).catch(() => {});
+    api(isAdmin() ? "/api/status" : "/api/home").then(deviceBox).catch(() => {});
     route();
   } catch (error) { app.textContent = error.message; }
 }
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => { if (embedded) route(); });
 start();
