@@ -342,7 +342,7 @@ class Fotos:
             with Image.open(source) as image:
                 image = ImageOps.exif_transpose(image)
                 image.thumbnail((360, 360))
-                image.convert("RGB").save(target + ".tmp", "JPEG", quality=78, format="JPEG")
+                image.convert("RGB").save(target + ".tmp", format="JPEG", quality=78)
             os.replace(target + ".tmp", target)
         except Exception:                      # defekte oder unbekannte Bilder bekommen einfach kein Vorschaubild
             return None

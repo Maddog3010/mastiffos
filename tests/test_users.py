@@ -374,7 +374,7 @@ class PermissionTests(unittest.TestCase):
                 self.assertIn(self.call("GET", path)[0].status, (403, 404), path)
             if path not in server.USER_POST:
                 self.assertEqual(self.call("POST", path, {})[0].status, 403, path)
-        self.assertEqual(server.USER_GET, {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/zip",
+        self.assertEqual(server.USER_GET, {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/vorschau", "/api/zip",
                                            "/api/zeitreise/freigaben", "/api/zeitreise/punkte", "/api/zeitreise/ordner",
                                            "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege", "/api/upload/stand"})
         self.assertEqual(server.USER_POST, {"/api/upload", "/api/folder", "/api/rename", "/api/delete", "/api/delete-many", "/api/move", "/api/copy", "/api/trash/restore",
