@@ -400,6 +400,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.13.1** ✅ | Ziehen von Desktop-Symbolen am Mac (Safari/Chrome) repariert |
 | **0.13.0** ✅ | Serverseitige Vorschaubilder für Dateien (Zwischenspeicher, Rechteprüfung) |
 | **0.12.3** ✅ | Desktop-Symbole per Rechtsklick oder langem Drücken entfernen |
 | **0.12.2** ✅ | Desktop-Symbole verschiebbar, Apps aus dem Startmenü auf den Desktop ziehen |

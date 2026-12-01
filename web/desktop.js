@@ -416,8 +416,8 @@ function makeIcon(icon) {
     if (ev.button !== 0) return;
     const sx = ev.clientX, sy = ev.clientY, ox = parseFloat(wrap.style.left), oy = parseFloat(wrap.style.top), box = D.iconBox.getBoundingClientRect();
     let moved = false, away = false, long = false;
-    const press = setTimeout(() => { long = true; iconMenu(k, sx, sy); }, 500);
-    n.setPointerCapture(ev.pointerId);
+    const press = ev.pointerType === "mouse" ? 0 : setTimeout(() => { long = true; iconMenu(k, sx, sy); }, 500);   // Maus: Rechtsklick
+    try { n.setPointerCapture(ev.pointerId); } catch { /* geht auch ohne */ }
     const move = e => {
       if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 6) return;
       clearTimeout(press);
@@ -428,7 +428,7 @@ function makeIcon(icon) {
       wrap.classList.toggle("removing", away); D.root.querySelector(".taskbar").classList.toggle("drop", away);
     };
     const end = e => {
-      n.removeEventListener("pointermove", move); n.removeEventListener("pointerup", end); n.removeEventListener("pointercancel", end);
+      document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", end); document.removeEventListener("pointercancel", end);
       try { n.releasePointerCapture(ev.pointerId); } catch { /* egal */ }
       clearTimeout(press);
       D.root.classList.remove("dragging"); D.root.querySelector(".taskbar").classList.remove("drop");
@@ -438,8 +438,9 @@ function makeIcon(icon) {
       if (away && e.type === "pointerup") { D.icons = D.icons.filter(i => i.app !== k); saveIcons(); renderIcons(); }
       else placeIcon(k, parseFloat(wrap.style.left), parseFloat(wrap.style.top));
     };
-    n.addEventListener("pointermove", move); n.addEventListener("pointerup", end); n.addEventListener("pointercancel", end);
+    document.addEventListener("pointermove", move); document.addEventListener("pointerup", end); document.addEventListener("pointercancel", end);
   });
+  n.addEventListener("mousedown", e => e.preventDefault());       // verhindert Textauswahl und Ziehen des Browsers (Safari)
   return wrap;
 }
 function renderIcons() { D.iconBox.replaceChildren(...D.icons.map(makeIcon)); }
@@ -451,14 +452,14 @@ function dragFromMenu(btn, key) {
     if (ev.button !== 0) return;
     const sx = ev.clientX, sy = ev.clientY;
     let ghost = null;
-    btn.setPointerCapture(ev.pointerId);
+    try { btn.setPointerCapture(ev.pointerId); } catch { /* geht auch ohne */ }
     const move = e => {
       if (!ghost && Math.hypot(e.clientX - sx, e.clientY - sy) < 6) return;
       if (!ghost) { ghost = h("div", { class: "dghost" }, h("span", { class: "sico big" }, sym(key, 30))); ghost.firstChild.style.setProperty("--tile", APPS[key].tile); D.root.append(ghost); D.menu.classList.add("dragging"); }
       ghost.style.left = e.clientX + "px"; ghost.style.top = e.clientY + "px";
     };
     const end = e => {
-      btn.removeEventListener("pointermove", move); btn.removeEventListener("pointerup", end); btn.removeEventListener("pointercancel", end);
+      document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", end); document.removeEventListener("pointercancel", end);
       try { btn.releasePointerCapture(ev.pointerId); } catch { /* egal */ }
       if (!ghost) return;
       ghost.remove(); suppress = true; setTimeout(() => { suppress = false; }, 0);
@@ -467,8 +468,9 @@ function dragFromMenu(btn, key) {
       if (e.type === "pointerup" && !inside && e.clientY > BAR) { const b = D.iconBox.getBoundingClientRect(), x = e.clientX - b.left - CELL.w / 2, y = e.clientY - b.top - 30; closeMenus(); placeIcon(key, x, y); }
       else menu.classList.remove("dragging");
     };
-    btn.addEventListener("pointermove", move); btn.addEventListener("pointerup", end); btn.addEventListener("pointercancel", end);
+    document.addEventListener("pointermove", move); document.addEventListener("pointerup", end); document.addEventListener("pointercancel", end);
   });
+  btn.addEventListener("mousedown", e => e.preventDefault());
 }
 function narrowCheck() {
   const narrow = innerWidth < 760;
@@ -521,6 +523,7 @@ function desktopStart(session) {
   narrowCheck();
   window.addEventListener("resize", narrowCheck); document.addEventListener("keydown", keys); window.addEventListener("message", onMessage); window.addEventListener("hashchange", onHash);
   D.root.addEventListener("dragstart", e => e.preventDefault());
+  D.root.addEventListener("selectstart", e => e.preventDefault());
   D.root.addEventListener("pointerdown", e => { if (!e.target.closest(".dicon")) D.root.querySelectorAll(".dicon.sel").forEach(x => x.classList.remove("sel")); });
   paintClock(); D.timers.push(setInterval(paintClock, 15000));
   refresh(); D.timers.push(setInterval(refresh, 60000));
