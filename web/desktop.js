@@ -280,7 +280,8 @@ function openStart(query) {
   const apps = ["uebersicht", "dateien", "fotos", "zeitreise", "papierkorb", "speicher", "usb", "apps", "benutzer", "protokoll", "einstellungen", "konto"].filter(allowed);
   const list = h("div", { class: "slist" }, apps.map(k => { const r = row(k, label(k), () => openHash("#" + (APPS[k].hash || k))); r.classList.add("drag"); dragFromMenu(r, k); return r; }));
   const logout2 = () => { closeMenus(); logout(); };
-  const foot = h("div", { class: "slist foot" }, row("abmelden", "Abmelden", logout2),
+  const phoneView = () => { closeMenus(); try { localStorage.setItem("basalt-ansicht", "mobil"); } catch { /* egal */ } location.reload(); };
+  const foot = h("div", { class: "slist foot" }, D.narrow || matchMedia("(pointer: coarse)").matches ? row("menu", "Handy-Ansicht", phoneView) : null, row("abmelden", "Abmelden", logout2),
     isAdmin() ? [row("neu", "Neu starten", () => { closeMenus(); powerAction("neustart", container); }), row("strom", "Herunterfahren", () => { closeMenus(); powerAction("herunterfahren", container); })] : null);
   const results = h("div", { class: "sresults" });
   const menu = h("div", { class: "start", role: "dialog", "aria-label": "Startmenü" }, list, results, foot);
@@ -558,5 +559,6 @@ function desktopStart(session) {
   if (location.hash && location.hash !== "#") onHash();
 }
 window.desktopStart = desktopStart;
+window.desktopApps = { APPS, sym, allowed, label };
 window.desktopTest = { D, open, openHash, snap, closeWin, appKey, titleFor };
 })();

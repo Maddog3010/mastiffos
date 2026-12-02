@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Die Tailscale-Karte erkennt, wenn /dev/net/tun fehlt (typisch im LXC-Container unter Proxmox)",
-         "Sie zeigt dann die Freigabe für Proxmox (Oberfläche oder Befehle zum Kopieren) statt einer unklaren Fehlermeldung",
-         "Die Anmeldung bricht in diesem Fall sofort mit einem klaren Hinweis ab"]
+NOTES = ["Neu: eigene Handy-Ansicht ohne Fenster: Kopfzeile oben, Leiste unten (Übersicht, Dateien, Fotos, Speicher, Mehr)",
+         "„Mehr“ öffnet alle weiteren Bereiche als Kacheln, dazu Abmelden und den Wechsel zur Desktop-Ansicht",
+         "Die Wahl der Ansicht merkt sich der Browser; im Startmenü des Desktops gibt es auf Touch-Geräten „Handy-Ansicht“"]
 
 
 def keep(info):

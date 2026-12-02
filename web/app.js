@@ -201,6 +201,50 @@ function showLogin() {
 }
 
 // ---------- Rahmen ----------
+// Handy: keine Fenster, sondern eine App-Oberfläche mit Leiste unten. Umschaltbar, die Wahl merkt sich der Browser.
+const phone = !embedded && (() => {
+  let choice = null; try { choice = localStorage.getItem("basalt-ansicht"); } catch { /* egal */ }
+  if (choice === "desktop") return false;
+  if (choice === "mobil") return true;
+  return Math.min(screen.width, screen.height) < 600 || innerWidth < 600;
+})();
+let mTitle = null, moreBtn = null;
+const PAGE_TITLES = { uebersicht: "Übersicht", dateien: "Dateien", fotos: "Fotos", usb: "USB", zeitreise: "Zeitreise", speicher: "Speicher", benutzer: "Benutzer",
+  apps: "Apps", protokoll: "Protokoll", einstellungen: "Einstellungen", papierkorb: "Papierkorb", konto: "Mein Konto", suche: "Suche" };
+const setView = value => { try { localStorage.setItem("basalt-ansicht", value); } catch { /* egal */ } location.hash = ""; location.reload(); };
+function buildMobile() {
+  document.documentElement.classList.add("mobile");
+  const D = window.desktopApps;
+  const sym = (key, size) => D.sym(key, size);
+  deviceInfo = h("small", {}); deviceState = h("div", {});
+  searchBox = h("input", { type: "search", placeholder: "In Dateien suchen", "aria-label": "In Dateien suchen", autocomplete: "off" });
+  filePicker = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { upload([...filePicker.files], current); filePicker.value = ""; } });
+  main = h("main", {});
+  mTitle = h("b", { class: "mtitle" }, "MastiffOS");
+  const searchForm = h("form", { class: "msearch", role: "search", hidden: true, onsubmit: e => { e.preventDefault(); if (searchBox.value.trim()) { location.hash = "suche/" + encodeURIComponent(searchBox.value.trim()); searchBox.blur(); } } }, icon("search"), searchBox);
+  const top = h("header", { class: "mtop" }, h("img", { src: "/icon.png", width: 30, height: 30, alt: "" }), mTitle,
+    h("button", { class: "mic", type: "button", "aria-label": "Suchen", onclick: () => { searchForm.hidden = !searchForm.hidden; if (!searchForm.hidden) searchBox.focus(); } }, icon("search")),
+    h("a", { class: "mic", href: "#konto", "aria-label": "Mein Konto" }, icon("user")));
+  const tabs = isAdmin() ? ["uebersicht", "dateien", "fotos", "speicher"] : ["uebersicht", "dateien", "zeitreise", "konto"];
+  moreBtn = h("button", { class: "mtab", type: "button", onclick: moreSheet }, sym("menu", 22), h("span", {}, "Mehr"));
+  navLinks = h("nav", { class: "mbar", "aria-label": "Hauptmenü" }, tabs.map(k => h("a", { class: "mtab", href: "#" + k, "data-key": k }, sym(k, 22), h("span", {}, D.label(k)))), moreBtn);
+  app.replaceChildren(top, searchForm, subBar, main, navLinks, filePicker);
+}
+function moreSheet() {
+  const D = window.desktopApps;
+  const shown = new Set([...navLinks.querySelectorAll("a")].map(a => a.dataset.key));
+  const keys = ["zeitreise", "papierkorb", "usb", "apps", "benutzer", "protokoll", "einstellungen", "konto", "fotos", "speicher"].filter(k => D.allowed(k) && !shown.has(k));
+  const close = () => sheet.remove();
+  const tile = k => { const icon_ = h("span", { class: "mtile" }, D.sym(k, 24)); icon_.style.setProperty("--tile", D.APPS[k].tile);
+    return h("a", { class: "mapp", href: "#" + (D.APPS[k].hash || k), onclick: close }, icon_, h("span", {}, D.label(k))); };
+  const panel = h("div", { class: "mpanel", role: "dialog", "aria-label": "Weitere Bereiche" }, h("div", { class: "mgrab" }),
+    h("div", { class: "mapps" }, keys.map(tile)),
+    h("div", { class: "mlist" },
+      h("button", { class: "mrow", onclick: () => setView("desktop") }, D.sym("desktop", 20), "Desktop-Ansicht mit Fenstern"),
+      h("button", { class: "mrow", onclick: async () => { close(); await api("/api/logout", {}).catch(() => {}); showLogin(); } }, D.sym("abmelden", 20), "Abmelden")));
+  const sheet = h("div", { class: "msheet", onclick: e => { if (e.target === sheet) close(); } }, panel);
+  document.body.append(sheet);
+}
 let main, deviceInfo, deviceState, navLinks, searchBox, filePicker;
 let current = "";      // Ordner, in den hochgeladen wird
 const TABS = [["uebersicht", "Übersicht"], ["dateien", "Dateien"], ["fotos", "Fotos"], ["usb", "USB"], ["zeitreise", "Zeitreise"], ["speicher", "Speicher"], ["benutzer", "Benutzer"], ["apps", "Apps"], ["protokoll", "Protokoll"], ["einstellungen", "Einstellungen"]];
@@ -213,6 +257,7 @@ function buildEmbedded() {
 }
 function buildShell() {
   if (embedded) return buildEmbedded();
+  if (phone) return buildMobile();
   deviceInfo = h("small", {}, hostname);
   deviceState = h("div", { class: "state" });
   navLinks = h("nav", { "aria-label": "Hauptmenü" }, (isAdmin() ? TABS : USER_TABS).map(([key, label]) => key ? h("a", { href: "#" + key, "data-key": key }, label)
@@ -2377,6 +2422,12 @@ async function route() {
   const tab = { papierkorb: "dateien", suche: "dateien", freigaben: "dateien", gesundheit: "speicher", pruefung: "speicher", geraete: "apps" }[key] || key;
   paintSubBar(key);
   navLinks.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.dataset.key === tab));
+  if (phone && mTitle) {
+    mTitle.textContent = PAGE_TITLES[tab] || "MastiffOS";
+    if (moreBtn) moreBtn.classList.toggle("on", ![...navLinks.querySelectorAll("a")].some(a => a.dataset.key === tab));
+    document.querySelectorAll(".msheet").forEach(n => n.remove());
+    scrollTo(0, 0);
+  }
   try {
     if (!isAdmin() && !["dateien", "suche", "papierkorb", "konto", "zeitreise"].includes(key)) await home(token);
     else if (key === "dateien") await files(token, rest.filter(Boolean).map(decodeURIComponent).join("/"));
@@ -2407,11 +2458,11 @@ async function start() {
     httpsActive = session.https === true;
     if (!session.angemeldet) return showLogin();
     me = { name: session.benutzer, rolle: session.rolle };
-    if (!embedded) return desktopStart(session);
+    if (!embedded && !phone) return desktopStart(session);
     buildShell();
     api(isAdmin() ? "/api/status" : "/api/home").then(deviceBox).catch(() => {});
     route();
   } catch (error) { app.textContent = error.message; }
 }
-window.addEventListener("hashchange", () => { if (embedded) route(); });
+window.addEventListener("hashchange", () => { if (embedded || phone) route(); });
 start();
