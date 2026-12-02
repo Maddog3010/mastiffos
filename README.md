@@ -54,7 +54,11 @@
 | ⏳ **Zeitreise** | Stündliche Schnappschüsse je Freigabe: alte Stände ansehen, laden, zurückholen (überschreibt nie) |
 | 🩺 **Gesundheit** | Plattenzustand (SMART) in einfacher Sprache, Prognose „Speicher voll in …“, Ring von 0 bis 100 |
 | 📱 **Geräte** | Koppeln per QR-Code, Vorbereitung für die iOS-App (nur lesen) |
-| 💽 **Speicher-Pool** | Freie Laufwerke als Einzelplatte oder Spiegel (btrfs) einrichten, Zustand und Prüfung (nur bei leerem Datenordner) |
+| 💽 **Speicher-Pool** | Freie Laufwerke als Einzelplatte oder Spiegel (btrfs) einrichten, später Laufwerke hinzufügen oder ersetzen, vorhandene Daten verschieben, Umbau abbrechen, alte Kopie löschen |
+| 📏 **Speichergrenzen** | Obergrenze je Freigabe in GB; in der Weboberfläche und per WebDAV durchgesetzt, bei Samba nur angezeigt |
+| 🌐 **WebDAV, SFTP, NFS** | Weitere Wege zu den Dateien: WebDAV über HTTPS, SFTP nur mit SSH-Schlüssel und ohne Shell, NFS nur für eingetragene Adressen |
+| 🖥️ **Desktop** | Fenster, Startmenü, verschiebbare Symbole; Größe passt sich 4K-Bildschirmen an oder lässt sich im Meldungsfenster wählen |
+| 🔔 **Live-Meldungen** | Neue Ereignisse erscheinen sofort an der Glocke (nur Administratoren) |
 | 🧭 **Einrichtung** | Assistent beim ersten Start; Rechnername und Zeitzone später in den Einstellungen ändern |
 | ⏻ **Neustart** | Neu starten und Herunterfahren in der Oberfläche, optional Meldungen per E-Mail |
 
@@ -379,6 +383,35 @@ Im Proxmox-Fall genügt es, den Container zu löschen – **samt Daten**.
 
 </details>
 
+<details>
+<summary><b>🌐 Von Computern und Apps verbinden (WebDAV, SFTP, NFS)</b></summary>
+
+<br>
+
+Alle Wege nutzen dieselben Rechte wie die Weboberfläche. Keiner ist für das Internet gedacht.
+
+- **WebDAV**: Adresse `https://<Name-oder-IP>/dav/<Freigabe>/`, Anmeldung mit MastiffOS-Name und -Passwort.
+  Nur über HTTPS (Zertifikat einmal vertrauen). Windows: *Netzlaufwerk verbinden*, Mac: *Mit Server verbinden*.
+  Gelöschtes landet im Papierkorb.
+- **SFTP**: Unter *Konto* den öffentlichen SSH-Schlüssel eintragen, ein Administrator schaltet SFTP ein.
+  Es gibt kein Passwort und keine Shell, nur die eigenen Freigaben mit den eigenen Rechten.
+- **NFS**: Je Freigabe unter *Bearbeiten* einschalten und die erlaubten Adressen eintragen (einzelne IP oder
+  Netz bis /16). Standardmäßig nur lesend. NFS kennt keine Benutzeranmeldung; wer eine erlaubte Adresse hat, hat Zugriff.
+- **Speichergrenze**: Bei Samba wird sie nur angezeigt, dort lässt sich Überschreiten nicht verhindern.
+
+</details>
+
+<details>
+<summary><b>🖥️ Bildschirmgröße (4K)</b></summary>
+
+<br>
+
+Ab etwa 2400 Pixel Breite vergrößert sich die Oberfläche selbst (1,25-fach), ab 3400 Pixeln doppelt.
+Wer das Betriebssystem schon skalieren lässt, bekommt keine doppelte Vergrößerung. Manuell: Glocke öffnen,
+Kachel **Größe** drücken (Auto, 100, 125, 150, 200 Prozent). Die Wahl gilt je Browser.
+
+</details>
+
 ## ⚠️ Grenzen dieser Version
 
 - USB, Fotos und iCloud sind nur für Administratoren. Ein Proxmox-Container sieht USB-Datenträger erst, wenn der Host sie durchreicht. Der Stick wird nur lesend eingebunden; Regeln für automatischen Import gibt es noch nicht.
@@ -391,8 +424,9 @@ Im Proxmox-Fall genügt es, den Container zu löschen – **samt Daten**.
 - Zugriffe von öffentlichen Adressen und über Tailscale-Adressen werden abgewiesen.
 - Zeitreise ist ein Schnappschuss auf demselben Laufwerk: Sie schützt vor Löschen und Überschreiben, nicht vor einem Plattendefekt. Noch keine Versprechen je Ordner oder Spiegelung. Dafür sind btrfs
   und eigene Laufwerke nötig (unter Proxmox voraussichtlich eine VM).
-- Keine Gruppen, keine Rechte für Unterordner, keine Speichergrenzen je Benutzer. Der Plattenzustand braucht `smartmontools` und echte Hardware (nicht im Container).
+- Keine Gruppen, keine Rechte für Unterordner, Speichergrenzen nur je Freigabe (bei Samba nur Anzeige). Der Plattenzustand braucht `smartmontools` und echte Hardware (nicht im Container).
 - Netzwerkordner erscheinen nicht von selbst unter „Netzwerk“; Adresse eingeben.
+- Pool, SFTP, NFS und WebDAV sind bisher nur mit Testprogrammen geprüft, nicht auf echter Hardware. 4K ist nur in Chromium gesehen, nicht in Safari.
 
 ## 🧭 Fahrplan
 
@@ -400,6 +434,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |
 | **0.25.0** ✅ | Ereignis-Stream: Meldungen kommen sofort per Server-Sent Events |
 | **0.24.0** ✅ | Größe der Oberfläche im Meldungsfenster wählbar (Auto, 100–200 %) |
 | **0.23.0** ✅ | 4K-Anpassung: Oberfläche skaliert automatisch (rem-Größen, Faktor 1,25 ab 2400 / 2 ab 3400 Pixel Breite) |

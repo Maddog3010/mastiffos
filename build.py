@@ -20,8 +20,8 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Meldungen erscheinen sofort an der Glocke (Ereignis-Stream), ohne bis zu einer Minute zu warten",
-         "Nur für Administratoren, höchstens vier Ströme gleichzeitig, bei Störung bleibt das Abfragen jede Minute"]
+NOTES = ["Dokumentation aufgeholt: Funktionsliste, Anleitung zum Verbinden per WebDAV, SFTP und NFS, Bildschirmgröße",
+         "Grenzen dieser Version aktualisiert"]
 
 
 def keep(info):
