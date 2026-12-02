@@ -31,6 +31,7 @@ REPOSITORY = "Maddog3010/mastiffos"
 KEY = os.path.join(os.path.expanduser("~"), "mastiffos-schluessel", "release.key")
 TARGET = os.path.join(ROOT, "dist", "veroeffentlichung")
 FILES = ["mastiffos.sh", "neueste.json", "neueste.json.sig"]      # in dieser Reihenfolge hochladen
+INSTALLER = ["mastiffos-installer.iso", "installer.json", "installer.json.sig"]   # optional, nur wenn gebaut
 API = "https://api.github.com"
 UPLOADS = "https://uploads.github.com/"
 
@@ -89,6 +90,20 @@ def prepare(key=KEY, target=TARGET, version=VERSION, notes=None):
     return description
 
 
+def add_installer(key, folder, target=TARGET):
+    """Legt ISO und Beschreibung des Installer-Sticks (image/stick-bauen.sh) zur Veröffentlichung und unterschreibt die Beschreibung."""
+    for name in INSTALLER[:2]:
+        if not os.path.isfile(os.path.join(folder, name)):
+            raise Abort("%s fehlt in %s. Zuerst: bash image/stick-bauen.sh --ziel %s" % (name, folder, folder))
+    with open(os.path.join(folder, "installer.json"), encoding="utf-8") as handle:
+        info = json.load(handle)
+    if info.get("produkt") != "mastiffos-installer" or info.get("version") != VERSION:
+        raise Abort("Die Installer-ISO gehört nicht zu Version %s. Bitte neu bauen." % VERSION)
+    for name in INSTALLER[:2]:
+        shutil.copyfile(os.path.join(folder, name), os.path.join(target, name))
+    sign(key, os.path.join(target, "installer.json"), os.path.join(target, "installer.json.sig"))
+
+
 def request(method, url, token, body=None, content="application/json"):
     headers = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
                "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "MastiffOS"}
@@ -114,7 +129,8 @@ def explain(status, doing):
 
 
 def upload(token, target=TARGET, repository=REPOSITORY, call=request):
-    paths = [os.path.join(target, name) for name in FILES]
+    names = FILES + (INSTALLER if all(os.path.isfile(os.path.join(target, n)) for n in INSTALLER) else [])
+    paths = [os.path.join(target, name) for name in names]
     if not all(os.path.isfile(p) for p in paths):
         raise Abort("Es ist noch nichts gebaut. Zuerst: python3 veroeffentlichen.py bauen")
     with open(paths[1], encoding="utf-8") as handle:
@@ -136,7 +152,7 @@ def upload(token, target=TARGET, repository=REPOSITORY, call=request):
     try:
         if not address.startswith(UPLOADS):
             raise Abort("GitHub nennt eine unerwartete Upload-Adresse.")
-        for name, path in zip(FILES, paths):
+        for name, path in zip(names, paths):
             print("  lade", name, "hoch …")
             with open(path, "rb") as handle:
                 data = handle.read()
@@ -162,6 +178,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="MastiffOS veröffentlichen")
     parser.add_argument("befehl", choices=["schluessel", "pubkey", "bauen", "hochladen", "alles"])
     parser.add_argument("--schluessel", default=KEY, help="Pfad zum privaten Schlüssel")
+    parser.add_argument("--installer", metavar="ORDNER", help="Ordner mit mastiffos-installer.iso und installer.json (aus stick-bauen.sh) mitveröffentlichen")
     options = parser.parse_args(argv)
     try:
         if options.befehl == "schluessel":
@@ -182,6 +199,9 @@ def main(argv=None):
             if not os.path.isfile(os.path.join(ROOT, "image", "update.pub")):
                 print("Hinweis: image/update.pub fehlt. Mit  python3 veroeffentlichen.py pubkey  anlegen und einchecken, damit Installationsmedien die Signatur prüfen.")
             info = prepare(options.schluessel)
+            if options.installer:
+                add_installer(options.schluessel, options.installer)
+                print("Installer-ISO ist beigelegt und unterschrieben.")
             print("Version %s ist gebaut und unterschrieben: %s" % (info["version"], TARGET))
         if options.befehl in ("hochladen", "alles"):
             print("\nGitHub-Token für %s (Eingabe bleibt unsichtbar, wird nicht gespeichert)." % REPOSITORY)

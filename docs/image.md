@@ -72,3 +72,10 @@ Gesperrt sind: Datenträger ohne USB, Datenträger mit Einhängepunkt außerhalb
 Grenze: ein kompromittierter Webdienst könnte einen angesteckten, ungenutzten USB-Stick überschreiben (nicht die Systemplatte). Im Proxmox-Container muss der Stick erst durchgereicht werden.
 
 **Nicht an echter Hardware getestet:** Schreiben auf einen echten Stick, der systemd-Pfad, die Oberfläche im Browser (nur Syntaxprüfung).
+
+## Installer-Stick signieren und veröffentlichen (ab 0.52.0)
+
+Auf dem Rechner mit dem Release-Schlüssel (Mac): ISO mit `image/stick-bauen.sh --ziel stick` bauen (Linux), den Ordner `stick` dorthin kopieren und dann
+`python3 veroeffentlichen.py alles --installer stick` ausführen. `installer.json` wird mit dem Release-Schlüssel unterschrieben (`installer.json.sig`), ISO, Beschreibung und Unterschrift gehen mit ins Release.
+Das NAS (Karte „Installer-Stick erzeugen“) verlangt die Unterschrift und lehnt den Stick sonst ab. Die Version in `installer.json` muss zur Programmversion passen, sonst bricht das Skript ab.
+Der Flasher prüft nur Größe und SHA-256 aus `installer.json` (keine Signatur, da openssl auf Mac/Windows unzuverlässig ist).

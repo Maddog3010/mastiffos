@@ -22,6 +22,7 @@ def fake_run(args, **kw):
 
 class StickTests(unittest.TestCase):
     def setUp(self):
+        p = mock.patch("basalt.update.verify"); self.verify = p.start(); self.addCleanup(p.stop)
         base, self.cfg = helpers.sandbox(self)
         self.cfg["usb_dir"] = os.path.join(base, "usb")
         fake_run.calls = []
@@ -72,7 +73,7 @@ class StickTests(unittest.TestCase):
         calls = []
         def opener(url, limit, seconds):
             calls.append(url)
-            return info if url.endswith(".json") else iso
+            return info if url.endswith(".json") else b"sig" if url.endswith(".sig") else iso
         s = stickbau.Stick(self.cfg, fake_run, opener)
         with mock.patch("basalt.stickbau.disks", return_value=[{"name": "sdb", "groesse": 16 * 10 ** 9, "grund": None, "bezeichnung": "x"}, {"name": "sda", "groesse": 1, "grund": "x", "bezeichnung": "y"}]):
             with self.assertRaises(FileError): s.start("sdb", "falsch")
@@ -87,9 +88,21 @@ class StickTests(unittest.TestCase):
         self.assertEqual(open(os.path.join(self.folder, "mastiffos-installer.iso"), "rb").read(), iso)
         self.assertTrue(all(c.startswith("https://") for c in calls))
 
+    def test_web_unterschrift_falsch(self):
+        from basalt import update
+        self.verify.side_effect = update.UpdateError("x")
+        s = stickbau.Stick(self.cfg, fake_run, lambda url, l, t: b"{}")
+        with mock.patch("basalt.stickbau.disks", return_value=[{"name": "sdb", "groesse": 16 * 10 ** 9, "grund": None, "bezeichnung": "x"}]):
+            s.start("sdb", "sdb")
+            for _ in range(100):
+                if s.job["zustand"] != "laeuft": break
+                time.sleep(0.02)
+        self.assertEqual(s.job["zustand"], "fehler"); self.assertIn("unterschrieben", s.job["text"])
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "aktion")))
+
     def test_web_falsche_summe(self):
         info = json.dumps({"produkt": "mastiffos-installer", "format": 1, "version": "1", "groesse": 3, "sha256": "a" * 64}).encode()
-        s = stickbau.Stick(self.cfg, fake_run, lambda url, l, t: info if url.endswith(".json") else b"abc")
+        s = stickbau.Stick(self.cfg, fake_run, lambda url, l, t: info if url.endswith(".json") else b"sig" if url.endswith(".sig") else b"abc")
         with mock.patch("basalt.stickbau.disks", return_value=[{"name": "sdb", "groesse": 16 * 10 ** 9, "grund": None, "bezeichnung": "x"}]):
             s.start("sdb", "sdb")
             for _ in range(100):

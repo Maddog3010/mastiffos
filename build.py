@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Installation: Installer-Stick für PC direkt aus dem laufenden NAS erzeugen (USB-Seite, nur Administratoren, mit Kennung und Passwort)"]
+NOTES = ["Installer-Stick: ISO und Beschreibung werden mit dem Release-Schlüssel unterschrieben und mitveröffentlicht; das NAS prüft die Unterschrift vor dem Schreiben"]
 
 
 def keep(info):

@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.request
 
+from . import update
 from .files import FileError
 from .usb import _flat, _lsblk, _removable
 
@@ -194,7 +195,12 @@ class Stick:
 
     def _run(self, name, disk_size):
         try:
-            info = json.loads(self.opener(self.url + "installer.json", 65536, 30).decode("utf-8"))
+            raw = self.opener(self.url + "installer.json", 65536, 30)
+            try:
+                update.verify(raw, self.opener(self.url + "installer.json.sig", 4096, 30), self.cfg["key_file"])
+            except update.UpdateError:
+                raise FileError("Die Installer-Beschreibung ist nicht mit deinem Update-Schlüssel unterschrieben.") from None
+            info = json.loads(raw.decode("utf-8"))
             size = int(info["groesse"])
             if info["produkt"] != "mastiffos-installer" or info["format"] != 1 or not SHA.match(info["sha256"]) or not 0 < size <= MAX_ISO:
                 raise ValueError

@@ -515,6 +515,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | **0.49.0** ✅ | Installer Stufe 2: Flasher-Programm (`flasher/`) für Mac, Windows und Linux – Assistent im Browser wählt ein sicheres wechselbares Medium (mit Kennung-Bestätigung), lädt Raspberry Pi OS, schreibt und prüft es und bereitet die Karte vor (WLAN, Name, neueste Version von GitHub). |
 | **0.50.0** ✅ | Installer Stufe 3: x86-Installer-Stick für PC und Mini-PC (`image/stick-bauen.sh`, `stick.py`, `preseed.cfg`) – Debian-Installer mit MastiffOS; Laufwerk und Benutzer fragt der Installer selbst. Der Flasher schreibt die ISO (GitHub-Release oder lokale Datei) auf einen Stick. |
 | **0.51.0** ✅ | Installer Stufe 4: Installer-Stick direkt aus dem NAS (USB-Seite → „Installer-Stick erzeugen“, nur Administratoren). Das NAS lädt die Installer-ISO von GitHub (SHA-256 geprüft), ein root-Dienst (`basalt-stick`) schreibt sie auf einen ganzen USB-Stick und liest sie zur Kontrolle zurück. |
+| **0.52.0** ✅ | Installer-Stick signiert: `veroeffentlichen.py bauen --installer ORDNER` legt ISO und `installer.json` (+ `.sig`) dem Release bei; die Stick-Funktion im NAS prüft die Unterschrift mit dem Update-Schlüssel vor dem Schreiben. |
 | **0.44.0** ✅ | Optik: Icon-Stile „Kräftig“ und „Voll, farbig“ (ohne Farbkästchen) im Optik-Menü wählbar |
 | **0.43.2** ✅ | iPhone: Eingabefelder mind. 16 px, damit Safari beim Anmelden nicht die ganze Seite vergrößert (rechts abgeschnitten) |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |

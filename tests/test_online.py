@@ -216,6 +216,22 @@ class PublishTests(unittest.TestCase):
             return (204, None) if method == "DELETE" else (200, {})
         return calls, call
 
+    def test_installer_beilegen_und_hochladen(self):
+        from basalt.config import VERSION
+        publish.create_key(self.key)
+        target = os.path.join(self.base, "aus"); publish.prepare(self.key, target, VERSION, ["a"])
+        stick = os.path.join(self.base, "stick"); os.makedirs(stick)
+        open(os.path.join(stick, "mastiffos-installer.iso"), "wb").write(b"iso")
+        with self.assertRaises(publish.Abort): publish.add_installer(self.key, stick, target)         # json fehlt
+        json.dump({"produkt": "mastiffos-installer", "version": "0.0.1"}, open(os.path.join(stick, "installer.json"), "w"))
+        with self.assertRaises(publish.Abort): publish.add_installer(self.key, stick, target)         # falsche Version
+        json.dump({"produkt": "mastiffos-installer", "version": VERSION}, open(os.path.join(stick, "installer.json"), "w"))
+        publish.add_installer(self.key, stick, target)
+        for name in publish.INSTALLER: self.assertTrue(os.path.isfile(os.path.join(target, name)), name)
+        calls, call = self.github()
+        publish.upload("t", target, "a/b", call)
+        self.assertEqual([c[1].split("name=")[1] for c in calls[2:-1]], publish.FILES + publish.INSTALLER)
+
     def test_hochladen_erst_entwurf_dann_sichtbar(self):
         publish.create_key(self.key)
         target = os.path.join(self.base, "aus")
