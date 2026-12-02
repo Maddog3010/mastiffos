@@ -400,6 +400,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.21.0** ✅ | Pool: laufenden Austausch / Spiegelaufbau abbrechen |
 | **0.20.0** ✅ | NFS-Export je Freigabe (nur eingetragene IPs, standardmäßig lesend) |
 | **0.19.0** ✅ | SFTP: eigener abgeschotteter sshd, nur Schlüssel, Käfig pro Benutzer mit eingehängten Freigaben |
 | **0.18.0** ✅ | WebDAV (/dav/, HTTPS, Basic-Anmeldung, gleiche Rechte wie die Weboberfläche) |

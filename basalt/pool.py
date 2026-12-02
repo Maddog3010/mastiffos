@@ -242,6 +242,20 @@ class Pool:
         self._write(job)
         return job
 
+    def request_cancel(self, what):
+        """Einen laufenden Austausch („austausch“) oder Spiegelaufbau („ausgleich“) anhalten."""
+        if what not in ("austausch", "ausgleich"):
+            raise FileError("Unbekannte Angabe.")
+        status = _read_json(self.status_file)
+        if not status or not status.get("vorhanden"):
+            raise FileError("Es gibt noch keinen Pool.", 409)
+        running = (status.get("ausgleich") or {}).get("laeuft") if what == "ausgleich" else (status.get("austausch") or {}).get("zustand") == "laeuft"
+        if not running:
+            raise FileError("Da läuft gerade nichts, das sich abbrechen ließe.", 409)
+        job = {"art": "abbrechen", "was": what, "id": secrets.token_hex(4)}
+        self._write(job)
+        return job
+
     def request_scrub(self):
         status = _read_json(self.status_file)
         if not status or not status.get("vorhanden"):
@@ -327,7 +341,7 @@ def parse_replace(text):
     if "finished" in low:
         return {"zustand": "fertig", "prozent": 100.0}
     if "started" in low and ("canceled" in low or "cancelled" in low):
-        return {"zustand": "fehler", "prozent": float(percent.group(1)) if percent else None}
+        return {"zustand": "abgebrochen", "prozent": float(percent.group(1)) if percent else None}
     if percent:
         return {"zustand": "laeuft", "prozent": float(percent.group(1))}
     return {"zustand": "fertig", "prozent": None}
@@ -456,7 +470,7 @@ def apply(cfg, run=subprocess.run, now=time.time, isblk=None, fstab="/etc/fstab"
     if job is None:
         gather(cfg, run, now)
         return None, "Zustand aktualisiert."
-    if not isinstance(job, dict) or job.get("art") not in ("einrichten", "pruefen", "hinzufuegen", "ersetzen"):
+    if not isinstance(job, dict) or job.get("art") not in ("einrichten", "pruefen", "hinzufuegen", "ersetzen", "abbrechen"):
         return None, "Unbekannter Auftrag wurde verworfen."
     root = cfg["data_dir"]
     if job["art"] == "pruefen":
@@ -466,9 +480,33 @@ def apply(cfg, run=subprocess.run, now=time.time, isblk=None, fstab="/etc/fstab"
         run(["btrfs", "scrub", "start", root], check=False, timeout=60)
         gather(cfg, run, now)
         return job, _result(cfg, True, "Prüfung gestartet.", now)
+    if job["art"] == "abbrechen":
+        return job, _cancel(cfg, job, run, now)
     if job["art"] in ("hinzufuegen", "ersetzen"):
         return job, _change(cfg, job, run, now, isblk)
     return job, _create(cfg, job, run, now, isblk, fstab, owner)
+
+
+def _cancel(cfg, job, run, now):
+    """Hält einen laufenden Umbau an. Bereits Kopiertes bleibt, der Pool bleibt benutzbar."""
+    root = cfg["data_dir"]
+    status = gather(cfg, run, now)
+    if not status.get("vorhanden"):
+        return _result(cfg, False, "Es gibt keinen Pool, nichts verändert.", now)
+    if job.get("was") == "austausch":
+        if (status.get("austausch") or {}).get("zustand") != "laeuft":
+            return _result(cfg, False, "Es läuft kein Austausch.", now)
+        run(["btrfs", "replace", "cancel", root], check=False, capture_output=True, timeout=120)
+        text = "Austausch abgebrochen. Das alte Laufwerk bleibt im Pool."
+    elif job.get("was") == "ausgleich":
+        if not (status.get("ausgleich") or {}).get("laeuft"):
+            return _result(cfg, False, "Es läuft kein Spiegelaufbau.", now)
+        run(["btrfs", "balance", "cancel", root], check=False, capture_output=True, timeout=120)
+        text = "Spiegelaufbau angehalten. Er lässt sich später über „Laufwerk hinzufügen“ nicht fortsetzen, die Daten sind aber nicht verloren."
+    else:
+        return _result(cfg, False, "Unbekannter Auftrag, nichts verändert.", now)
+    gather(cfg, run, now)
+    return _result(cfg, True, text, now)
 
 
 def _change(cfg, job, run, now, isblk):

@@ -150,7 +150,7 @@ function askForm({ title, text, fields, confirm, danger, action }) {
   dialog.addEventListener("close", () => dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
-  rows[0].input.focus();
+  if (rows[0]) rows[0].input.focus();
 }
 const toggle = (label, on, action, disabled) => h("button", { class: "switch", role: "switch", "aria-checked": String(on), "aria-label": label, disabled, onclick: action }, h("span", {}));
 
@@ -510,8 +510,11 @@ function poolCard(p, reload) {
       kv("Laufwerke", (pl.geraete || []).map(g => g.pfad + " (" + size(g.groesse) + ")" + (g.fehlt ? " – fehlt" : "")).join(", ") || "–"),
       kv("Letzte Prüfung", scrub.zustand === "laeuft" ? "läuft gerade" : scrub.zustand === "nie" ? "noch nie" : scrub.fehler ? scrub.fehler + " Fehler gefunden" : "ohne Fehler"));
     const bal = pl.ausgleich || {}, rep = pl.austausch || {};
-    if (bal.laeuft) body.push(kv("Spiegel wird aufgebaut", bal.text || "läuft"));
-    if (rep.zustand === "laeuft") body.push(kv("Austausch", rep.prozent != null ? rep.prozent + " % kopiert" : "läuft"));
+    const stop = (what, title, text) => h("button", { class: "btn", onclick: () => askForm({ title, text, confirm: "Ja, abbrechen", danger: true, fields: [],
+      action: async () => { await api("/api/pool/abbrechen", { was: what }); setTimeout(reload, 4000); } }) }, title);
+    if (bal.laeuft) body.push(kv("Spiegel wird aufgebaut", bal.text || "läuft"), stop("ausgleich", "Spiegelaufbau abbrechen", "Bereits gespiegelte Daten bleiben. Der Pool bleibt benutzbar, ist aber nicht überall doppelt gesichert."));
+    if (rep.zustand === "laeuft") body.push(kv("Austausch", rep.prozent != null ? rep.prozent + " % kopiert" : "läuft"), stop("austausch", "Austausch abbrechen", "Das alte Laufwerk bleibt im Pool, das neue wird nicht benutzt. Du kannst den Austausch später neu starten."));
+    if (rep.zustand === "abgebrochen") body.push(kv("Letzter Austausch", "abgebrochen" + (rep.prozent != null ? " bei " + rep.prozent + " %" : "")));
     if (pl.fehlend) body.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Ein Laufwerk fehlt. Deine Daten sind noch da, aber nicht mehr doppelt gesichert. Sichere sie und ersetze das Laufwerk.")));
     else if (pl.zustand === "auffaellig") body.push(h("div", { class: "banner" }, icon("alert"), h("span", {}, "Der Pool meldet Fehler. Starte eine Prüfung und sieh dir die SMART-Werte der Platten an.")));
     body.push(h("div", { class: "actions left" }, h("button", { class: "btn", disabled: scrub.zustand === "laeuft", onclick: async () => { try { await api("/api/pool/pruefen", {}); toast("Prüfung angefordert."); setTimeout(reload, 4000); } catch (error) { report(error); } } }, "Prüfung starten"),

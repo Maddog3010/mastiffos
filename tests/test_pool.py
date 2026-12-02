@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from basalt import pool
+from basalt.files import FileError
 from tests import test_admin
 from tests.helpers import PASSWORD, sandbox
 
@@ -405,6 +406,55 @@ class ChangeApplyTests(unittest.TestCase):
             self.assertFalse([c for c in fake.calls if c[:3] == ["btrfs", "replace", "start"]], job)
 
 
+REPLACE_CANCELED = "Started on 1.Dec 10:00:00, canceled on 1.Dec 10:10:00 at 35.2%, 0 write errs, 0 uncorr. read errs\n"
+
+
+class CancelTests(unittest.TestCase):
+    setUp = ApplyTests.setUp
+    put = ApplyTests.put
+    apply = ApplyTests.apply
+    result = ApplyTests.result
+
+    def fake(self, **kw):
+        base = dict(fs="btrfs", label=pool.LABEL, show=SHOW, df=DF)
+        base.update(kw)
+        return Fake(**base)
+
+    def cancel(self, what, **kw):
+        fake = self.fake(**kw)
+        self.put({"art": "abbrechen", "was": what})
+        self.apply(fake)
+        return fake
+
+    def test_parse_canceled(self):
+        self.assertEqual(pool.parse_replace(REPLACE_CANCELED)["zustand"], "abgebrochen")
+
+    def test_cancel_replace(self):
+        fake = self.cancel("austausch", replace=REPLACE_BUSY)
+        self.assertTrue(self.result()["ok"], self.result())
+        self.assertEqual(len([c for c in fake.calls if c[:3] == ["btrfs", "replace", "cancel"]]), 1)
+
+    def test_cancel_balance(self):
+        fake = self.cancel("ausgleich", balance=BALANCE_RUN)
+        self.assertTrue(self.result()["ok"])
+        self.assertTrue([c for c in fake.calls if c[:3] == ["btrfs", "balance", "cancel"]])
+
+    def test_nothing_running_does_nothing(self):
+        for what in ("austausch", "ausgleich", "alles", None):
+            fake = self.cancel(what)
+            self.assertFalse(self.result()["ok"], what)
+            self.assertFalse([c for c in fake.calls if "cancel" in c], what)
+
+    def test_wrong_kind_does_not_cancel_other(self):
+        fake = self.cancel("ausgleich", replace=REPLACE_BUSY)
+        self.assertFalse(self.result()["ok"])
+        self.assertFalse([c for c in fake.calls if "cancel" in c])
+
+    def test_request_needs_running_job(self):
+        with self.assertRaises(FileError):                       # ohne Pool-Zustand gibt es nichts abzubrechen
+            pool.Pool(self.cfg, mock.Mock()).request_cancel("austausch")
+
+
 class ChangeApiTests(unittest.TestCase):
     setUp = test_admin.AdminTests.setUp
     call = test_admin.AdminTests.call
@@ -447,6 +497,15 @@ class ChangeApiTests(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/pool/ersetzen", dict(body, laufwerk="sdc"))[0].status, 200)
         with open(app.pool.file) as handle:
             self.assertEqual(json.load(handle)["devid"], 2)
+
+    def test_cancel_flow(self):
+        app = self.prepare(replace=REPLACE_BUSY, show=SHOW, df=DF)
+        self.assertEqual(self.call("POST", "/api/pool/abbrechen", {"was": "ausgleich"})[0].status, 409)
+        self.assertEqual(self.call("POST", "/api/pool/abbrechen", {"was": "x"})[0].status, 400)
+        self.assertEqual(self.call("POST", "/api/pool/abbrechen", {"was": "austausch"})[0].status, 200)
+        with open(app.pool.file) as handle:
+            job = json.load(handle)
+        self.assertEqual((job["art"], job["was"]), ("abbrechen", "austausch"))
 
     def test_blocked_while_busy(self):
         self.prepare(balance=BALANCE_RUN)

@@ -20,10 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: NFS-Freigaben für Linux-Rechner im Heimnetz, je Freigabe unter „Bearbeiten“ einstellbar",
-         "NFS hat keine Anmeldung: erlaubt sind nur eingetragene IP-Adressen oder Netze (höchstens /16), standardmäßig nur lesen, Zugriff als Benutzer basalt",
-         "Ändern verlangt dein Passwort und steht im Protokoll",
-         "Braucht das Paket nfs-kernel-server (wird nicht automatisch installiert)"]
+NOTES = ["Neu: Laufende Laufwerk-Austausche und Spiegelaufbauten lassen sich auf der Pool-Karte abbrechen",
+         "Beim Abbruch bleibt das alte Laufwerk im Pool, bereits Kopiertes geht nicht verloren",
+         "Ein abgebrochener Austausch wird als solcher angezeigt"]
 
 
 def keep(info):
