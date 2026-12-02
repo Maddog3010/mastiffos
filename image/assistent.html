@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MastiffOS: Karte vorbereiten</title>
+<style>
+:root{color-scheme:dark light;--bg:#0f1419;--card:#1a222b;--line:#2b3844;--text:#e8eef2;--mut:#8fa0ab;--acc:#2dd4bf;--on:#042f2e;--bad:#f87171}
+@media (prefers-color-scheme:light){:root{--bg:#f1f4f7;--card:#fff;--line:#d5dde4;--text:#16202a;--mut:#5b6b78;--acc:#0b7a70;--on:#fff;--bad:#c0392b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:40rem;margin:0 auto;padding:1.25rem}h1{font-size:1.5rem;margin:.2rem 0}h2{font-size:1rem;margin:1.2rem 0 .4rem;color:var(--acc)}
+p{color:var(--mut);margin:.3rem 0}.card{background:var(--card);border:1px solid var(--line);border-radius:1.25rem;padding:1.1rem;margin-top:1rem}
+label{display:block;margin:.7rem 0 .2rem;font-size:.85rem;color:var(--mut)}input,select{width:100%;padding:.65rem .8rem;border-radius:.8rem;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit}
+input.bad{border-color:var(--bad)}.err{color:var(--bad);font-size:.85rem;min-height:1.1rem}.row{display:flex;gap:.7rem}.row>*{flex:1}
+button{padding:.7rem 1.2rem;border-radius:99px;border:0;background:var(--acc);color:var(--on);font:inherit;font-weight:700;cursor:pointer}button.g{background:var(--line);color:var(--text)}
+.check{display:flex;gap:.6rem;align-items:flex-start;margin-top:1rem;color:var(--text);font-size:.95rem}.check input{width:auto;margin-top:.25rem}
+pre{background:#0a0e12;color:#9fe8dd;padding:.9rem;border-radius:.8rem;overflow:auto;font-size:.82rem;white-space:pre-wrap;word-break:break-all}
+ol{padding-left:1.2rem;color:var(--mut)}ol b{color:var(--text)}
+</style></head><body><main>
+<h1>Karte für den Raspberry Pi vorbereiten</h1>
+<p>Trage ein, was der Pi beim ersten Start wissen soll. Diese Seite läuft nur in deinem Browser, nichts wird gesendet.</p>
+<div class="card">
+<label for="name">Rechnername</label><input id="name" value="mastiff-nas" autocapitalize="none" spellcheck="false"><div class="err" id="e-name"></div>
+<h2>WLAN (leer lassen bei Netzwerkkabel)</h2>
+<label for="ssid">Name des WLANs</label><input id="ssid" autocapitalize="none" spellcheck="false"><div class="err" id="e-ssid"></div>
+<label for="pw">WLAN-Passwort</label><input id="pw" type="password" autocomplete="off"><div class="err" id="e-pw"></div>
+<div class="row"><div><label for="land">Land (WLAN-Region)</label><input id="land" value="DE" maxlength="2"></div><div><label for="zone">Zeitzone</label><input id="zone" value="Europe/Berlin" list="zonen"></div></div>
+<datalist id="zonen"><option>Europe/Berlin</option><option>Europe/Vienna</option><option>Europe/Zurich</option><option>Europe/London</option><option>Europe/Paris</option><option>UTC</option></datalist>
+<div class="err" id="e-land"></div>
+<label class="check"><input id="neu" type="checkbox" checked><span><b>Immer die neueste Version von GitHub</b><br><span style="color:var(--mut)">Wird beim Vorbereiten auf die Karte geladen und beim ersten Start noch einmal geprüft. Ohne Haken wird nur das mitgelieferte Paket benutzt.</span></span></label>
+<p style="margin-top:1rem"><button id="go">Einstellungen erstellen</button></p></div>
+<div class="card" id="out" hidden>
+<h2 style="margin-top:0">So geht es weiter</h2>
+<ol><li><b>Karte beschreiben:</b> mit dem Raspberry Pi Imager „Raspberry Pi OS Lite (64-bit)“ auf die Karte schreiben. Karte im Rechner lassen.</li>
+<li><b>Datei speichern:</b> <button class="g" id="dl">mastiffos-karte.json speichern</button></li>
+<li><b>Terminal öffnen</b> und im MastiffOS-Ordner ausführen (Pfad der Karte anpassen):<pre id="cmd"></pre><button class="g" id="cp">Befehl kopieren</button></li>
+<li><b>Karte auswerfen</b>, in den Pi stecken, einschalten. Nach etwa 10 Minuten steht die Adresse samt erstem Passwort auf dem Bildschirm und in <b>MastiffOS-Zugang.txt</b> auf der Karte.</li></ol>
+<p>Das WLAN-Passwort liegt bis zum ersten Start im Klartext auf der Karte (wie beim Raspberry Pi Imager) und wird danach gelöscht.</p></div>
+</main><script>
+const $ = id => document.getElementById(id);
+const bad = (id, msg) => { $("e-" + id).textContent = msg || ""; const f = $(id); if (f) f.classList.toggle("bad", !!msg); return !msg; };
+const ctl = s => /[\u0000-\u001f\u007f]/.test(s);
+let json = "";
+function check() {
+  let ok = true;
+  const name = $("name").value.trim(), ssid = $("ssid").value, pw = $("pw").value, land = $("land").value.trim().toUpperCase(), zone = $("zone").value.trim();
+  ok &= bad("name", /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(name) ? "" : "Nur Kleinbuchstaben, Ziffern und -.");
+  ok &= bad("ssid", !ssid ? "" : (ctl(ssid) || new TextEncoder().encode(ssid).length > 32 || /[;\\]/.test(ssid)) ? "Höchstens 32 Zeichen, ohne ; und \\." : "");
+  ok &= bad("pw", !ssid ? "" : (pw && (pw.length < 8 || pw.length > 63 || ctl(pw) || pw.includes("\\"))) ? "8 bis 63 Zeichen, ohne \\." : "");
+  ok &= bad("land", /^[A-Z]{2}$/.test(land) ? (/^[A-Za-z0-9_+-]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(zone) ? "" : "Zeitzone zum Beispiel Europe/Berlin.") : "Land: zwei Buchstaben, zum Beispiel DE.");
+  if (!ok) return null;
+  const cfg = { name, zeitzone: zone, offline: !$("neu").checked };
+  if (ssid) cfg.wlan = { ssid, passwort: pw, land };
+  return cfg;
+}
+$("go").onclick = () => {
+  const cfg = check(); if (!cfg) return;
+  json = JSON.stringify(cfg, null, 2) + "\n";
+  $("cmd").textContent = "bash image/pi-vorbereiten.sh /Volumes/bootfs --konfig ~/Downloads/mastiffos-karte.json";
+  $("out").hidden = false; $("out").scrollIntoView({ behavior: "smooth" });
+};
+$("dl").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([json], { type: "application/json" })); a.download = "mastiffos-karte.json"; a.click(); };
+$("cp").onclick = () => navigator.clipboard && navigator.clipboard.writeText($("cmd").textContent);
+</script></body></html>
