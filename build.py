@@ -20,8 +20,8 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Die Oberflächengröße lässt sich im Meldungsfenster umschalten (Auto, 100, 125, 150, 200 Prozent)",
-         "Die Wahl bleibt im Browser gespeichert und gilt auch für alle Fenster"]
+NOTES = ["Neu: Meldungen erscheinen sofort an der Glocke (Ereignis-Stream), ohne bis zu einer Minute zu warten",
+         "Nur für Administratoren, höchstens vier Ströme gleichzeitig, bei Störung bleibt das Abfragen jede Minute"]
 
 
 def keep(info):

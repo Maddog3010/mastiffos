@@ -496,7 +496,7 @@ function keys(e) {
     else if (e.key.toLowerCase() === "s") { e.preventDefault(); D.root.querySelector(".tsearch input").focus(); }
   }
 }
-function stop() { D.timers.forEach(clearInterval); D.timers = []; D.root = null; window.removeEventListener("resize", narrowCheck); document.removeEventListener("keydown", keys); window.removeEventListener("message", onMessage); window.removeEventListener("hashchange", onHash); }
+function stop() { D.timers.forEach(clearInterval); D.timers = []; if (D.stream) { D.stream.close(); D.stream = null; } D.root = null; window.removeEventListener("resize", narrowCheck); document.removeEventListener("keydown", keys); window.removeEventListener("message", onMessage); window.removeEventListener("hashchange", onHash); }
 function onMessage(e) {
   if (e.origin !== location.origin || !D.root || !e.data) return;
   const win = D.wins.find(w => w.frame.contentWindow === e.source);
@@ -535,6 +535,19 @@ function desktopStart(session) {
   D.root.addEventListener("pointerdown", e => { if (!e.target.closest(".dicon")) D.root.querySelectorAll(".dicon.sel").forEach(x => x.classList.remove("sel")); });
   paintClock(); D.timers.push(setInterval(paintClock, 15000));
   refresh(); D.timers.push(setInterval(refresh, 60000));
+  if (isAdmin() && window.EventSource) {
+    // neue Meldungen sofort anzeigen; das Abfragen jede Minute bleibt als Rückfall bestehen
+    D.stream = new EventSource("/api/strom");
+    D.stream.onmessage = ev => {
+      try {
+        const e = JSON.parse(ev.data);
+        if (!e || typeof e.t !== "number" || typeof e.text !== "string") return;
+        D.events = [e, ...D.events].slice(0, 20);
+        paintBell();
+        if (D.root && D.root.querySelector(".actionc")) { openActions(); openActions(); }
+      } catch { /* ignorieren */ }
+    };
+  }
   // gespeicherte Fenster wiederherstellen, sonst ein Startfenster
   let saved = [];
   try { saved = JSON.parse(store.get("basalt-fenster-" + mine(), "[]")); } catch { /* neu */ }

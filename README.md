@@ -400,6 +400,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.25.0** ✅ | Ereignis-Stream: Meldungen kommen sofort per Server-Sent Events |
 | **0.24.0** ✅ | Größe der Oberfläche im Meldungsfenster wählbar (Auto, 100–200 %) |
 | **0.23.0** ✅ | 4K-Anpassung: Oberfläche skaliert automatisch (rem-Größen, Faktor 1,25 ab 2400 / 2 ab 3400 Pixel Breite) |
 | **0.22.0** ✅ | Pool: alte Kopie nach dem Verschieben löschen (mit Vergleich vorab) |

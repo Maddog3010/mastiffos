@@ -7,6 +7,7 @@ import socket
 import ssl
 import sys
 import threading
+import queue
 import time
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -457,6 +458,42 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    STREAM_SECONDS = 300
+    STREAM_BEAT = 15
+
+    def _stream(self):
+        """Server-Sent Events: neue Ereignisse kommen sofort. Nach fünf Minuten endet der Strom, der Browser verbindet neu."""
+        channel = self.app.events.subscribe()
+        if channel is None:
+            self.fail("Es sind schon genug Ströme offen.", 503)
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            self.wfile.write(b"retry: 5000\n\n")
+            self.wfile.flush()
+            end = time.monotonic() + self.STREAM_SECONDS
+            while time.monotonic() < end:
+                try:
+                    entry = channel.get(timeout=self.STREAM_BEAT)
+                    block = ("data: " + json.dumps(entry, ensure_ascii=False) + "\n\n").encode("utf-8")
+                except queue.Empty:
+                    block = b": ping\n\n"
+                self.wfile.write(block)
+                self.wfile.flush()
+        except OSError:
+            pass                           # der Browser hat die Verbindung geschlossen
+        finally:
+            self.app.events.unsubscribe(channel)
+
     def fail(self, message, status):
         self.json({"fehler": message}, status)
 
@@ -610,6 +647,8 @@ class Handler(BaseHTTPRequestHandler):
             self.json(app.home(access))
         elif path == "/api/users":
             self.json(app.accounts())
+        elif path == "/api/strom":
+            self._stream()
         elif path == "/api/status":
             self.json(dict(self.app.status(), verschluesselt=self.secure, https_port=app.cfg["https_port"]))
         elif path == "/api/files":
