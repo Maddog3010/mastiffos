@@ -244,7 +244,7 @@ systemctl enable --now basalt-usb.path
 systemctl enable --now basalt-zusatz.path
 systemctl enable --now basalt-platten.path basalt-platten.timer
 systemctl enable --now basalt-zeitreise.path basalt-zeitreise.timer
-systemctl enable --now basalt-zertifikat.timer
+systemctl enable --now basalt-zertifikat.timer basalt-tailscale.path
 systemctl enable basalt.service
 systemctl reset-failed basalt.service 2>/dev/null || true   # sonst kann ein Rücksetzen blockiert sein
 systemctl restart basalt.service

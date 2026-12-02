@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: Zertifikat anpassen, wenn der Tailscale-Zugang geändert wird
+
+[Path]
+PathChanged=/var/lib/basalt/tailscale.json
+Unit=basalt-zertifikat.service
+
+[Install]
+WantedBy=multi-user.target

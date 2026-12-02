@@ -611,7 +611,7 @@ function waitForUpdate(version, previous) {
   const poll = setInterval(check, 1500);
 }
 async function settings(token) {
-  const [u, status, sec, mail, netz] = await Promise.all([api("/api/updates"), api("/api/status"), api("/api/security"), api("/api/mail"), api("/api/netz").catch(() => null)]);
+  const [u, status, sec, mail, netz, ts] = await Promise.all([api("/api/updates"), api("/api/status"), api("/api/security"), api("/api/mail"), api("/api/netz").catch(() => null), api("/api/tailscale").catch(() => null)]);
   if (token !== view) return;
   deviceBox(status);
   // kein accept-Filter: auf iPad und iPhone wäre die .sh-Datei sonst ausgegraut; der Server prüft die Signatur
@@ -676,7 +676,8 @@ async function settings(token) {
         h("button", { class: "btn", onclick: () => wizard(status) }, "Einrichtungsassistent")) : null,
       h("a", { class: "small", href: "#konto" }, "Eigenes Passwort ändern"),
       h("div", { class: "muted small" }, "Passwort des Hauptadministrators vergessen: auf dem Server „basalt-passwort“ ausführen."))),
-    h("div", { class: "row quad" }, securityCard(sec), backupCard(), powerCard(status), mailCard(mail)));
+    h("div", { class: "row quad" }, securityCard(sec), backupCard(), powerCard(status), mailCard(mail)),
+    ts ? h("div", { class: "row" }, tailscaleCard(ts)) : null);
   if (u.laeuft) waitForUpdate(u.bereit ? u.bereit.version : "neue Version", null);
 }
 
@@ -694,6 +695,25 @@ function trustHelp(fingerprint) {
       step("iPhone / iPad", "Datei in Safari laden und „Zulassen“ wählen → Einstellungen → „Profil geladen“ → Installieren.", "Danach: Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen → MastiffOS einschalten."),
       step("Firefox", "Einstellungen → Datenschutz & Sicherheit → Zertifikate anzeigen → Zertifizierungsstellen → Importieren.")),
     h("p", { class: "muted small" }, "Das Zertifikat darf nur für diesen Rechner und private Adressen im Heimnetz unterschreiben. Den geheimen Schlüssel dazu verlässt das Gerät nie."));
+}
+function tailscaleCard(t) {
+  const toggle = () => ask({ title: t.aktiv ? "Tailscale-Zugang ausschalten?" : "Tailscale-Zugang einschalten?",
+    text: t.aktiv ? "Geräte in deinem Tailnet kommen dann nicht mehr auf die Oberfläche. Zur Bestätigung dein Passwort:"
+      : "Alle Geräte in deinem Tailnet können danach die Anmeldeseite erreichen, auch von unterwegs. Prüfe in Tailscale, wer in deinem Tailnet ist. Zur Bestätigung dein Passwort:",
+    value: "", type: "password", confirm: t.aktiv ? "Ausschalten" : "Einschalten",
+    action: async passwort => { await api("/api/tailscale", { aktiv: !t.aktiv, passwort }); setTimeout(route, 300); } });
+  const state = !t.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist auf diesem NAS nicht installiert. Installiere es von tailscale.com/download und melde das NAS mit „sudo tailscale up“ an. Danach kannst du den Zugang hier einschalten."))
+    : !t.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist installiert, aber nicht angemeldet oder nicht gestartet („sudo tailscale up“)."))
+    : h("div", { class: "banner good" }, icon("check"), h("span", {}, "Tailscale läuft."));
+  const cert = t.aktiv && t.laeuft && t.zertifikat_ok === false
+    ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Dein Zertifikat stammt aus einer älteren Zertifizierungsstelle und kennt die Tailscale-Adresse nicht. Der Browser warnt dort einmal; die Verbindung ist durch Tailscale trotzdem verschlüsselt. Eine neue Zertifizierungsstelle entsteht, wenn sich der Rechnername ändert, du installierst sie dann auf deinen Geräten neu.")) : null;
+  return card("w2", "Zugang über Tailscale", null, state, kv("Zugang", t.aktiv ? "an" : "aus"),
+    t.laeuft && t.name ? kv("Name im Tailnet", t.name) : null,
+    t.laeuft && t.adressen.length ? kv("Adressen", t.adressen.join(", ")) : null,
+    t.aktiv && t.laeuft && t.name ? h("div", { class: "muted small" }, "Adresse zum Verbinden: https://" + t.name + ":8443") : null,
+    cert,
+    h("div", { class: "actions left" }, h("button", { class: "btn" + (t.aktiv ? "" : " primary"), onclick: toggle }, t.aktiv ? "Ausschalten" : "Einschalten")),
+    h("div", { class: "muted small" }, "Standardmäßig aus. Der Zugang gilt nur für Geräte in deinem eigenen Tailnet. Nicht mit „Tailscale Funnel“ ins offene Internet stellen. Auch WebDAV, SFTP, NFS und Samba sind dann über die Tailscale-Adresse erreichbar, soweit ihre Einstellungen es zulassen."));
 }
 function dateOnly(seconds) { return seconds ? day(seconds) : "unbekannt"; }
 function securityCard(sec) {

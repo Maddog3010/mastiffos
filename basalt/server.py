@@ -31,6 +31,7 @@ from .usb import Usb
 from .fotos import Fotos
 from .vorschau import Vorschau
 from .sftp import Sftp
+from .tailscale import Tailscale, is_tailscale as tailscale_net
 from .webdav import PREFIX as DAV, Dav
 from .icloud import ICloud
 from .suche import Suche
@@ -70,12 +71,13 @@ def _percent(part, whole):
     return round(part * 100 / whole) if whole else 0
 
 
-def allowed_client(host):
+def allowed_client(host, tailscale=False):
+    """Heimnetz, dieser Rechner selbst und, wenn der Schalter an ist, das Tailnet (Tailscale)."""
     try:
         ip = ipaddress.ip_address(host.split("%")[0])
     except ValueError:
         return False
-    return ip.is_private or ip.is_loopback or ip.is_link_local
+    return ip.is_private or ip.is_loopback or ip.is_link_local or (tailscale and tailscale_net(host))
 
 
 def allowed_host(header, hostname, extra=()):
@@ -173,6 +175,7 @@ class App:
         self.vorschau = Vorschau(cfg, self.store)
         self.dav = Dav(self)
         self.sftp = Sftp(cfg, self.shares)
+        self.tailscale = Tailscale(cfg)
         self.icloud = ICloud(cfg, self.store)
         self.suche = Suche(cfg, self.store)
         self.auftraege = Auftraege(self.store, on_done=self._auftrag_fertig)
@@ -219,6 +222,15 @@ class App:
         if not disk:
             return {"zustand": "unbekannt", "tage": None, "pro_tag": None}
         return prognose.forecast(self.verlauf.points(), disk["gesamt"])
+
+    def extra_hosts(self):
+        """Zusätzlich erlaubte Rechnernamen: aus der Einstellung und der Tailnet-Name, wenn der Zugang an ist."""
+        name = self.tailscale.host_name()
+        return list(self.cfg.get("hosts", ())) + ([name] if name else [])
+
+    def tailscale_info(self):
+        cert = _read_json(os.path.join(self.cfg["status_dir"], "zertifikat.json")) or {}
+        return self.tailscale.overview(cert.get("tailscale_zertifikat"))
 
     def health(self):
         """Gesundheitsring: sammelt die Tatsachen und lässt gesundheit.py rechnen."""
@@ -506,11 +518,10 @@ class Handler(BaseHTTPRequestHandler):
         return cookie["basalt"].value if "basalt" in cookie else None
 
     def _gate(self):
-        if not allowed_client(self.client_address[0]):
+        if not allowed_client(self.client_address[0], self.app.tailscale.enabled()):
             self.fail("MastiffOS ist nur im Heimnetz erreichbar.", 403)
             return False
-        if not allowed_host(self.headers.get("Host"), self.app.hostname,
-                            self.app.cfg.get("hosts", ())):
+        if not allowed_host(self.headers.get("Host"), self.app.hostname, self.app.extra_hosts()):
             self.fail("Unbekannter Rechnername. Bitte die IP-Adresse verwenden.", 421)
             return False
         return True
@@ -705,6 +716,8 @@ class Handler(BaseHTTPRequestHandler):
             self.json(app.pool.overview())
         elif path == "/api/sftp":
             self.json(app.sftp.overview(access.name, access.admin))
+        elif path == "/api/tailscale":
+            self.json(app.tailscale_info())
         elif path == "/api/netz":
             self.json(dict(app.netz.overview(), einrichtung_offen=app.einrichtung.offen()))
         elif path == "/api/storage":
@@ -954,7 +967,7 @@ class Handler(BaseHTTPRequestHandler):
                        user=access.name)
             self.json({"ok": True})
             return
-        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/netz/", "/api/pool/", "/api/einrichtung/", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
+        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/netz/", "/api/tailscale", "/api/pool/", "/api/einrichtung/", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
             self._admin_actions(access, path, data)
             return
         if path in ("/api/move", "/api/copy", "/api/delete-many"):
@@ -1199,6 +1212,14 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("Pool: %s wird abgebrochen" % ("Austausch" if job["was"] == "austausch" else "Spiegelaufbau"), "warnung", user=access.name)
             self.json({"ok": True})
             return
+        if path == "/api/tailscale":
+            self._confirm(access, self._text(data, "passwort"))
+            if not isinstance(data.get("aktiv"), bool):
+                raise FileError("Bitte „an“ oder „aus“ angeben.")
+            app.tailscale.set_enabled(data["aktiv"])
+            self.audit("Zugang über Tailscale %s" % ("eingeschaltet" if data["aktiv"] else "ausgeschaltet"), "warnung", user=access.name)
+            self.json(app.tailscale_info())
+            return
         if path == "/api/pool/pruefen":
             app.pool.request_scrub()
             self.audit("Pool-Prüfung angefordert", user=access.name)
@@ -1412,9 +1433,9 @@ class Redirect(BaseHTTPRequestHandler):
 
     def _go(self):
         app = self.server.app
-        if not allowed_client(self.client_address[0]):
+        if not allowed_client(self.client_address[0], app.tailscale.enabled()):
             return self._refuse(403, "MastiffOS ist nur im Heimnetz erreichbar.")
-        if not allowed_host(self.headers.get("Host"), app.hostname, app.cfg.get("hosts", ())):
+        if not allowed_host(self.headers.get("Host"), app.hostname, app.extra_hosts()):
             return self._refuse(421, "Unbekannter Rechnername. Bitte die IP-Adresse verwenden.")
         parts = urlsplit(self.path)
         if self.command in ("GET", "HEAD") and parts.path == CA_PATH:

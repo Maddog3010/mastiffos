@@ -58,6 +58,7 @@
 | 📏 **Speichergrenzen** | Obergrenze je Freigabe in GB; in der Weboberfläche und per WebDAV durchgesetzt, bei Samba nur angezeigt |
 | 🌐 **WebDAV, SFTP, NFS** | Weitere Wege zu den Dateien: WebDAV über HTTPS, SFTP nur mit SSH-Schlüssel und ohne Shell, NFS nur für eingetragene Adressen |
 | 🖥️ **Desktop** | Fenster, Startmenü, verschiebbare Symbole; Größe passt sich 4K-Bildschirmen an oder lässt sich im Meldungsfenster wählen |
+| 🛰️ **Tailscale** | Zugang aus dem eigenen Tailnet für die Oberfläche (Schalter, standardmäßig aus), ohne Portfreigabe im Router |
 | 🔔 **Live-Meldungen** | Neue Ereignisse erscheinen sofort an der Glocke (nur Administratoren) |
 | 🧭 **Einrichtung** | Assistent beim ersten Start; Rechnername und Zeitzone später in den Einstellungen ändern |
 | ⏻ **Neustart** | Neu starten und Herunterfahren in der Oberfläche, optional Meldungen per E-Mail |
@@ -421,6 +422,23 @@ Alle Wege nutzen dieselben Rechte wie die Weboberfläche. Keiner ist für das In
 </details>
 
 <details>
+<summary><b>🛰️ Von unterwegs über Tailscale</b></summary>
+
+<br>
+
+1. Tailscale auf dem NAS installieren (tailscale.com/download) und mit `sudo tailscale up` anmelden. Auf dem Handy oder Laptop dasselbe Konto verwenden.
+2. In MastiffOS: **Einstellungen → Zugang über Tailscale → Einschalten** (Passwort nötig). Standardmäßig ist der Zugang aus.
+3. Öffnen: `https://<Name>.<Tailnet>.ts.net:8443`, den Namen zeigt die Karte an. Die Tailscale-Adresse `100.x.x.x` geht auch.
+
+- Es braucht **keine Portfreigabe** im Router. Der Verkehr läuft verschlüsselt durch Tailscale.
+- Wer in deinem Tailnet ist, erreicht die Anmeldeseite. Prüfe in Tailscale, welche Geräte und Personen dazugehören.
+- **Nicht** mit „Tailscale Funnel“ ins offene Internet stellen.
+- Das Zertifikat trägt die Tailscale-Namen nur, wenn die Zertifizierungsstelle neu ist (Neuinstallation oder neuer Rechnername). Bei einer älteren erscheint an der Tailscale-Adresse einmal eine Browserwarnung; die Karte weist darauf hin.
+- WebDAV, SFTP, NFS und Samba hören auf allen Adressen und sind darüber ebenfalls erreichbar. Bei NFS müssen die Tailscale-Adressen einzeln eingetragen werden.
+
+</details>
+
+<details>
 <summary><b>🖥️ Bildschirmgröße (4K)</b></summary>
 
 <br>
@@ -440,7 +458,7 @@ Kachel **Größe** drücken (Auto, 100, 125, 150, 200 Prozent). Die Wahl gilt je
 - Nur für das Heimnetz. Die Oberfläche ist verschlüsselt, aber nicht für den Zugriff aus dem Internet gedacht.
 - Das Zertifikat ist selbst ausgestellt: Ohne einmalige Installation warnt der Browser. Die Netzwerkfreigaben
   (Samba) laufen wie bisher.
-- Zugriffe von öffentlichen Adressen und über Tailscale-Adressen werden abgewiesen.
+- Zugriffe von öffentlichen Adressen werden abgewiesen. Adressen aus dem Tailscale-Netz nur, wenn du den Zugang unter **Einstellungen → Zugang über Tailscale** einschaltest.
 - Zeitreise ist ein Schnappschuss auf demselben Laufwerk: Sie schützt vor Löschen und Überschreiben, nicht vor einem Plattendefekt. Noch keine Versprechen je Ordner oder Spiegelung. Dafür sind btrfs
   und eigene Laufwerke nötig (unter Proxmox voraussichtlich eine VM).
 - Keine Gruppen, keine Rechte für Unterordner, Speichergrenzen nur je Freigabe (bei Samba nur Anzeige). Der Plattenzustand braucht `smartmontools` und echte Hardware (nicht im Container).
@@ -454,6 +472,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.29.0** ✅ | Zugang über Tailscale (Schalter, Status, Zertifikat mit Tailscale-Namen bei neuer Zertifizierungsstelle) |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
 | **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
 | **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |
