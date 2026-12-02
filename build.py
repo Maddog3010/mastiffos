@@ -20,9 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Fenster öffnen und schließen sanft (150 ms; aus bei „Einfache Optik“ und „reduzierte Bewegung“)",
-         "Platzhalter statt leerer Seite beim Laden; Anmeldeseite mit „Passwort anzeigen“ und Hinweis bei Feststelltaste",
-         "Handy: Ziehen zum Aktualisieren; als App auf den Home-Bildschirm legen (Symbole und Manifest)"]
+NOTES = ["Handy: Die Übersicht war nach „Anpassen“ breiter als der Bildschirm, dadurch war die Leiste unten abgeschnitten – behoben (eine Spalte, nichts wird breiter als der Bildschirm)"]
 
 
 def keep(info):

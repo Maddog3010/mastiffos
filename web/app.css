@@ -242,7 +242,7 @@ table.nowrap td, table.nowrap th, table.nowrap .name { white-space: nowrap; over
 .why summary { cursor: pointer; color: var(--muted); font-size: var(--fs-xs); width: fit-content; } .why p { margin-top: var(--s1); }
 /* Widgets der Übersicht (0.41) */
 .dashbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-.dash.custom > .span2 { grid-column: span 2; }
+@media (min-width: 700px) { .dash.custom > .span2 { grid-column: span 2; } }
 .card.editing { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .wedit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); padding-bottom: var(--s2); border-bottom: 1px solid var(--line); }
 .wbtns2 { display: flex; gap: var(--s1); }
@@ -557,3 +557,10 @@ nav.mbar a.mtab { min-height: 3.25rem; padding: var(--s1) 0; border-bottom: 0; }
 html.mobile body { overscroll-behavior-y: contain; }
 html.plain .win, html.plain .skeleton, html.plain .sk { animation: none; }
 html.plain .skeleton { opacity: 1; }
+
+/* Handy: eine Spalte, nichts darf breiter als der Bildschirm werden (0.43.1) */
+html.mobile .dash { grid-template-columns: minmax(0, 1fr); }
+html.mobile .dash > .card, html.mobile main > * { min-width: 0; max-width: 100%; }
+html.mobile .dash > .span2 { grid-column: auto; }
+html.mobile #app { width: 100%; max-width: 100vw; overflow-x: hidden; }
+html.mobile .dashbar > .grow { flex: 1 1 100%; } html.mobile .dashbar .btn { flex: 1 1 auto; }

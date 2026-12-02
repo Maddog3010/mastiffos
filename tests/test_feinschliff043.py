@@ -66,3 +66,10 @@ class Polish(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhoneWidth(unittest.TestCase):
+    def test_span2_only_on_wide_screens_and_phone_is_one_column(self):
+        css = read("app.css")
+        self.assertIn("@media (min-width: 700px) { .dash.custom > .span2 { grid-column: span 2; } }", css)
+        self.assertIn("html.mobile .dash { grid-template-columns: minmax(0, 1fr); }", css)
