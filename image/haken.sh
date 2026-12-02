@@ -1,6 +1,6 @@
 #!/bin/bash
 # Wird vom ersten Start aufgerufen (nur einmal).
-QUELLE=/boot/firmware/mastiffos
+QUELLE="${MASTIFFOS_QUELLE_DIR:-/boot/firmware/mastiffos}"
 mkdir -p /opt/mastiffos-start
 for f in mastiffos.tar.gz mastiffos.sh aktuell.sh aktuell quelle update.pub; do [ -f "$QUELLE/$f" ] && cp "$QUELLE/$f" /opt/mastiffos-start/; done
 if [ -f "$QUELLE/name" ]; then

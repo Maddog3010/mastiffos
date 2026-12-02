@@ -513,6 +513,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | **0.47.0** ✅ | Benutzergruppen (Rechte pro Gruppe, höchstes Recht gilt), Speicherkontingent je Benutzer (Web und WebDAV), „Passwort beim nächsten Login ändern“. |
 | **0.48.0** ✅ | Installer Stufe 1: Karte für den Raspberry Pi mit Assistent (`image/assistent.html`) und Optionen für WLAN, Name, Zeitzone; lädt immer die neueste signierte Version von GitHub (Karte und Proxmox-VM), Rückfall auf das mitgelieferte Paket. |
 | **0.49.0** ✅ | Installer Stufe 2: Flasher-Programm (`flasher/`) für Mac, Windows und Linux – Assistent im Browser wählt ein sicheres wechselbares Medium (mit Kennung-Bestätigung), lädt Raspberry Pi OS, schreibt und prüft es und bereitet die Karte vor (WLAN, Name, neueste Version von GitHub). |
+| **0.50.0** ✅ | Installer Stufe 3: x86-Installer-Stick für PC und Mini-PC (`image/stick-bauen.sh`, `stick.py`, `preseed.cfg`) – Debian-Installer mit MastiffOS; Laufwerk und Benutzer fragt der Installer selbst. Der Flasher schreibt die ISO (GitHub-Release oder lokale Datei) auf einen Stick. |
 | **0.44.0** ✅ | Optik: Icon-Stile „Kräftig“ und „Voll, farbig“ (ohne Farbkästchen) im Optik-Menü wählbar |
 | **0.43.2** ✅ | iPhone: Eingabefelder mind. 16 px, damit Safari beim Anmelden nicht die ganze Seite vergrößert (rechts abgeschnitten) |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
