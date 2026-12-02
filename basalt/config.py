@@ -2,7 +2,7 @@
 import json
 import os
 
-VERSION = "0.33.1"
+VERSION = "0.33.2"
 DEFAULT_PATH = "/etc/basalt/basalt.conf"
 DEFAULTS = {
     "data_dir": "/srv/basalt/daten",

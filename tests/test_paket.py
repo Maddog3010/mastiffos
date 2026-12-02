@@ -212,11 +212,60 @@ class LoginTests(unittest.TestCase):
         paket.install(self.cfg, fake(), stream=fake_stream(rc=1), sleep=lambda s: None)
         self.assertTrue(self.p.status()["meldung"].startswith("Die Anmeldung ist fehlgeschlagen"))
 
-    def test_waits_for_daemon(self):
+    def test_waits_for_backend_and_restarts(self):
         self.p.request("tailscale-anmeldung")
         waited = []
-        paket.install(self.cfg, fake(rc=2), stream=fake_stream(), sleep=waited.append)
-        self.assertEqual(waited, [1] * 10)   # Dienst kommt nicht hoch: nach 10 s trotzdem versuchen und Fehler melden
+        run = fake(rc=2)
+        paket.install(self.cfg, run, stream=fake_stream(), sleep=waited.append)
+        self.assertIn(["systemctl", "restart", "tailscaled"], [c[0] for c in run.calls])
+        self.assertEqual(len(waited), 60)
+        self.assertTrue(self.p.status()["ok"])
+
+    def test_backend_ready_no_wait(self):
+        self.p.request("tailscale-anmeldung")
+        waited = []
+        run = fake(out='{"BackendState": "NeedsLogin"}')
+        paket.install(self.cfg, run, stream=fake_stream(), sleep=waited.append)
+        self.assertEqual(waited, [])
+        self.assertNotIn(["systemctl", "restart", "tailscaled"], [c[0] for c in run.calls])
+
+    def test_retries_on_no_backend(self):
+        self.p.request("tailscale-anmeldung")
+        tries = []
+
+        def stream(args, env, timeout, on_line):
+            tries.append(1)
+            if len(tries) < 3:
+                return 1, ["failed to connect to local tailscaled (which appears to be running). Got error: 503 Service Unavailable: no backend"]
+            on_line("https://login.tailscale.com/a/abc")
+            return 0, []
+        paket.install(self.cfg, fake(out='{"BackendState": "NoState"}'), stream=stream, sleep=lambda s: None)
+        self.assertEqual(len(tries), 3)
+        self.assertTrue(self.p.status()["ok"])
+
+    def test_gives_up_with_hint(self):
+        self.p.request("tailscale-anmeldung")
+        tries = []
+
+        def stream(args, env, timeout, on_line):
+            tries.append(1)
+            return 1, ["503 Service Unavailable: no backend"]
+        paket.install(self.cfg, fake(out='{"BackendState": "NoState"}\nlogin: tun not available'), stream=stream, sleep=lambda s: None)
+        self.assertEqual(len(tries), 4)
+        message = self.p.status()["meldung"]
+        self.assertIn("nicht fertig", message)
+        self.assertIn("journalctl -u tailscaled", message)
+
+    def test_other_errors_no_retry(self):
+        self.p.request("tailscale-anmeldung")
+        tries = []
+
+        def stream(args, env, timeout, on_line):
+            tries.append(1)
+            return 1, ["Error: changing settings via 'tailscale up' requires mentioning all non-default flags"]
+        paket.install(self.cfg, fake(out='{"BackendState": "NeedsLogin"}'), stream=stream, sleep=lambda s: None)
+        self.assertEqual(len(tries), 1)
+        self.assertIn("non-default", self.p.status()["meldung"])
 
     def test_status_drops_foreign_links(self):
         for link in ("https://evil.example/a/x", "http://login.tailscale.com/a/x", "https://login.tailscale.com/a/x?y=1", "javascript:alert(1)", 5):

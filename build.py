@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Korrektur: Die Tailscale-Anmeldung startet den Tailscale-Dienst jetzt selbst („failed to connect to local tailscaled“)",
-         "Fehlermeldungen der Anmeldung heißen jetzt „Die Anmeldung ist fehlgeschlagen“",
-         "„Einschalten“ erscheint erst, wenn Tailscale angemeldet ist"]
+NOTES = ["Korrektur: Die Tailscale-Anmeldung wartet, bis der Tailscale-Dienst bereit ist („503 no backend“)",
+         "Ist er nach 30 Sekunden nicht bereit, wird er einmal neu gestartet; die Anmeldung wird bis zu viermal versucht",
+         "Klappt es trotzdem nicht, zeigt die Karte die letzten Zeilen aus dem Protokoll des Dienstes"]
 
 
 def keep(info):
