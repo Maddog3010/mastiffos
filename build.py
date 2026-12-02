@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: WireGuard und Tailscale lassen sich in den Einstellungen per Knopf installieren (mit Passwort)",
-         "Es gibt nur diese beiden festen Pakete; Tailscale kommt über das Installationsskript von tailscale.com",
-         "Tailscale muss danach noch einmal auf dem NAS mit „sudo tailscale up“ angemeldet werden"]
+NOTES = ["Neu: Fortschrittsbalken mit Prozent und Schritt, wenn WireGuard oder Tailscale installiert werden",
+         "WireGuard zeigt den echten Fortschritt von apt; bei Tailscale ist der Wert eine Schätzung nach der Dauer",
+         "Nach dem Klick zeigt die Karte sofort „Wird gestartet“, ein zweiter Klick ist gesperrt"]
 
 
 def keep(info):

@@ -703,20 +703,33 @@ function installRow(paket, pk, label) {
     text: paket === "tailscale" ? "Das NAS lädt das Installationsskript von tailscale.com, richtet die Paketquelle ein und installiert Tailscale. Das dauert etwa eine Minute. Zur Bestätigung dein Passwort:"
       : "Das NAS installiert das Paket „wireguard-tools“ aus der Paketquelle deines Systems. Das dauert etwa eine Minute. Zur Bestätigung dein Passwort:",
     value: "", type: "password", confirm: "Installieren",
-    action: async passwort => { await api("/api/paket", { paket, passwort }); watchInstall(); } });
-  return [busy ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Es wird gerade installiert (" + (mine ? "dieses Paket" : "ein anderes Paket") + "). Das dauert einen Moment."))
-      : mine && pk.ok === false && pk.meldung ? h("div", { class: "banner bad" }, icon("alert"), h("span", {}, pk.meldung)) : null,
-    h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: !!busy, onclick: start }, "Jetzt installieren"))];
+    action: async passwort => { await api("/api/paket", { paket, passwort }); setTimeout(route, 1500); } });
+  const progress = busy && mine ? h("div", { class: "run instprog" }, h("div", { class: "jobhead" }, h("span", { class: "inststep" }, pk.schritt || "Wird vorbereitet"), h("b", { class: "instpct" }, pk.prozent + " %")),
+    h("progress", { max: 100, value: pk.prozent, "aria-label": "Fortschritt der Installation" }),
+    h("div", { class: "muted small" }, "Das Fenster kann offen bleiben, die Installation läuft auf dem NAS weiter.")) : busy ? h("div", { class: "muted small" }, "Es wird gerade ein anderes Paket installiert. Bitte warten.") : null;
+  if (busy) watchInstall();
+  return [progress,
+    !busy && mine && pk.ok === false && pk.meldung ? h("div", { class: "banner bad" }, icon("alert"), h("span", {}, pk.meldung)) : null,
+    h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: !!busy, onclick: start }, busy ? "Installiert …" : "Jetzt installieren"))];
 }
-let installWatch;
+let installWatch = null;
 function watchInstall() {
-  clearInterval(installWatch);
-  let rounds = 0;
+  if (installWatch) return;
+  let rounds = 0, seen = false;
   installWatch = setInterval(async () => {
     const state = await api("/api/paket").catch(() => null);
-    if (++rounds > 200 || (state && !state.laeuft && rounds > 2)) { clearInterval(installWatch); route(); }
-  }, 3000);
-  setTimeout(route, 500);
+    rounds++;
+    if (state && state.laeuft) {
+      seen = true;
+      document.querySelectorAll(".instprog").forEach(box => {
+        box.querySelector("progress").value = state.prozent;
+        box.querySelector(".instpct").textContent = state.prozent + " %";
+        box.querySelector(".inststep").textContent = state.schritt || "";
+      });
+    } else if (state && (seen || rounds > 3) || rounds > 600) {
+      clearInterval(installWatch); installWatch = null; route();
+    }
+  }, 2000);
 }
 function tailscaleCard(t, pk) {
   const toggle = () => ask({ title: t.aktiv ? "Tailscale-Zugang ausschalten?" : "Tailscale-Zugang einschalten?",

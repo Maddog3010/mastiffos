@@ -18,6 +18,18 @@ def fake(rc=0, out=""):
     return run
 
 
+def fake_stream(lines=(), rc=0):
+    calls = []
+
+    def stream(args, env, timeout, on_line):
+        calls.append((list(args), env))
+        for line in lines:
+            on_line(line)
+        return rc, ["boese"] if rc else []
+    stream.calls = calls
+    return stream
+
+
 class RequestTests(unittest.TestCase):
     def setUp(self):
         _, self.cfg = sandbox(self)
@@ -44,6 +56,15 @@ class RequestTests(unittest.TestCase):
         paket.install(self.cfg, run)
         self.assertEqual(run.calls, [])
 
+    def test_pending_request_shows_as_running_then_expires(self):
+        import time as _t
+        self.p.request("wireguard")
+        status = self.p.status()
+        self.assertEqual((status["laeuft"], status["paket"], status["schritt"]), (True, "wireguard", "Wird gestartet"))
+        with self.assertRaises(paket.PaketError):
+            self.p.request("tailscale")
+        self.assertFalse(self.p.status(now=lambda: _t.time() + paket.PICKUP + 5)["laeuft"])
+
     def test_no_second_request_while_running(self):
         with open(self.p.status_file, "w") as handle:
             json.dump({"paket": "wireguard", "laeuft": True, "zeit": 1000}, handle)
@@ -60,42 +81,56 @@ class InstallTests(unittest.TestCase):
         _, self.cfg = sandbox(self)
         self.p = paket.Pakete(self.cfg)
 
-    def test_wireguard_ok(self):
+    def test_wireguard_ok_with_progress(self):
         self.p.request("wireguard")
-        run = fake()
-        paket.install(self.cfg, run)
-        commands = [c[0] for c in run.calls]
-        self.assertIn(["apt-get", "install", "-y", "--no-install-recommends", "wireguard-tools"], commands)
-        self.assertIn(["systemctl", "start", "--no-block", "basalt-wireguard.service"], commands)
-        self.assertEqual(run.calls[0][1]["DEBIAN_FRONTEND"], "noninteractive")
+        run, seen = fake(), []
+        lines = ["dlstatus:1:20.0:x", "dlstatus:1:100.0:x", "pmstatus:wireguard-tools:10.0:Preparing", "pmstatus:wireguard-tools:100.0:Installed", "Unsinn", "pmstatus:x:abc:y"]
+        original = paket._write
+
+        def spy(path, data):
+            seen.append(data.get("prozent"))
+            original(path, data)
+        paket._write = spy
+        try:
+            stream = fake_stream(lines)
+            paket.install(self.cfg, run, stream=stream)
+        finally:
+            paket._write = original
+        self.assertIn(["apt-get", "-o", "APT::Status-Fd=1", "install", "-y", "--no-install-recommends", "wireguard-tools"], [c[0] for c in stream.calls])
+        self.assertEqual(stream.calls[0][1]["DEBIAN_FRONTEND"], "noninteractive")
+        self.assertEqual(seen, sorted(seen))   # Fortschritt geht nie zurück
+        self.assertEqual(seen[-1], 100)
+        self.assertIn(55, seen)
+        self.assertIn(["systemctl", "start", "--no-block", "basalt-wireguard.service"], [c[0] for c in run.calls])
         status = self.p.status()
-        self.assertEqual((status["paket"], status["laeuft"], status["ok"]), ("wireguard", False, True))
-        # dieselbe Anfrage nicht zweimal ausführen
-        again = fake()
-        paket.install(self.cfg, again)
+        self.assertEqual((status["paket"], status["laeuft"], status["ok"], status["prozent"]), ("wireguard", False, True, 100))
+        again = fake_stream()
+        paket.install(self.cfg, run, stream=again)
         self.assertEqual(again.calls, [])
 
     def test_wireguard_failure_reported(self):
         self.p.request("wireguard")
-        paket.install(self.cfg, fake(rc=100))
+        paket.install(self.cfg, fake(), stream=fake_stream(["dlstatus:1:40.0:x"], rc=100))
         status = self.p.status()
         self.assertFalse(status["ok"])
         self.assertIn("boese", status["meldung"])
+        self.assertEqual(status["prozent"], 20)
 
-    def test_tailscale_uses_script_file(self):
+    def test_tailscale_uses_script_file_and_estimates(self):
         self.p.request("tailscale")
-        run = fake()
-        paket.install(self.cfg, run, fetch=lambda url: "#!/bin/sh\necho hi\n")
-        args = run.calls[0][0]
+        clock = iter(range(0, 1000, 20))
+        stream = fake_stream(["a", "b", "c"])
+        paket.install(self.cfg, fake(), now=lambda: next(clock), fetch=lambda url: "#!/bin/sh\necho hi\n", stream=stream)
+        args = stream.calls[0][0]
         self.assertEqual(args[0], "sh")
         self.assertTrue(args[1].endswith("install.sh"))
         self.assertTrue(self.p.status()["ok"])
 
     def test_tailscale_bad_download(self):
         self.p.request("tailscale")
-        run = fake()
-        paket.install(self.cfg, run, fetch=lambda url: "<html>nein</html>")
-        self.assertEqual(run.calls, [])
+        stream = fake_stream()
+        paket.install(self.cfg, fake(), fetch=lambda url: "<html>nein</html>", stream=stream)
+        self.assertEqual(stream.calls, [])
         self.assertFalse(self.p.status()["ok"])
         self.assertIn("laden", self.p.status()["meldung"])
 
@@ -104,8 +139,20 @@ class InstallTests(unittest.TestCase):
 
         def broken(url):
             raise OSError("kein Netz")
-        paket.install(self.cfg, fake(), fetch=broken)
+        paket.install(self.cfg, fake(), fetch=broken, stream=fake_stream())
         self.assertFalse(self.p.status()["ok"])
+
+    def test_apt_percent(self):
+        self.assertEqual(paket.apt_percent("dlstatus:1:50.0:Laden", None), 25)
+        self.assertEqual(paket.apt_percent("pmstatus:p:50.0:x", None), 75)
+        for bad in ("", "x", "dlstatus:1", "dlstatus:1:nan:x", "other:1:5:x", "pmstatus:p:-5:x"):
+            self.assertIn(paket.apt_percent(bad, None), (None, 50, 0))
+
+    def test_stream_reads_lines(self):
+        seen = []
+        code, tail = paket._stream(["sh", "-c", "echo eins; echo zwei; exit 3"], None, 30, seen.append)
+        self.assertEqual((code, seen), (3, ["eins", "zwei"]))
+        self.assertEqual(tail, ["eins", "zwei"])
 
 
 class ApiTests(unittest.TestCase):
