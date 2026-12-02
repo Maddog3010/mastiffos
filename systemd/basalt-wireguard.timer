@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: WireGuard-Zustand regelmäßig abgleichen (Verbindungszeiten, Neustart nach Ausfall)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target

@@ -611,7 +611,7 @@ function waitForUpdate(version, previous) {
   const poll = setInterval(check, 1500);
 }
 async function settings(token) {
-  const [u, status, sec, mail, netz, ts] = await Promise.all([api("/api/updates"), api("/api/status"), api("/api/security"), api("/api/mail"), api("/api/netz").catch(() => null), api("/api/tailscale").catch(() => null)]);
+  const [u, status, sec, mail, netz, ts, wg] = await Promise.all([api("/api/updates"), api("/api/status"), api("/api/security"), api("/api/mail"), api("/api/netz").catch(() => null), api("/api/tailscale").catch(() => null), api("/api/wireguard").catch(() => null)]);
   if (token !== view) return;
   deviceBox(status);
   // kein accept-Filter: auf iPad und iPhone wäre die .sh-Datei sonst ausgegraut; der Server prüft die Signatur
@@ -677,7 +677,7 @@ async function settings(token) {
       h("a", { class: "small", href: "#konto" }, "Eigenes Passwort ändern"),
       h("div", { class: "muted small" }, "Passwort des Hauptadministrators vergessen: auf dem Server „basalt-passwort“ ausführen."))),
     h("div", { class: "row quad" }, securityCard(sec), backupCard(), powerCard(status), mailCard(mail)),
-    ts ? h("div", { class: "row" }, tailscaleCard(ts)) : null);
+    ts || wg ? h("div", { class: "row" }, ts ? tailscaleCard(ts) : null, wg ? wireguardCard(wg) : null) : null);
   if (u.laeuft) waitForUpdate(u.bereit ? u.bereit.version : "neue Version", null);
 }
 
@@ -714,6 +714,49 @@ function tailscaleCard(t) {
     cert,
     h("div", { class: "actions left" }, h("button", { class: "btn" + (t.aktiv ? "" : " primary"), onclick: toggle }, t.aktiv ? "Ausschalten" : "Einschalten")),
     h("div", { class: "muted small" }, "Standardmäßig aus. Der Zugang gilt nur für Geräte in deinem eigenen Tailnet. Nicht mit „Tailscale Funnel“ ins offene Internet stellen. Auch WebDAV, SFTP, NFS und Samba sind dann über die Tailscale-Adresse erreichbar, soweit ihre Einstellungen es zulassen."));
+}
+function wireguardCard(w) {
+  const pw = { value: "", type: "password" };
+  const settings = (aktiv, adresse, port) => async passwort => { await api("/api/wireguard/einstellung", { aktiv, adresse, port, passwort }); setTimeout(route, 300); };
+  const enable = () => askForm({ title: "WireGuard einschalten", confirm: "Einschalten",
+    text: "Geräte mit WireGuard-Profil erreichen dann dieses NAS von unterwegs, aber nicht dein übriges Heimnetz. Auf dem Router muss der UDP-Port an dieses NAS weitergeleitet werden.",
+    fields: [{ key: "adresse", label: "Adresse deines Routers von außen (z. B. DynDNS-Name)", value: w.adresse, max: 120, auto: "off" },
+      { key: "port", label: "UDP-Port", value: String(w.port), max: 5 },
+      { key: "passwort", label: "Dein Passwort zur Bestätigung", type: "password", auto: "current-password" }],
+    action: v => settings(true, v.adresse.trim(), parseInt(v.port, 10) || 0)(v.passwort) });
+  const disable = () => ask({ title: "WireGuard ausschalten?", text: "Alle gekoppelten Geräte verlieren den Zugang. Zur Bestätigung dein Passwort:", ...pw, confirm: "Ausschalten", action: settings(false, w.adresse, w.port) });
+  const addDevice = () => askForm({ title: "Gerät hinzufügen", confirm: "Profil erstellen",
+    text: "Der geheime Schlüssel des Geräts wird nur jetzt angezeigt und nicht auf dem NAS gespeichert.",
+    fields: [{ key: "name", label: "Gerätename (z. B. iPhone Anna)", max: 40 }, { key: "passwort", label: "Dein Passwort zur Bestätigung", type: "password", auto: "current-password" }],
+    action: async v => { const d = await api("/api/wireguard/geraet", { name: v.name, passwort: v.passwort }); setTimeout(route, 300); deviceDialog(d); } });
+  const remove = d => ask({ title: "„" + d.name + "“ entfernen?", text: "Das Gerät verliert sofort den Zugang. Zur Bestätigung dein Passwort:", ...pw, confirm: "Entfernen", danger: true,
+    action: async passwort => { await api("/api/wireguard/geraet/loeschen", { id: d.id, passwort }); setTimeout(route, 300); } });
+  const state = !w.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "WireGuard ist auf diesem NAS nicht installiert (Paket „wireguard-tools“). " + w.meldung))
+    : w.aktiv && !w.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "WireGuard wird gestartet … " + w.meldung))
+    : w.aktiv ? h("div", { class: "banner good" }, icon("check"), h("span", {}, "WireGuard läuft."))
+    : null;
+  const list = w.geraete.map(d => h("div", { class: "kv" }, h("span", {}, d.name + " (" + d.ip + ")"),
+    h("span", { class: "muted small" }, d.handshake ? "zuletzt verbunden: " + when(d.handshake) : "noch nie verbunden"),
+    h("button", { class: "btn", onclick: () => remove(d) }, "Entfernen")));
+  return card("w2", "Zugang über WireGuard", null, state, kv("Zugang", w.aktiv ? "an" : "aus"),
+    w.aktiv ? kv("Von außen erreichbar unter", w.adresse + ":" + w.port + " (UDP)") : null,
+    w.aktiv && w.laeuft ? h("div", { class: "muted small" }, "Im VPN öffnest du: https://" + w.server_adresse + ":8443") : null,
+    list,
+    h("div", { class: "actions left" }, h("button", { class: "btn" + (w.aktiv ? "" : " primary"), onclick: w.aktiv ? disable : enable }, w.aktiv ? "Ausschalten" : "Einschalten"),
+      w.aktiv ? h("button", { class: "btn primary", disabled: !w.bereit, onclick: addDevice }, "Gerät hinzufügen") : null),
+    h("div", { class: "muted small" }, "Standardmäßig aus. Die Geräte erreichen nur dieses NAS, kein weiteres Gerät im Heimnetz. Der Zertifikatsname passt zur VPN-Adresse nicht; die Verbindung ist durch WireGuard trotzdem verschlüsselt."));
+}
+function deviceDialog(d) {
+  const dialog = h("dialog", { "aria-label": "WireGuard-Profil" });
+  const url = URL.createObjectURL(new Blob([d.konfiguration], { type: "text/plain" }));
+  const file = "mastiffos-" + d.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".conf";
+  dialog.append(h("h2", {}, "Profil für „" + d.name + "“"),
+    h("p", { class: "muted" }, "Scanne den Code in der WireGuard-App (Tunnel hinzufügen → QR-Code) oder lade die Datei. Dieses Profil wird nur jetzt angezeigt."),
+    drawQr(d.qr), h("pre", { class: "conf" }, d.konfiguration),
+    h("div", { class: "actions" }, h("a", { class: "btn", href: url, download: file }, icon("download", 16), "Datei laden"),
+      h("button", { class: "btn primary", onclick: () => dialog.close() }, "Fertig")));
+  dialog.addEventListener("close", () => { URL.revokeObjectURL(url); dialog.remove(); });
+  document.body.append(dialog); dialog.showModal();
 }
 function dateOnly(seconds) { return seconds ? day(seconds) : "unbekannt"; }
 function securityCard(sec) {

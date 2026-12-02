@@ -3,14 +3,15 @@
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Bitte mit sudo bzw. als root starten."; exit 1; }
 systemctl disable --now basalt.service basalt-freigaben.path basalt-update.path basalt-power.path basalt-netz.path basalt-pool.path basalt-pool.timer basalt-usb.path basalt-zusatz.path \
-  basalt-zertifikat.timer basalt-tailscale.path basalt-platten.path basalt-platten.timer basalt-zeitreise.path basalt-zeitreise.timer 2>/dev/null || true
+  basalt-zertifikat.timer basalt-tailscale.path basalt-wireguard.path basalt-wireguard.timer basalt-platten.path basalt-platten.timer basalt-zeitreise.path basalt-zeitreise.timer 2>/dev/null || true
 rm -f /etc/systemd/system/basalt.service /etc/systemd/system/basalt-freigaben.service \
       /etc/systemd/system/basalt-freigaben.path /etc/systemd/system/basalt-update.service \
       /etc/systemd/system/basalt-update.path /etc/systemd/system/basalt-power.path \
       /etc/systemd/system/basalt-power.service /etc/systemd/system/basalt-netz.* /etc/systemd/system/basalt-pool.* /etc/systemd/system/basalt-zertifikat.service \
-      /etc/systemd/system/basalt-zertifikat.timer /etc/systemd/system/basalt-tailscale.path /usr/local/sbin/basalt-passwort \
+      /etc/systemd/system/basalt-zertifikat.timer /etc/systemd/system/basalt-tailscale.path /etc/systemd/system/basalt-wireguard.* /usr/local/sbin/basalt-passwort \
       /etc/systemd/system/basalt-usb.* /etc/systemd/system/basalt-zusatz.* /etc/systemd/system/basalt-platten.* /etc/systemd/system/basalt-zeitreise.*
-systemctl disable --now basalt-sftp.service 2>/dev/null || true
+systemctl disable --now basalt-sftp.service 'wg-quick@basalt-wg0.service' 2>/dev/null || true
+rm -f /etc/wireguard/basalt-wg0.conf
 rm -f /etc/systemd/system/basalt-sftp.service
 # eingehängte Freigaben im SFTP-Käfig zuerst lösen: sonst würde das Aufräumen Dateien in den Freigaben treffen
 for point in $(awk '$5 ~ "^/var/lib/mastiffos-sftp/root/" {print $5}' /proc/self/mountinfo | sort -r); do umount -l "$point" 2>/dev/null || true; done

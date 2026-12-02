@@ -19,7 +19,7 @@ def sandbox(test):
                status_dir=os.path.join(base, "status"), smb_conf=os.path.join(base, "smb.conf"),
                bind="127.0.0.1", port=0, key_file=os.path.join(base, "update.pub"),
                app_dir=os.path.join(base, "app"), run_dir=os.path.join(base, "run"), recycle_modules=[],
-               tls_dir=os.path.join(base, "tls"), https_port=8443, sftp_dir=os.path.join(base, "sftp"),
+               tls_dir=os.path.join(base, "tls"), https_port=8443, sftp_dir=os.path.join(base, "sftp"), wg_dir=os.path.join(base, "wg"),
                sshd=os.path.join(base, "kein-sshd"), nfs_datei=os.path.join(base, "exports", "mastiffos.exports"),
                exportfs=os.path.join(base, "kein-exportfs"))
     for key in ("data_dir", "state_dir", "status_dir", "run_dir"):

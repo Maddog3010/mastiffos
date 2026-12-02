@@ -31,6 +31,7 @@ from .usb import Usb
 from .fotos import Fotos
 from .vorschau import Vorschau
 from .sftp import Sftp
+from .wireguard import WireGuard, WgError
 from .tailscale import Tailscale, is_tailscale as tailscale_net
 from .webdav import PREFIX as DAV, Dav
 from .icloud import ICloud
@@ -176,6 +177,7 @@ class App:
         self.dav = Dav(self)
         self.sftp = Sftp(cfg, self.shares)
         self.tailscale = Tailscale(cfg)
+        self.wireguard = WireGuard(cfg)
         self.icloud = ICloud(cfg, self.store)
         self.suche = Suche(cfg, self.store)
         self.auftraege = Auftraege(self.store, on_done=self._auftrag_fertig)
@@ -718,6 +720,8 @@ class Handler(BaseHTTPRequestHandler):
             self.json(app.sftp.overview(access.name, access.admin))
         elif path == "/api/tailscale":
             self.json(app.tailscale_info())
+        elif path == "/api/wireguard":
+            self.json(app.wireguard.overview())
         elif path == "/api/netz":
             self.json(dict(app.netz.overview(), einrichtung_offen=app.einrichtung.offen()))
         elif path == "/api/storage":
@@ -967,7 +971,7 @@ class Handler(BaseHTTPRequestHandler):
                        user=access.name)
             self.json({"ok": True})
             return
-        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/netz/", "/api/tailscale", "/api/pool/", "/api/einrichtung/", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
+        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/netz/", "/api/tailscale", "/api/wireguard", "/api/pool/", "/api/einrichtung/", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
             self._admin_actions(access, path, data)
             return
         if path in ("/api/move", "/api/copy", "/api/delete-many"):
@@ -1211,6 +1215,27 @@ class Handler(BaseHTTPRequestHandler):
             job = app.pool.request_cancel(data.get("was"))
             self.audit("Pool: %s wird abgebrochen" % ("Austausch" if job["was"] == "austausch" else "Spiegelaufbau"), "warnung", user=access.name)
             self.json({"ok": True})
+            return
+        if path.startswith("/api/wireguard"):
+            self._confirm(access, self._text(data, "passwort"))
+            try:
+                if path == "/api/wireguard/einstellung":
+                    app.wireguard.configure(data.get("aktiv"), data.get("adresse"), data.get("port", 51820))
+                    self.audit("WireGuard-Zugang %s" % ("eingeschaltet" if data.get("aktiv") else "ausgeschaltet"), "warnung", user=access.name)
+                    self.json(app.wireguard.overview())
+                elif path == "/api/wireguard/geraet":
+                    device = app.wireguard.add_device(data.get("name"))
+                    self.audit("WireGuard-Gerät „%s“ hinzugefügt" % device["name"], "warnung", user=access.name)
+                    matrix = qr.encode(device["konfiguration"])
+                    self.json(dict(device, qr=["".join("1" if cell else "0" for cell in row) for row in matrix]))
+                elif path == "/api/wireguard/geraet/loeschen":
+                    name = app.wireguard.remove_device(self._text(data, "id"))
+                    self.audit("WireGuard-Gerät „%s“ entfernt" % name, "warnung", user=access.name)
+                    self.json(app.wireguard.overview())
+                else:
+                    self.fail("Unbekannter Pfad.", 404)
+            except WgError as error:
+                raise FileError(str(error), error.status)
             return
         if path == "/api/tailscale":
             self._confirm(access, self._text(data, "passwort"))

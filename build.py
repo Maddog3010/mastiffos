@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Zugang über Tailscale (Einstellungen, standardmäßig aus, mit Passwort einzuschalten)",
-         "Zeigt Status, Tailnet-Name und Adresse; bei neuer Zertifizierungsstelle trägt das Zertifikat die Tailscale-Namen mit",
-         "Ältere Zertifizierungsstellen bleiben unverändert (Browserwarnung an der Tailscale-Adresse, Verbindung durch Tailscale verschlüsselt)"]
+NOTES = ["Neu: Zugang über WireGuard (Einstellungen, standardmäßig aus, mit Passwort einzuschalten)",
+         "Geräteprofile mit QR-Code oder Datei; der geheime Schlüssel des Geräts wird nur einmal angezeigt und nicht gespeichert",
+         "Geräte erreichen nur das NAS (10.77.0.1), kein weiteres Gerät im Heimnetz; auf dem Router muss der UDP-Port weitergeleitet werden"]
 
 
 def keep(info):

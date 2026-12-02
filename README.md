@@ -58,6 +58,7 @@
 | 📏 **Speichergrenzen** | Obergrenze je Freigabe in GB; in der Weboberfläche und per WebDAV durchgesetzt, bei Samba nur angezeigt |
 | 🌐 **WebDAV, SFTP, NFS** | Weitere Wege zu den Dateien: WebDAV über HTTPS, SFTP nur mit SSH-Schlüssel und ohne Shell, NFS nur für eingetragene Adressen |
 | 🖥️ **Desktop** | Fenster, Startmenü, verschiebbare Symbole; Größe passt sich 4K-Bildschirmen an oder lässt sich im Meldungsfenster wählen |
+| 🔐 **WireGuard** | Eigener VPN-Zugang zum NAS (Schalter, Geräteprofile mit QR-Code), die Geräte erreichen nur das NAS |
 | 🛰️ **Tailscale** | Zugang aus dem eigenen Tailnet für die Oberfläche (Schalter, standardmäßig aus), ohne Portfreigabe im Router |
 | 🔔 **Live-Meldungen** | Neue Ereignisse erscheinen sofort an der Glocke (nur Administratoren) |
 | 🧭 **Einrichtung** | Assistent beim ersten Start; Rechnername und Zeitzone später in den Einstellungen ändern |
@@ -422,6 +423,21 @@ Alle Wege nutzen dieselben Rechte wie die Weboberfläche. Keiner ist für das In
 </details>
 
 <details>
+<summary><b>🔐 Von unterwegs über WireGuard</b></summary>
+
+1. Auf dem Router einen Namen für deine Heimadresse einrichten (DynDNS) und den **UDP-Port 51820** an das NAS weiterleiten.
+2. **Einstellungen → Zugang über WireGuard → Einschalten**, Adresse und Port eintragen (Passwort nötig). Das Paket `wireguard-tools` wird bei der Installation mitgebracht.
+3. **Gerät hinzufügen**: Name eingeben, in der WireGuard-App „Tunnel hinzufügen → QR-Code“ scannen oder die Datei laden.
+4. Mit aktivem Tunnel öffnest du `https://10.77.0.1:8443`.
+
+- Der geheime Schlüssel des Geräts wird nur einmal angezeigt und nicht auf dem NAS gespeichert.
+- Die Geräte erreichen nur das NAS (10.77.0.1), kein weiteres Gerät im Heimnetz. Das NAS leitet nichts weiter.
+- Das Zertifikat trägt die Adresse 10.77.0.1 nicht; der Browser warnt dort ggf. einmal, die Verbindung ist durch WireGuard trotzdem verschlüsselt.
+- WebDAV, SFTP, NFS und Samba hören auf allen Adressen und sind im VPN ebenfalls erreichbar.
+- Entfernst du ein Gerät, verliert es sofort den Zugang.
+</details>
+
+<details>
 <summary><b>🛰️ Von unterwegs über Tailscale</b></summary>
 
 <br>
@@ -473,6 +489,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | Version | Inhalt |
 |:---:|---|
 | **0.29.0** ✅ | Zugang über Tailscale (Schalter, Status, Zertifikat mit Tailscale-Namen bei neuer Zertifizierungsstelle) |
+| **0.30.0** ✅ | Eigener VPN-Zugang über WireGuard (Geräteprofile mit QR-Code, nur NAS-Zugriff) |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
 | **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
 | **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |

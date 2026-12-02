@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: WireGuard-Zugang einrichten
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -X utf8 /opt/basaltos/bin/basalt-wireguard
+# neue Adresse 10.77.0.1: Zertifikat der Oberfläche anpassen lassen
+ExecStartPost=-/usr/bin/systemctl start --no-block basalt-zertifikat.service
