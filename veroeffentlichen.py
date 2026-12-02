@@ -2,6 +2,7 @@
 """Veröffentlicht MastiffOS auf GitHub. Läuft bei dir: auf dem Proxmox-Host oder am PC.
 
     python3 veroeffentlichen.py schluessel     einmalig: deinen Signaturschlüssel erzeugen
+    python3 veroeffentlichen.py pubkey         einmalig: öffentlichen Schlüssel nach image/update.pub schreiben (einchecken)
     python3 veroeffentlichen.py alles          Version bauen, unterschreiben, hochladen
     python3 veroeffentlichen.py bauen          nur bauen und unterschreiben
     python3 veroeffentlichen.py hochladen      nur hochladen
@@ -159,7 +160,7 @@ def upload(token, target=TARGET, repository=REPOSITORY, call=request):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="MastiffOS veröffentlichen")
-    parser.add_argument("befehl", choices=["schluessel", "bauen", "hochladen", "alles"])
+    parser.add_argument("befehl", choices=["schluessel", "pubkey", "bauen", "hochladen", "alles"])
     parser.add_argument("--schluessel", default=KEY, help="Pfad zum privaten Schlüssel")
     options = parser.parse_args(argv)
     try:
@@ -169,7 +170,17 @@ def main(argv=None):
                   "Wer sie hat, kann Updates für dein System erstellen. Ohne sie kannst du keine veröffentlichen."
                   % options.schluessel)
             return 0
+        if options.befehl == "pubkey":
+            if not os.path.isfile(options.schluessel):
+                raise Abort("Kein Schlüssel unter %s" % options.schluessel)
+            target = os.path.join(ROOT, "image", "update.pub")
+            with open(target, "wb") as handle:
+                handle.write(openssl("pkey", "-in", options.schluessel, "-pubout"))
+            print("Öffentlicher Schlüssel geschrieben: %s\nDiese Datei in Git übernehmen. Dann prüfen Karten und VMs die Signatur beim Laden von GitHub." % target)
+            return 0
         if options.befehl in ("bauen", "alles"):
+            if not os.path.isfile(os.path.join(ROOT, "image", "update.pub")):
+                print("Hinweis: image/update.pub fehlt. Mit  python3 veroeffentlichen.py pubkey  anlegen und einchecken, damit Installationsmedien die Signatur prüfen.")
             info = prepare(options.schluessel)
             print("Version %s ist gebaut und unterschrieben: %s" % (info["version"], TARGET))
         if options.befehl in ("hochladen", "alles"):

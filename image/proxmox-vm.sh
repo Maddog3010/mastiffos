@@ -56,6 +56,9 @@ if schluessel:
     text += "users:\n  - name: debian\n    sudo: ALL=(ALL) NOPASSWD:ALL\n    shell: /bin/bash\n    ssh_authorized_keys:\n      - %s\n" % open(schluessel).read().strip()
 text += "write_files:\n"
 text += datei("/opt/mastiffos-start/mastiffos.tar.gz", "0600", b64(paket))
+text += datei("/opt/mastiffos-start/aktuell.sh", "0755", b64(hier + "/aktuell.sh"))
+import os
+if os.path.isfile(hier + "/update.pub"): text += datei("/opt/mastiffos-start/update.pub", "0644", b64(hier + "/update.pub"))
 text += datei("/usr/local/sbin/mastiffos-erststart", "0755", b64(hier + "/erststart.sh"))
 text += datei("/etc/systemd/system/mastiffos-erststart.service", "0644", b64(hier + "/mastiffos-erststart.service"))
 text += "runcmd:\n  - [systemctl, daemon-reload]\n  - [systemctl, enable, --now, --no-block, mastiffos-erststart.service]\n"

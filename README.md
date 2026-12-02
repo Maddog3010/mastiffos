@@ -511,6 +511,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | **0.45.1** ✅ | Handy: Fotos-Kopfzeile in zwei Spalten, Segmente als ein Element; Auswahlleiste in Dateien über der Tab-Leiste, nichts mehr abgeschnitten. |
 | **0.46.0** ✅ | Benutzerverwaltung: Suche, Filter, Mehrfachauswahl, Detailansicht je Benutzer (Profil, Ablaufdatum, Rechte je Ordner, Rechte kopieren, überall abmelden, Aktivität, letzte Anmeldung). iPad: Oberfläche standardmäßig kompakter (87,5 %), „Größe“ im Optik-Menü. |
 | **0.47.0** ✅ | Benutzergruppen (Rechte pro Gruppe, höchstes Recht gilt), Speicherkontingent je Benutzer (Web und WebDAV), „Passwort beim nächsten Login ändern“. |
+| **0.48.0** ✅ | Installer Stufe 1: Karte für den Raspberry Pi mit Assistent (`image/assistent.html`) und Optionen für WLAN, Name, Zeitzone; lädt immer die neueste signierte Version von GitHub (Karte und Proxmox-VM), Rückfall auf das mitgelieferte Paket. |
 | **0.44.0** ✅ | Optik: Icon-Stile „Kräftig“ und „Voll, farbig“ (ohne Farbkästchen) im Optik-Menü wählbar |
 | **0.43.2** ✅ | iPhone: Eingabefelder mind. 16 px, damit Safari beim Anmelden nicht die ganze Seite vergrößert (rechts abgeschnitten) |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |

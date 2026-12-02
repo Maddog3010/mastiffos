@@ -25,18 +25,35 @@ for _ in $(seq 1 $((WARTEN / 3))); do
 done
 ip route 2>/dev/null | grep -q '^default' || { echo "Kein Netzwerk gefunden."; exit 1; }
 
-PAKET="$(ls "$START"/mastiffos*.tar.gz 2>/dev/null | head -n1 || true)"
-[ -n "$PAKET" ] || { echo "Kein Paket in $START."; exit 1; }
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-tar -xzf "$PAKET" -C "$WORK"
-cd "$WORK/mastiffos"
+QUELLE_URL="${MASTIFFOS_QUELLE:-}"; [ -z "$QUELLE_URL" ] && [ -f "$START/quelle" ] && QUELLE_URL="$(head -n1 "$START/quelle")"
+SCHLUESSEL=""; [ -f "$START/update.pub" ] && SCHLUESSEL="$START/update.pub"
+
+# 1. Neueste signierte Version von GitHub (außer die Karte wurde mit --offline vorbereitet).
+# 2. Sonst die schon auf der Karte abgelegte Version, 3. sonst das mitgelieferte Quellpaket.
+PROGRAMM=""
+if [ "$(head -n1 "$START/aktuell" 2>/dev/null || echo 1)" != 0 ] && [ -f "$START/aktuell.sh" ]; then
+  if bash "$START/aktuell.sh" "$WORK/neu" ${QUELLE_URL:+--quelle "$QUELLE_URL"} ${SCHLUESSEL:+--schluessel "$SCHLUESSEL"}; then
+    PROGRAMM="$WORK/neu/mastiffos.sh"; echo "==> Neueste Version von GitHub: $(cat "$WORK/neu/VERSION")"
+  else
+    echo "==> GitHub nicht erreichbar oder Prüfung fehlgeschlagen, nehme die Version von der Karte."
+  fi
+fi
+[ -z "$PROGRAMM" ] && [ -f "$START/mastiffos.sh" ] && PROGRAMM="$START/mastiffos.sh"
+PAKET="$(ls "$START"/mastiffos*.tar.gz 2>/dev/null | head -n1 || true)"
+[ -n "$PROGRAMM" ] || [ -n "$PAKET" ] || { echo "Kein Paket in $START."; exit 1; }
+if [ -z "$PROGRAMM" ]; then
+  tar -xzf "$PAKET" -C "$WORK"
+  cd "$WORK/mastiffos"
+  [ -f "$START/update.pub" ] && [ ! -f update.pub ] && cp "$START/update.pub" update.pub
+fi
 
 # Lesbares Zufallspasswort ohne verwechselbare Zeichen.
 PW="$(LC_ALL=C tr -dc 'abcdefghjkmnpqrstuvwxyzACDEFGHJKLMNPQRTUVWXY346789' </dev/urandom | head -c 12 || true)"
 [ "${#PW}" -eq 12 ] || { echo "Passwort konnte nicht erzeugt werden."; exit 1; }
 
-printf '%s\n' "$PW" | bash "$INSTALLER" --passwort-stdin
+if [ -n "$PROGRAMM" ]; then printf '%s\n' "$PW" | bash "$PROGRAMM" --direkt --passwort-stdin; else printf '%s\n' "$PW" | bash "$INSTALLER" --passwort-stdin; fi
 
 ADRESSE="$(hostname -I 2>/dev/null | awk '{print $1}')"
 NAME="$(hostname)"

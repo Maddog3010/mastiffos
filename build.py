@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neuer Stil \"Strom & Wärme\" (Optik > Stil): Türkis, runde Fenster und Karten, Schrift Roboto, farbige Illustrationen für die Bereiche (Optik > Icons > Illustr.)"]
+NOTES = ["Benutzerverwaltung: Gruppen, Speicherkontingent, Passwortwechsel beim nächsten Login, Profil und Ablaufdatum", "Installation: neueste signierte Version von GitHub für Raspberry-Pi-Karte und Proxmox-VM, Assistent für WLAN, Name und Zeitzone"]
 
 
 def keep(info):
