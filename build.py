@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Übersicht mit Widgets: Mit „Anpassen“ Karten verschieben, breiter oder schmaler machen, entfernen und wieder hinzufügen",
-         "Zwei neue Widgets: „Freier Speicher“ und „Schnellzugriff“ (standardmäßig aus)",
-         "Das Layout gehört dem Konto und wird im Browser gemerkt; „Zurücksetzen“ stellt den Standard wieder her"]
+NOTES = ["Dateien: Schnellzugriff links (angeheftete und zuletzt geöffnete Ordner)",
+         "Werkzeugleiste zeigt bei schmalen Fenstern nur Symbole; Vorschau-Leiste rechts lässt sich ein- und ausblenden und zeigt auch Ordner und Mehrfachauswahl",
+         "Leerer Ordner mit Knopf „Dateien hinzufügen“; beim Ziehen zeigt das Ziel, wie viele Dateien abgelegt werden"]
 
 
 def keep(info):

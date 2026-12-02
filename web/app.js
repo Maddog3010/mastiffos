@@ -1143,6 +1143,11 @@ const favorites = {
   has(p) { return this.list().includes(p); },
   toggle(p) { const l = this.list(); const i = l.indexOf(p); if (i >= 0) l.splice(i, 1); else l.push(p); try { localStorage.setItem("basalt-favoriten", JSON.stringify(l.slice(-30))); } catch { /* egal */ } }
 };
+// Zuletzt geöffnete Ordner (Schnellzugriff), pro Browser
+const recents = {
+  list() { try { const l = JSON.parse(localStorage.getItem("basalt-zuletzt") || "[]"); return Array.isArray(l) ? l.filter(x => typeof x === "string") : []; } catch { return []; } },
+  add(p) { if (!p) return; const l = this.list().filter(x => x !== p); l.unshift(p); try { localStorage.setItem("basalt-zuletzt", JSON.stringify(l.slice(0, 6))); } catch { /* egal */ } },
+};
 const kindLabel = e => e.ordner ? "Ordner" : kindOf(e) + "-Datei";
 function undoToast(message, undo) {
   document.querySelectorAll(".toast").forEach(n => n.remove());
@@ -1209,6 +1214,8 @@ async function files(token, path) {
     explorer.density = localStorage.getItem("basalt-dichte") || explorer.density;
     const saved = JSON.parse(localStorage.getItem("basalt-spalten") || "null"); if (saved) explorer.cols = { ...explorer.cols, ...saved };
   } catch { /* egal */ }
+  recents.add(path);
+  try { explorer.preview = localStorage.getItem("basalt-vorschau") !== "aus"; } catch { explorer.preview = true; }
   const keep = () => { try { localStorage.setItem("basalt-dichte", explorer.density); localStorage.setItem("basalt-spalten", JSON.stringify(explorer.cols)); localStorage.setItem("basalt-seite", String(explorer.size)); } catch { /* egal */ } };
   if (explorer.pagePath !== path) { explorer.page = 1; explorer.pagePath = path; }
   const pageQuery = () => "/api/files?pfad=" + encodeURIComponent(path) + "&groesse=" + explorer.size + "&seite=" + explorer.page + "&sort=" + explorer.sort.key + "&richtung=" + (explorer.sort.dir < 0 ? "ab" : "auf");
@@ -1321,10 +1328,12 @@ async function files(token, path) {
   const FROM_WINDOW = "application/x-basalt-dateien";
   const acceptsDrop = event => explorer.drag || [...(event.dataTransfer?.types || [])].some(t => t === "Files" || t === FROM_WINDOW);
   const dropTarget = (node, target, writableTarget = canEdit) => {
-    node.addEventListener("dragover", event => { if (!writableTarget || !acceptsDrop(event)) return; event.preventDefault(); event.stopPropagation(); node.classList.add("drop"); });
-    node.addEventListener("dragleave", () => node.classList.remove("drop"));
+    node.addEventListener("dragover", event => { if (!writableTarget || !acceptsDrop(event)) return; event.preventDefault(); event.stopPropagation(); node.classList.add("drop");
+      const n = explorer.drag ? explorer.drag.length : (event.dataTransfer && event.dataTransfer.items ? event.dataTransfer.items.length : 0);
+      if (n) node.dataset.hint = n === 1 ? "1 Datei hier ablegen" : n + " Dateien hier ablegen"; });
+    node.addEventListener("dragleave", () => { node.classList.remove("drop"); delete node.dataset.hint; });
     node.addEventListener("drop", event => {
-      node.classList.remove("drop");
+      node.classList.remove("drop"); delete node.dataset.hint;
       if (!writableTarget || !acceptsDrop(event)) return;
       event.preventDefault(); event.stopPropagation();
       if (explorer.drag) { const list = explorer.drag; explorer.drag = null; if (!list.includes(target)) transfer(event.altKey ? "copy" : "move", list, target); }
@@ -1368,7 +1377,7 @@ async function files(token, path) {
   const selbar = h("div", { class: "selbar", hidden: true });
   const selNote = h("div", { class: "selnote", hidden: true });
   const foot = h("div", { class: "xfoot" });
-  const menuButton = (label, ico, tone, items) => h("button", { class: "btn s mb mb-" + tone, "aria-haspopup": "menu", onclick: event => { const r = event.currentTarget.getBoundingClientRect(); contextMenu(r.left, r.bottom + 4, items()); } }, icon(ico, 16), h("span", { class: "lbl" }, label), h("span", { class: "caret" }, "▾"));
+  const menuButton = (label, ico, tone, items) => h("button", { class: "btn s mb mb-" + tone, title: label, "aria-label": label, "aria-haspopup": "menu", onclick: event => { const r = event.currentTarget.getBoundingClientRect(); contextMenu(r.left, r.bottom + 4, items()); } }, icon(ico, 16), h("span", { class: "lbl" }, label), h("span", { class: "caret" }, "▾"));
   const actionItems = () => selected.size ? menuFor(entryOf(names()[0])) : [explorer.clip && canEdit ? { label: "Einfügen", icon: "paste", action: paste } : { label: "Erst Einträge auswählen", icon: "check", disabled: true, action: () => {} }];
   const toolMenus = h("div", { class: "xtool menus" },
     menuButton("Neu", "plus", "green", () => [canEdit ? { label: "Neuer Ordner", icon: "folder", action: newFolder } : { label: "Hier nicht möglich", icon: "folder", disabled: true, action: () => {} }]),
@@ -1385,7 +1394,9 @@ async function files(token, path) {
       ...[["s", "Größe"], ["k", "Art"], ["d", "Geändert"]].map(([k, l]) => ({ label: (explorer.cols[k] ? "✓ " : "") + "Spalte „" + l + "“", icon: "file", action: () => { explorer.cols[k] = !explorer.cols[k]; keep(); paint(); } })), "-",
       ...[50, 100, 200, 500].map(n => ({ label: (explorer.size === n ? "✓ " : "") + n + " Einträge pro Seite", icon: "file", action: () => { explorer.size = n; explorer.page = 1; keep(); refetch(); } }))]));
   const body = h("div", { class: "xbody" });
-  toolMenus.append(h("span", { class: "grow" }), toolbar.querySelector(".seg"));
+  const previewBtn = h("button", { class: "btn s icon" + (explorer.preview ? " on" : ""), title: "Vorschau-Leiste ein- oder ausblenden", "aria-label": "Vorschau-Leiste", "aria-pressed": String(explorer.preview),
+    onclick: () => { explorer.preview = !explorer.preview; try { localStorage.setItem("basalt-vorschau", explorer.preview ? "an" : "aus"); } catch { /* egal */ } previewBtn.classList.toggle("on", explorer.preview); previewBtn.setAttribute("aria-pressed", String(explorer.preview)); paint(); } }, icon("grid", 16));
+  toolMenus.append(h("span", { class: "grow" }), previewBtn, toolbar.querySelector(".seg"));
   const downloadSel = () => { const list = paths(), single = list.length === 1 && !entryOf(names()[0]).ordner; const a = h("a", { href: single ? fileUrl(list[0]) : zipUrl(list), download: "" }); document.body.append(a); a.click(); a.remove(); };
   const fab = h("div", { class: "fab", role: "toolbar", "aria-label": "Aktionen für die Auswahl", hidden: true });
   const details = h("aside", { class: "card xdetails", "aria-label": "Details", hidden: true });
@@ -1432,7 +1443,7 @@ async function files(token, path) {
   };
   const paint = () => {
     const total = gesamt, list = eintraege, everything = { length: total }, pages = seiten;
-    show(body, !everything.length ? emptyBox("ordner", !path ? (isAdmin() ? "Noch kein Ordner vorhanden." : "Dir ist noch kein Ordner freigegeben.") : canEdit ? "Dieser Ordner ist leer. Dateien hierher ziehen oder oben „Hinzufügen“ wählen." : "Dieser Ordner ist leer.")
+    show(body, !everything.length ? emptyBox("ordner", !path ? (isAdmin() ? "Noch kein Ordner vorhanden." : "Dir ist noch kein Ordner freigegeben.") : canEdit ? "Dieser Ordner ist leer. Zieh Dateien hierher oder wähle „Dateien hinzufügen“." : "Dieser Ordner ist leer.", path && canEdit ? h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => filePicker.click() }, icon("upload", 16), "Dateien hinzufügen")) : null)
       : explorer.mode === "kacheln" ? h("div", { class: "xgrid", role: "grid" }, list.map(tileFor)) : [header(list), list.map(rowFor)]);
     // Hinweis „alle auswählen“ und Fußzeile mit Seiten
     const pageAll = list.length && list.every(e => selected.has(e.name));
@@ -1453,13 +1464,19 @@ async function files(token, path) {
       h("span", { class: "grow" }), items.length ? h("b", {}, items.length + " von " + everything.length + " ausgewählt" + (bytes ? " · " + size(bytes) : "")) : h("span", {}, count(everything.length, "Element", "Elemente")),
       h("button", { class: "pg", "aria-label": "Neu laden", onclick: reload }, icon("up", 16)));
     // Details
-    details.hidden = items.length !== 1;
-    if (items.length === 1) {
+    details.hidden = !explorer.preview;
+    if (explorer.preview && items.length === 1) {
       const entry = items[0], p = full(entry.name), kv = (a, b) => h("div", { class: "kv" }, h("span", {}, a), h("span", {}, b));
-      show(details, !entry.ordner && PREVIEW.test(entry.name) && entry.groesse < 80e6 ? thumbImg(p, "gross", entry.groesse < 25e6, { alt: "Vorschau von " + entry.name, loading: "eager" }) : null,
+      show(details, !entry.ordner && PREVIEW.test(entry.name) && entry.groesse < 80e6 ? thumbImg(p, "gross", entry.groesse < 25e6, { alt: "Vorschau von " + entry.name, loading: "eager" }) : h("div", { class: "pvicon" }, fileIcon(entry)),
         h("h2", {}, entry.name), kv("Art", kindLabel(entry)), kv("Größe", entry.ordner ? "–" : size(entry.groesse)), kv("Geändert", when(entry.zeit)), kv("Ort", path || "Hauptordner"),
         entry.ordner ? h("a", { class: "btn primary", href: dirLink(p) }, "Öffnen") : h("a", { class: "btn primary", href: fileUrl(p), download: entry.name }, icon("download"), "Herunterladen"),
         canEdit ? h("button", { class: "btn", onclick: () => rename(entry.name) }, icon("edit"), "Umbenennen") : null);
+    } else if (explorer.preview && items.length > 1) {
+      show(details, h("div", { class: "pvicon" }, emptyArt("ordner")), h("h2", {}, items.length + " Einträge gewählt"), bytes ? h("div", { class: "muted small" }, size(bytes)) : null,
+        h("button", { class: "btn primary", onclick: downloadSel }, icon("download"), "Als ZIP laden"));
+    } else if (explorer.preview) {
+      show(details, h("div", { class: "pvicon" }, emptyArt("ordner")), h("h2", {}, parts.length ? parts[parts.length - 1] : "Dateien"),
+        h("div", { class: "muted small" }, count(everything.length, "Element", "Elemente")), h("div", { class: "muted small" }, "Wähle eine Datei, um hier die Vorschau zu sehen."));
     }
     show(toolMenus.querySelector(".seg"), ["liste", "kacheln"].map(mode => h("button", { class: explorer.mode === mode ? "on" : "", "aria-pressed": String(explorer.mode === mode), title: mode === "liste" ? "Liste" : "Kacheln", onclick: () => { explorer.mode = mode; try { localStorage.setItem("basalt-ansicht", mode); } catch { /* egal */ } paint(); } }, icon(mode === "liste" ? "list" : "grid", 16), h("span", { class: "lbl" }, mode === "liste" ? "Liste" : "Kacheln"))));
   };
@@ -1505,8 +1522,11 @@ async function files(token, path) {
   };
   const favBox = h("div", { class: "favs" });
   function renderFavorites() {
-    const list = favorites.list();
-    show(favBox, list.length ? [h("div", { class: "thead" }, "Favoriten"), list.map(p => h("a", { class: "tn" + (p === path ? " on" : ""), href: dirLink(p), title: p }, h("span", { class: "tf fc" + folderTone(p) }, icon("folder", 16)), p.split("/").pop()))] : null);
+    const favs = favorites.list(), recent = recents.list().filter(p => !favs.includes(p)).slice(0, 4);
+    const link = (p, ico) => h("a", { class: "tn" + (p === path ? " on" : ""), href: dirLink(p), title: p }, h("span", { class: "tf fc" + folderTone(p) }, icon(ico, 16)), p.split("/").pop());
+    show(favBox, h("div", { class: "thead" }, "Schnellzugriff"),
+      favs.map(p => link(p, "folder")), recent.map(p => link(p, "folder")),
+      favs.length || recent.length ? null : h("div", { class: "muted small qhint" }, "Mit ★ oben heftest du Ordner hier an. Zuletzt geöffnete erscheinen automatisch."));
   }
   renderFavorites();
   (async () => {
