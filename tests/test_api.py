@@ -74,7 +74,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.call("POST", "/api/check/stop", {})[0].status, 200)
 
     def test_static_and_traversal(self):
-        for path in ("/", "/app.js", "/app.css", "/desktop.js", "/skala.js", "/optik.js", "/desktop.css", "/icon.png", "/logo.png"):
+        for path in ("/", "/app.js", "/app.css", "/desktop.js", "/skala.js", "/optik.js", "/hinweise.js", "/desktop.css", "/icon.png", "/logo.png"):
             response, _ = self.call("GET", path)
             self.assertEqual(response.status, 200)
             self.assertIn("script-src 'self'", response.headers["Content-Security-Policy"])

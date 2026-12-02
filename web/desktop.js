@@ -327,6 +327,19 @@ function nextScale() {
   try { if (next) localStorage.setItem("basalt-skala", next); else localStorage.removeItem("basalt-skala"); } catch { /* egal */ }
   location.reload();
 }
+// Hinweise (0.40): dieselbe Liste wie in der Übersicht, mit Lösungsknopf, „Erledigt“ und „Später erinnern“
+const hintsOpen = () => window.Hinweise ? window.Hinweise.open(window.Hinweise.list(D.status), mine()) : [];
+function hintRows() {
+  const items = hintsOpen(); if (!items.length) return null;
+  const again = () => { openActions(); openActions(); paintBell(true); };
+  const row = i => h("div", { class: "hn " + i.stufe },
+    h("div", { class: "hnt" }, h("b", {}, i.titel), i.warum ? h("details", { class: "why" }, h("summary", {}, "Warum?"), h("p", { class: "muted small" }, i.warum)) : null),
+    h("div", { class: "hnb" }, i.aktion ? h("button", { class: "btn s primary", onclick: () => { closeMenus(); openHash(i.aktion.href); } }, i.aktion.text) : null,
+      i.stufe === "kritisch" ? null : [h("button", { class: "btn s", onclick: () => { window.Hinweise.done(i.id, mine()); again(); } }, "Erledigt"),
+        h("button", { class: "btn s", title: "In 24 Stunden erinnern", onclick: () => { window.Hinweise.later(i.id, mine()); again(); } }, "Später")]));
+  const group = (title, list) => list.length ? [h("div", { class: "sgt" }, title), list.map(row)] : null;
+  return [group("Wichtig", items.filter(i => i.stufe !== "hinweis")), group("Hinweise", items.filter(i => i.stufe === "hinweis"))];
+}
 function openActions() {
   const wasOpen = !!D.root.querySelector(".actionc");
   closeMenus();
@@ -339,7 +352,7 @@ function openActions() {
   const plain = document.documentElement.classList.contains("plain");
   const panel = h("div", { class: "actionc", role: "dialog", "aria-label": "Meldungen" },
     h("div", { class: "ach" }, h("b", {}, "Meldungen"), isAdmin() && rows.length ? h("button", { class: "link", onclick: () => { store.set("basalt-meldungen-geloescht-" + mine(), now); store.set("basalt-meldungen-" + mine(), now); D.events = []; paintBell(); openActions(); openActions(); } }, "Alle löschen") : null),
-    h("div", { class: "acl" }, !isAdmin() ? h("div", { class: "muted pad" }, "Meldungen sehen nur Administratoren.") : rows.length ? rows : h("div", { class: "muted pad" }, "Keine neuen Meldungen.")),
+    h("div", { class: "acl" }, hintRows(), !isAdmin() ? (hintsOpen().length ? null : h("div", { class: "muted pad" }, "Keine Hinweise.")) : rows.length ? [h("div", { class: "sgt" }, "Protokoll"), rows] : (hintsOpen().length ? null : h("div", { class: "muted pad" }, "Keine neuen Meldungen."))),
     h("div", { class: "acq" }, quick("optik", "Einfache Optik", plain, () => { store.set("basalt-einfach", plain ? "0" : "1"); applyPlain(); }),
       quick("vollbild", "Vollbild", !!document.fullscreenElement, () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }),
       quick("desktop", "Desktop zeigen", false, () => { closeMenus(); D.wins.forEach(w => { if (!w.min) minimize(w); }); }),
@@ -352,7 +365,8 @@ function openActions() {
 // ---------------------------------------------------------------- Aufbau
 function paintBell(read) {
   const seen = Number(store.get("basalt-meldungen-" + mine(), 0)), cleared = Number(store.get("basalt-meldungen-geloescht-" + mine(), 0));
-  const unread = read ? 0 : D.events.filter(e => e.t > seen && e.t > cleared && ["warnung", "fehler"].includes(e.art)).length;
+  const urgent = hintsOpen().filter(i => i.stufe !== "hinweis").length;
+  const unread = (read ? 0 : D.events.filter(e => e.t > seen && e.t > cleared && ["warnung", "fehler"].includes(e.art)).length) + urgent;
   D.badge.textContent = unread ? String(Math.min(unread, 9)) : "";
   D.badge.hidden = !unread;
   D.bell.title = unread ? unread + " neue Meldungen" : "Meldungen";

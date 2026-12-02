@@ -285,23 +285,28 @@ function deviceBox(s) {
 }
 
 // ---------- Übersicht ----------
-const NO_NET_TRASH = "Über das Netzwerk Gelöschtes ist sofort weg: Das Samba-Modul „recycle“ fehlt auf diesem System.";
 const CATEGORY = { Fotos: "image", Videos: "film", Dokumente: "book", Backups: "box" };
+const NO_NET_TRASH = "Über das Netzwerk Gelöschtes ist sofort weg: Das Samba-Modul „recycle“ fehlt auf diesem System.";
+// Kleiner Status-Punkt mit Wort (ok = grün, warn = gelb, bad = rot, off = grau)
+const statusDot = (kind, text) => h("span", { class: "sdot " + kind }, h("i", { "aria-hidden": "true" }), text);
+// Übersicht: nur Kritisches als großer Kasten, der Rest als ein ruhiger Streifen, der sich aufklappen lässt.
 function warnings(s) {
-  const list = [];
-  const banner = (text, bad) => list.push(h("div", { class: "banner" + (bad ? " bad" : "") }, icon("alert"), h("span", {}, text)));
-  if (!s.datentraeger_da) banner("Der Datenträger mit deinen Dateien ist nicht verfügbar. Bitte Laufwerk prüfen.", true);
-  if (!s.verschluesselt) banner(s.https ? "Diese Verbindung ist nicht verschlüsselt. Bitte https://" + location.hostname + ":" + s.https_port + " verwenden."
-    : "Die Oberfläche läuft ohne Verschlüsselung, Passwörter sind im Heimnetz mitlesbar. Zertifikate fehlen: Unter Einstellungen steht, wie du das behebst.", true);
-  if (s.strom && s.strom.unterspannung_jetzt) banner("Unterspannung: Das Netzteil liefert gerade zu wenig Strom. Daten sind gefährdet.", true);
-  else if (s.strom && s.strom.unterspannung_frueher) banner("Seit dem letzten Start gab es Unterspannung. Bitte Netzteil prüfen.");
-  if (s.freigaben.fehler) banner(s.freigaben.fehler, true);
-  if (s.freigaben.netz_papierkorb === false) banner(NO_NET_TRASH);
-  if (s.pruefung.funde) list.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Dateiprüfung: " + findings(s.pruefung.funde) + ". ", h("a", { href: "#pruefung" }, "Ansehen"))));
-  if (s.neue_version) list.push(h("div", { class: "banner" }, icon("upload"), h("span", {}, "MastiffOS " + s.neue_version + " ist verfügbar. ", h("a", { href: "#einstellungen" }, "Ansehen"))));
-  if (s.update && s.update.zustand === "fehler" && Date.now() / 1000 - s.update.zeit < 86400) banner("Update: " + s.update.meldung, true);
-  if (s.datentraeger && !s.datentraeger.eigenes) banner(s.geraet.art === "pi" ? "Deine Daten liegen auf der SD-Karte. Für wichtige Dateien bitte ein USB-Laufwerk verwenden." : "Deine Daten liegen auf dem Systemlaufwerk, nicht auf einem eigenen Datenlaufwerk.");
-  return list;
+  const items = window.Hinweise.open(window.Hinweise.list(s), me.name);
+  const critical = items.filter(i => i.stufe === "kritisch"), rest = items.filter(i => i.stufe !== "kritisch");
+  const out = critical.map(i => h("div", { class: "banner bad" }, icon("alert"), h("span", {}, h("b", {}, i.titel + ". "), i.warum + " "), i.aktion ? h("a", { href: i.aktion.href }, i.aktion.text) : null));
+  if (rest.length) out.push(hintStrip(rest));
+  return out;
+}
+function hintStrip(items) {
+  const worst = items.some(i => i.stufe === "wichtig") ? "warn" : "info";
+  const row = i => h("li", { class: "hint " + i.stufe },
+    h("div", { class: "hintmain" }, h("span", { class: "hinttitle" }, i.titel),
+      i.warum ? h("details", { class: "why" }, h("summary", {}, "Warum?"), h("p", { class: "muted small" }, i.warum)) : null),
+    h("div", { class: "hintbtn" }, i.aktion ? h("a", { class: "btn s", href: i.aktion.href }, i.aktion.text) : null,
+      h("button", { class: "btn s", title: "Erledigt", onclick: () => { window.Hinweise.done(i.id, me.name); route(); } }, "Erledigt"),
+      h("button", { class: "btn s", title: "In 24 Stunden erinnern", onclick: () => { window.Hinweise.later(i.id, me.name); route(); } }, "Später")));
+  return h("details", { class: "hintbox " + worst }, h("summary", {}, statusDot(worst, items.length === 1 ? "1 Hinweis" : items.length + " Hinweise"),
+    h("span", { class: "muted small" }, items.map(i => i.titel).slice(0, 2).join(" · ") + (items.length > 2 ? " …" : ""))), h("ul", { class: "hints" }, items.map(row)));
 }
 function chart(canvas, history) {
   const w = canvas.width = canvas.clientWidth * devicePixelRatio, ht = canvas.height = Math.max(40, canvas.clientHeight) * devicePixelRatio;
@@ -349,7 +354,7 @@ function renderOverview(s, health) {
     folders.forEach(([, bytes], i) => { const part = h("div", { class: "f" + i }); part.style.width = bytes / d.gesamt * 100 + "%"; counted += bytes; bar.append(part); });
     const rest = h("div", {}); rest.style.background = "var(--ck)"; rest.style.width = Math.max(0, d.belegt - counted) / d.gesamt * 100 + "%"; bar.append(rest);
     const tiles = folders.map(([name, bytes], i) => h("a", { class: "tile", href: dirLink(name) }, h("div", { class: "sq c" + i }, icon(CATEGORY[name] || "folder", 18)), h("div", {}, h("span", {}, name), h("b", {}, size(bytes)))));
-    storage = card("span2", "Speicher", link("#speicher", "Details"), h("div", { class: "storehead" }, donut(d.belegt / d.gesamt * 100, "dn", "var(--accent)", "var(--fill)"), h("div", {}, h("span", { class: "big" }, size(d.frei)), h("span", { class: "muted" }, "  frei von " + size(d.gesamt)))),
+    storage = card("span2", "Speicher", h("span", { class: "cardright" }, (() => { const full = d.belegt / d.gesamt * 100; return statusDot(full >= 98 ? "bad" : full >= 90 ? "warn" : "ok", full >= 98 ? "voll" : full >= 90 ? "fast voll" : "in Ordnung"); })(), link("#speicher", "Details")), h("div", { class: "storehead" }, donut(d.belegt / d.gesamt * 100, "dn", "var(--accent)", "var(--fill)"), h("div", {}, h("span", { class: "big" }, size(d.frei)), h("span", { class: "muted" }, "  frei von " + size(d.gesamt)))),
       bar, h("div", { class: "tiles" }, tiles), h("div", { class: "muted small" }, s.inhalt.unvollstaendig ? "Zählung unvollständig." : "Ordnergrößen werden alle paar Minuten gezählt."),
       s.prognose && s.prognose.zustand === "ok" ? h("div", { class: "small" }, "Voraussichtlich voll in " + count(s.prognose.tage, "Tag", "Tagen") + ".") : null);
   } else storage = card("span2", "Speicher", null, h("div", { class: "empty" }, "Datenlaufwerk nicht verfügbar."));
@@ -362,7 +367,7 @@ function renderOverview(s, health) {
   const recent = (s.inhalt ? s.inhalt.neu : []).map(f => h("div", { class: "kv" }, h("span", {}, h("a", { href: dirLink(f.pfad.split("/").slice(0, -1).join("/")) }, f.pfad)), h("span", {}, size(f.groesse))));
   const changed = card("", "Zuletzt geändert", null, recent.length ? h("div", { class: "rows" }, recent) : h("div", { class: "empty" }, "Noch keine Dateien."));
   const p = s.pruefung, state = checkState(p);
-  const check = card("", "Dateiprüfung", link("#pruefung", "Details"), h("div", { class: "verdict " + state.cls }, icon(state.icon, 22), h("b", {}, state.title)),
+  const check = card("", "Dateiprüfung", h("span", { class: "cardright" }, statusDot({ good: "ok", warn: "warn", bad: "bad" }[state.cls] || "off", { good: "geprüft", warn: "Achtung", bad: "Fehler" }[state.cls] || "läuft"), link("#pruefung", "Details")), h("div", { class: "verdict " + state.cls }, icon(state.icon, 22), h("b", {}, state.title)),
     h("div", { class: "muted small" }, state.text), p.lauf ? runProgress(p.lauf) : null);
   const notes = warnings(s);
   show(main, notes.length ? h("div", { class: "notes" }, notes) : null, h("div", { class: "dash" }, system, load, network, check, storage, shareCard, changed));
@@ -813,10 +818,12 @@ function tailscaleCard(t, pk) {
       : "Alle Geräte in deinem Tailnet können danach die Anmeldeseite erreichen, auch von unterwegs. Prüfe in Tailscale, wer in deinem Tailnet ist. Zur Bestätigung dein Passwort:",
     value: "", type: "password", confirm: t.aktiv ? "Ausschalten" : "Einschalten",
     action: async passwort => { await api("/api/tailscale", { aktiv: !t.aktiv, passwort }); setTimeout(route, 300); } });
-  const state = !t.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist auf diesem NAS nicht installiert. Installiere es mit dem Knopf unten und melde das NAS danach mit dem Knopf „Bei Tailscale anmelden“ an. Danach kannst du den Zugang hier einschalten."))
+  // 0.40: ein Status-Punkt mit Wort statt eines Kastens; die Erklärung steht klein darunter
+  const dot = !t.installiert ? statusDot("off", "nicht installiert") : t.tun === false ? statusDot("bad", "nicht verfügbar") : !t.laeuft ? statusDot("warn", "nicht angemeldet") : t.aktiv ? statusDot("ok", "läuft") : statusDot("off", "aus");
+  const state = !t.installiert ? h("div", { class: "muted small" }, "Tailscale ist auf diesem NAS nicht installiert. Installiere es mit dem Knopf unten und melde das NAS danach mit dem Knopf „Bei Tailscale anmelden“ an.")
     : !t.laeuft && t.tun === false ? null
-    : !t.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist installiert, aber noch nicht angemeldet. Melde das NAS mit dem Knopf unten bei deinem Konto an."))
-    : h("div", { class: "banner good" }, icon("check"), h("span", {}, "Tailscale läuft."));
+    : !t.laeuft ? h("div", { class: "muted small" }, "Tailscale ist installiert, aber noch nicht angemeldet. Melde das NAS mit dem Knopf unten bei deinem Konto an.")
+    : null;
   const https = t.https || {};
   const retry = async () => { await api("/api/tailscale/zertifikat", {}); toast("Das NAS fragt Tailscale erneut. Das dauert bis zu einer Minute."); setTimeout(route, 20000); };
   const cert = !(t.aktiv && t.laeuft) ? null
@@ -826,7 +833,7 @@ function tailscaleCard(t, pk) {
         h("p", { class: "small" }, "Bis dahin warnt der Browser dort einmal; die Verbindung ist durch Tailscale trotzdem verschlüsselt."),
         h("div", { class: "actions left" }, h("a", { class: "btn", href: "https://login.tailscale.com/admin/dns", target: "_blank", rel: "noopener" }, "Tailscale-Verwaltung öffnen"),
           h("button", { class: "btn", onclick: retry }, "Erneut versuchen"))));
-  return card("w2", "Zugang über Tailscale", null, state, kv("Zugang", t.aktiv ? "an" : "aus"),
+  return card("w2", "Zugang über Tailscale", dot, state, kv("Zugang", t.aktiv ? "an" : "aus"),
     t.laeuft && t.name ? kv("Name im Tailnet", t.name) : null,
     t.laeuft && t.adressen.length ? kv("Adressen", t.adressen.join(", ")) : null,
     t.aktiv && t.laeuft && t.name ? h("div", { class: "muted small" }, "Adresse zum Verbinden: https://" + t.name + ":8443") : null,
@@ -853,14 +860,13 @@ function wireguardCard(w, pk) {
     action: async v => { const d = await api("/api/wireguard/geraet", { name: v.name, passwort: v.passwort }); setTimeout(route, 300); deviceDialog(d); } });
   const remove = d => ask({ title: "„" + d.name + "“ entfernen?", text: "Das Gerät verliert sofort den Zugang. Zur Bestätigung dein Passwort:", ...pw, confirm: "Entfernen", danger: true,
     action: async passwort => { await api("/api/wireguard/geraet/loeschen", { id: d.id, passwort }); setTimeout(route, 300); } });
-  const state = !w.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "WireGuard ist auf diesem NAS nicht installiert (Paket „wireguard-tools“). " + w.meldung))
-    : w.aktiv && !w.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "WireGuard wird gestartet … " + w.meldung))
-    : w.aktiv ? h("div", { class: "banner good" }, icon("check"), h("span", {}, "WireGuard läuft."))
-    : null;
+  const dot = !w.installiert ? statusDot("off", "nicht installiert") : w.aktiv && !w.laeuft ? statusDot("warn", "startet …") : w.aktiv ? statusDot("ok", "läuft") : statusDot("off", "aus");
+  const state = !w.installiert ? h("div", { class: "muted small" }, "WireGuard ist auf diesem NAS nicht installiert (Paket „wireguard-tools“). " + w.meldung)
+    : w.aktiv && !w.laeuft ? h("div", { class: "muted small" }, "WireGuard wird gestartet … " + w.meldung) : null;
   const list = w.geraete.map(d => h("div", { class: "kv" }, h("span", {}, d.name + " (" + d.ip + ")"),
     h("span", { class: "muted small" }, d.handshake ? "zuletzt verbunden: " + when(d.handshake) : "noch nie verbunden"),
     h("button", { class: "btn", onclick: () => remove(d) }, "Entfernen")));
-  return card("w2", "Zugang über WireGuard", null, state, kv("Zugang", w.aktiv ? "an" : "aus"),
+  return card("w2", "Zugang über WireGuard", dot, state, kv("Zugang", w.aktiv ? "an" : "aus"),
     w.aktiv ? kv("Von außen erreichbar unter", w.adresse + ":" + w.port + " (UDP)") : null,
     w.aktiv && w.laeuft ? h("div", { class: "muted small" }, "Im VPN öffnest du: https://" + w.server_adresse + ":8443") : null,
     list,

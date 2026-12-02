@@ -502,6 +502,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | **0.37.0** ✅ | Dateien kompakter (kleinere Zeilen, Knöpfe und Symbole) |
 | **0.38.0** ✅ | Design-System: einheitliche Bausteine, Stylesheet neu geordnet, Desktop in gleichen Farbtönen |
 | **0.39.0** ✅ | Optik: Hell / Dunkel / wie System, fünf Akzentfarben (Startmenü → Optik, auch in der Handy-Ansicht), Kontrast ≥ 4,5:1, deutlicherer Fokusrahmen, „reduzierte Bewegung“ |
+| **0.40.0** ✅ | Ruhigere Meldungen: Status-Punkte mit Wort (Tailscale, WireGuard, Dateiprüfung, Speicher), Hinweis-Streifen in der Übersicht, Meldungs-Center an der Glocke mit „Warum?“, Lösungsknopf, „Erledigt“ und „Später“ |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
 | **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
 | **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |

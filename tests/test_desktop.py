@@ -7,7 +7,7 @@ class DesktopTests(unittest.TestCase):
     call = test_api.ApiTests.call
 
     def test_dateien_und_rahmen(self):
-        for path in ("/desktop.js", "/skala.js", "/optik.js", "/desktop.css", "/logo.png", "/icon.png", "/app.js"):
+        for path in ("/desktop.js", "/skala.js", "/optik.js", "/hinweise.js", "/desktop.css", "/logo.png", "/icon.png", "/app.js"):
             response, _ = self.call("GET", path)
             self.assertEqual(response.status, 200, path)
         response, _ = self.call("GET", "/")
