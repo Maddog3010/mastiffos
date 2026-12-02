@@ -281,7 +281,7 @@ function openStart(query) {
   const list = h("div", { class: "slist" }, apps.map(k => { const r = row(k, label(k), () => openHash("#" + (APPS[k].hash || k))); r.classList.add("drag"); dragFromMenu(r, k); return r; }));
   const logout2 = () => { closeMenus(); logout(); };
   const phoneView = () => { closeMenus(); try { localStorage.setItem("basalt-ansicht", "mobil"); } catch { /* egal */ } location.reload(); };
-  const foot = h("div", { class: "slist foot" }, D.narrow || matchMedia("(pointer: coarse)").matches ? row("menu", "Handy-Ansicht", phoneView) : null, row("abmelden", "Abmelden", logout2),
+  const foot = h("div", { class: "slist foot" }, row("optik", "Optik", openOptik), D.narrow || matchMedia("(pointer: coarse)").matches ? row("menu", "Handy-Ansicht", phoneView) : null, row("abmelden", "Abmelden", logout2),
     isAdmin() ? [row("neu", "Neu starten", () => { closeMenus(); powerAction("neustart", container); }), row("strom", "Herunterfahren", () => { closeMenus(); powerAction("herunterfahren", container); })] : null);
   const results = h("div", { class: "sresults" });
   const menu = h("div", { class: "start", role: "dialog", "aria-label": "Startmenü" }, list, results, foot);
@@ -297,6 +297,29 @@ function paintResults(q) {
   const hits = Object.keys(APPS).filter(allowed).filter(k => label(k).toLowerCase().includes(low) || APPS[k].t.toLowerCase().includes(low));
   box.replaceChildren(h("div", { class: "sgt" }, "Apps"), hits.length ? hits.map(k => { const b = h("button", { class: "srow", "data-go": "#" + (APPS[k].hash || k), onclick: () => openHash("#" + (APPS[k].hash || k)) }, h("span", { class: "sico sm" }, sym(k, 18)), label(k)); b.firstChild.style.setProperty("--tile", APPS[k].tile); return b; }) : h("div", { class: "muted small pad" }, "Keine App gefunden."),
     h("div", { class: "sgt" }, "Dateien"), h("button", { class: "srow", "data-go": "#suche/" + encodeURIComponent(q.trim()), onclick: () => openHash("#suche/" + encodeURIComponent(q.trim())) }, h("span", { class: "sico sm plain" }, sym("suche", 18)), "In Dateien suchen: „" + q.trim() + "“"));
+}
+// Optik: Design (Hell / Dunkel / wie System) und Akzentfarbe. Wirkt sofort, auch in offenen Fenstern.
+function optikPanel() {
+  const O = window.Optik, box = h("div", { class: "optikbox" });
+  const build = () => {
+    const now = O.state();
+    box.replaceChildren(
+      h("div", { class: "sgt" }, "Design"),
+      h("div", { class: "seg3", role: "radiogroup", "aria-label": "Design" }, O.THEMEN.map(([key, text]) =>
+        h("button", { class: "seg3b" + (now.thema === key ? " on" : ""), role: "radio", "aria-checked": String(now.thema === key), onclick: () => { O.set(key); build(); } }, text))),
+      h("div", { class: "sgt" }, "Akzentfarbe"),
+      h("div", { class: "swatches", role: "radiogroup", "aria-label": "Akzentfarbe" }, O.AKZENTE.map(([key, text, color]) => {
+        const b = h("button", { class: "sw" + (now.akzent === key ? " on" : ""), role: "radio", "aria-checked": String(now.akzent === key), title: text, "aria-label": text, onclick: () => { O.set(null, key); build(); } });
+        b.style.setProperty("--sw", color); return b; })),
+      h("div", { class: "muted small optikhint" }, "Die Statusfarben (OK, Achtung, Fehler) ändern sich nie."));
+  };
+  build(); return box;
+}
+function openOptik() {
+  closeMenus(); shield();
+  D.startBtn.classList.add("on");
+  const menu = h("div", { class: "start optikp", role: "dialog", "aria-label": "Optik" }, h("div", { class: "pad" }, h("b", {}, "Optik")), h("div", { class: "pad" }, optikPanel()));
+  D.menu = menu; D.root.append(menu);
 }
 const SCALES = ["", "100", "125", "150", "200"];
 function nextScale() {
@@ -559,6 +582,6 @@ function desktopStart(session) {
   if (location.hash && location.hash !== "#") onHash();
 }
 window.desktopStart = desktopStart;
-window.desktopApps = { APPS, sym, allowed, label };
+window.desktopApps = { APPS, sym, allowed, label, optikPanel };
 window.desktopTest = { D, open, openHash, snap, closeWin, appKey, titleFor };
 })();

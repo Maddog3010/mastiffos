@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Optik aus einem Guss, Schritt 1: einheitliche Bausteine für Abstände, Knöpfe, Felder, Karten, Farben und Schrift",
-         "Knöpfe und Eingabefelder überall gleich hoch (34 px, auf dem Handy 44 px); Karten, Hinweise und Dialoge einheitlich",
-         "Desktop in denselben Farbtönen wie die Seiten; Stylesheet neu geordnet, ohne nachträgliche Überschreibungen"]
+NOTES = ["Neue Optik-Auswahl: Hell, Dunkel oder wie das Gerät, dazu fünf Akzentfarben (Startmenü → Optik, in der Handy-Ansicht unter „Mehr“)",
+         "Alle Farben laufen über Variablen und folgen der Wahl, auch Diagramme und Symbole; Statusfarben bleiben fest",
+         "Besserer Kontrast (mindestens 4,5:1, per Test geprüft), deutlicherer Fokusrahmen, „reduzierte Bewegung“ wird beachtet"]
 
 
 def keep(info):
