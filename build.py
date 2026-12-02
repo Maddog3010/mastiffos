@@ -20,8 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Dokumentation aufgeholt: Funktionsliste, Anleitung zum Verbinden per WebDAV, SFTP und NFS, Bildschirmgröße",
-         "Grenzen dieser Version aktualisiert"]
+NOTES = ["Dokumentation: Abschnitt zum Signierschlüssel (Ablageort, Sicherung auf USB-Stick, was bei Verlust zu tun ist)"]
 
 
 def keep(info):

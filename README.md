@@ -210,6 +210,25 @@ Signatur geprüft.
 ## 🔒 Sicherheit und Betrieb
 
 <details>
+<summary><b>🔑 Signierschlüssel sichern (für alle, die Updates veröffentlichen)</b></summary>
+
+<br>
+
+- Der Schlüssel entsteht einmal mit `python3 veroeffentlichen.py schluessel` und liegt standardmäßig unter
+  `~/mastiffos-schluessel/release.key` auf dem Rechner, auf dem du veröffentlichst. Er wird **nie überschrieben**
+  und **nie in den Projektordner oder nach GitHub** gelegt.
+- **Mache eine Kopie auf einem USB-Stick** und bewahre ihn getrennt vom Rechner auf. Ohne den Schlüssel kannst du
+  keine Updates mehr veröffentlichen, mit ihm kann jeder Updates für dein System erstellen: also nicht in die Cloud,
+  nicht in E-Mails.
+- Jedes NAS merkt sich beim Installieren den **öffentlichen** Teil (`/etc/basalt/update.pub`) und nimmt nur Updates an,
+  die dazu passen.
+- **Schlüssel verloren oder gestohlen:** Erzeuge einen neuen und installiere die nächste Version einmal über die
+  Konsole (`bash mastiffos.sh --update <Nummer>` oder `sudo bash mastiffos.sh`), damit das NAS den neuen öffentlichen Teil
+  bekommt. Danach laufen Updates wieder wie gewohnt. Ein gestohlener alter Schlüssel ist dann wertlos.
+
+</details>
+
+<details>
 <summary><b>Verschlüsselte Oberfläche und Zertifikat</b></summary>
 
 <br>
@@ -434,6 +453,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
 | **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |
 | **0.25.0** ✅ | Ereignis-Stream: Meldungen kommen sofort per Server-Sent Events |
 | **0.24.0** ✅ | Größe der Oberfläche im Meldungsfenster wählbar (Auto, 100–200 %) |
