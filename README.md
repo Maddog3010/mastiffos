@@ -517,6 +517,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | **0.51.0** ✅ | Installer Stufe 4: Installer-Stick direkt aus dem NAS (USB-Seite → „Installer-Stick erzeugen“, nur Administratoren). Das NAS lädt die Installer-ISO von GitHub (SHA-256 geprüft), ein root-Dienst (`basalt-stick`) schreibt sie auf einen ganzen USB-Stick und liest sie zur Kontrolle zurück. |
 | **0.52.0** ✅ | Installer-Stick signiert: `veroeffentlichen.py bauen --installer ORDNER` legt ISO und `installer.json` (+ `.sig`) dem Release bei; die Stick-Funktion im NAS prüft die Unterschrift mit dem Update-Schlüssel vor dem Schreiben. |
 | **0.52.1** ✅ | Öffentlicher Update-Schlüssel (`image/update.pub`) eingecheckt: Pi-Karten, Proxmox-VMs und Installer-Stick prüfen jetzt die Signatur von GitHub. |
+| **0.52.2** ✅ | Installer-Stick-Karte überarbeitet (Feldformat, nur wählbare Sticks, Hinweis bei fehlendem Stick, „Neu suchen“ meldet sich). |
 | **0.44.0** ✅ | Optik: Icon-Stile „Kräftig“ und „Voll, farbig“ (ohne Farbkästchen) im Optik-Menü wählbar |
 | **0.43.2** ✅ | iPhone: Eingabefelder mind. 16 px, damit Safari beim Anmelden nicht die ganze Seite vergrößert (rechts abgeschnitten) |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |

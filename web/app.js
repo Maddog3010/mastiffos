@@ -2326,19 +2326,23 @@ async function stickCard(token) {
   if (!d || token !== view) return null;
   const job = d.auftrag, running = job && job.zustand === "laeuft";
   if (running) setTimeout(() => { if (token === view) route(); }, 2000);
-  const pick = h("select", { "aria-label": "Stick wählen" }, d.geraete.map(g => h("option", { value: g.name, disabled: !!g.grund }, g.name + " · " + g.bezeichnung + " · " + size(g.groesse) + (g.grund ? " (gesperrt: " + g.grund + ")" : ""))));
-  const confirm = h("input", { type: "text", placeholder: "Kennung eintippen, z. B. sdb", autocapitalize: "none", autocomplete: "off" });
-  const pw = h("input", { type: "password", placeholder: "Dein Passwort", autocomplete: "current-password" });
+  const usable = d.geraete.filter(g => !g.grund), locked = d.geraete.filter(g => g.grund);
+  const label = g => g.name + " · " + g.bezeichnung + " · " + size(g.groesse);
+  const pick = h("select", { class: "field", "aria-label": "Stick wählen" }, usable.map(g => h("option", { value: g.name }, label(g))));
+  const confirm = h("input", { class: "field", type: "text", placeholder: "Kennung eintippen, z. B. " + (usable[0] ? usable[0].name : "sdb"), autocapitalize: "none", autocomplete: "off", "aria-label": "Kennung zur Bestätigung" });
+  const pw = h("input", { class: "field", type: "password", placeholder: "Dein Passwort", autocomplete: "current-password", "aria-label": "Passwort" });
   const go = async () => {
     try { await api("/api/stick/start", { geraet: pick.value, bestaetigung: confirm.value.trim(), passwort: pw.value }); toast("Installer-Stick wird erzeugt …"); route(); } catch (error) { report(error); }
   };
+  const again = h("button", { class: "btn", onclick: () => { toast("Suche …"); route(); } }, "Neu suchen");
   return card("stickcard", "Installer-Stick erzeugen", h("span", { class: "muted small" }, "für PC und Mini-PC"),
     h("p", { class: "muted small" }, "Lädt den MastiffOS-Installer von GitHub und schreibt ihn auf einen USB-Stick. Vom Stick startet ein PC und installiert Debian mit MastiffOS; der Installer fragt dort selbst nach dem Laufwerk und verlangt vor dem Löschen eine Bestätigung. Der gewählte Stick wird hier vollständig überschrieben."),
-    !d.erkennung ? h("div", { class: "banner" }, "USB-Datenträger lassen sich hier nicht erkennen.") : null,
+    !d.erkennung ? h("div", { class: "banner" }, "USB-Datenträger lassen sich hier nicht erkennen (lsblk fehlt).") : null,
     job ? h("div", { class: "banner" + (job.zustand === "fehler" ? " bad" : "") }, job.text) : null,
     running ? h("progress", { max: 100, value: job.prozent, "aria-label": "Fortschritt" }) : null,
-    !running && d.geraete.length ? h("div", { class: "form" }, pick, confirm, pw, h("div", { class: "actions left" }, h("button", { class: "btn danger", onclick: go }, "Stick überschreiben und Installer schreiben"))) : null,
-    !running && d.erkennung && !d.geraete.length ? h("div", { class: "muted small" }, "Kein USB-Stick gefunden. Stick anstecken und „Neu suchen“ drücken.") : null);
+    !running && usable.length ? h("div", { class: "stickform" }, pick, confirm, pw, h("div", { class: "actions left" }, h("button", { class: "btn danger", onclick: go }, "Stick überschreiben und Installer schreiben"), again)) : null,
+    !running && d.erkennung && !usable.length ? h("div", { class: "stickform" }, h("div", { class: "small" }, "Kein USB-Stick erkannt. Stick anstecken und „Neu suchen“ drücken. Läuft MastiffOS in einer virtuellen Maschine oder einem Container, muss der Stick erst durchgereicht werden."), h("div", { class: "actions left" }, again)) : null,
+    locked.length ? h("div", { class: "muted small" }, "Nicht wählbar: " + locked.map(g => label(g) + " (" + g.grund + ")").join("; ")) : null);
 }
 function importCard(job, token) {
   const running = job.zustand === "laeuft";
