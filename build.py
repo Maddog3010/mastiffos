@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Für die Tailscale-Adresse holt das NAS ein öffentlich gültiges Zertifikat (Let's Encrypt über Tailscale), keine Browserwarnung mehr",
-         "Dafür im Tailnet unter DNS „MagicDNS“ und „HTTPS Certificates“ einschalten; die Karte zeigt den Weg und „Erneut versuchen“",
-         "Die eigene Zertifizierungsstelle bleibt für das Heimnetz unverändert; erneuert wird täglich automatisch"]
+NOTES = ["Dateien kompakter: Zeilen 34 statt 48 Pixel hoch, kleinere Knöpfe, Häkchen und Dateisymbole",
+         "Mehr Dateien auf einen Blick, auch im Fenster auf dem iPad",
+         "Die Dichte „Groß“ unter Ansicht bleibt für Touch-Bedienung erhalten"]
 
 
 def keep(info):

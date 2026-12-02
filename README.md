@@ -499,6 +499,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | **0.34.0** ✅ | Tailscale-Karte erkennt fehlendes /dev/net/tun (Proxmox-LXC) und zeigt die Freigabe |
 | **0.35.0** ✅ | Eigene Handy-Ansicht ohne Fenster (Leiste unten, „Mehr“-Bereich, umschaltbar) |
 | **0.36.0** ✅ | Gültiges Zertifikat von Tailscale (Let's Encrypt) für die .ts.net-Adresse |
+| **0.37.0** ✅ | Dateien kompakter (kleinere Zeilen, Knöpfe und Symbole) |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
 | **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
 | **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |

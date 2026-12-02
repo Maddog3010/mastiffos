@@ -1402,7 +1402,7 @@ async function files(token, path) {
     const items = names().map(entryOf), bytes = selected.size === gesamt && allBytes !== null ? allBytes : items.reduce((s, e) => s + (e.groesse || 0), 0);
     selbar.hidden = true;
     listBox.className = "xlist dens-" + explorer.density + Object.keys(explorer.cols).filter(k => !explorer.cols[k]).map(k => " no-" + k).join("");
-    listBox.style.setProperty("--cols", "3rem minmax(0, 1fr)" + (explorer.cols.s ? " 5.625rem" : "") + (explorer.cols.k ? " 8.125rem" : "") + (explorer.cols.d ? " 9.375rem" : "") + " 2.5rem");
+    listBox.style.setProperty("--cols", "2.5rem minmax(0, 1fr)" + (explorer.cols.s ? " 5.625rem" : "") + (explorer.cols.k ? " 8.125rem" : "") + (explorer.cols.d ? " 9.375rem" : "") + " 2rem");
     fab.hidden = !(items.length && explorer.pointer === "touch");
     if (!fab.hidden) show(fab, h("b", {}, items.length + " gewählt"), h("button", { onclick: downloadSel }, icon("download", 16), "Laden"), h("button", { onclick: () => copyToClip("copy") }, icon("copy", 16), "Kopieren"),
       canEdit ? h("button", { onclick: () => choose("move") }, icon("move", 16), "Verschieben") : null, canEdit ? h("button", { class: "red", onclick: () => remove(paths()) }, icon("trash", 16), "Löschen") : null);
