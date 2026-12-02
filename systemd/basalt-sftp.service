@@ -1,0 +1,15 @@
+[Unit]
+Description=MastiffOS: SFTP (nur Schlüssel, nur Dateizugriff)
+After=network.target
+ConditionPathExists=/var/lib/mastiffos-sftp/sshd_config
+
+[Service]
+ExecStartPre=/usr/bin/install -d -m 755 /run/sshd
+ExecStartPre=/usr/sbin/sshd -t -f /var/lib/mastiffos-sftp/sshd_config
+ExecStart=/usr/sbin/sshd -D -e -f /var/lib/mastiffos-sftp/sshd_config
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

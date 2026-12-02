@@ -20,10 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: WebDAV unter /dav/ als verschlüsseltes Netzlaufwerk für Mac, Windows, iPhone und Linux",
-         "Gleiche Freigaben, Rechte, Papierkorb und Speichergrenzen wie in der Weboberfläche; Anmeldung mit MastiffOS-Name und Passwort",
-         "Die Adresse steht unter „Verbinden“ bei jeder Freigabe",
-         "Sperren (LOCK) wird nur vorgetäuscht, das reicht Mac und Office zum Speichern"]
+NOTES = ["Neu: SFTP (Dateizugriff per SSH) für Mac, Linux, Windows und Apps, nur mit Schlüssel, ohne Shell",
+         "Jeder sieht nur seine Freigaben, „nur lesen“ gilt auch hier. Läuft als eigener Dienst auf Port 2222 (einstellbar)",
+         "Einschalten unter „Mein Konto“ (Administrator); jeder hinterlegt dort seinen öffentlichen Schlüssel",
+         "Braucht das Paket openssh-server (wird nicht automatisch installiert, der Dienst bleibt aus, bis du ihn einschaltest)"]
 
 
 def keep(info):

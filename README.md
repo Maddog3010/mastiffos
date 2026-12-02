@@ -400,6 +400,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.19.0** ✅ | SFTP: eigener abgeschotteter sshd, nur Schlüssel, Käfig pro Benutzer mit eingehängten Freigaben |
 | **0.18.0** ✅ | WebDAV (/dav/, HTTPS, Basic-Anmeldung, gleiche Rechte wie die Weboberfläche) |
 | **0.17.0** ✅ | Speichergrenze je Freigabe (Weboberfläche erzwingt, Samba zeigt an) |
 | **0.16.0** ✅ | Vorhandene Daten beim Einrichten auf den Pool kopieren (rsync, Dienste kurz angehalten) |

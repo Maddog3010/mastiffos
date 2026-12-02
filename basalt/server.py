@@ -29,6 +29,7 @@ from .power import Power
 from .usb import Usb
 from .fotos import Fotos
 from .vorschau import Vorschau
+from .sftp import Sftp
 from .webdav import PREFIX as DAV, Dav
 from .icloud import ICloud
 from .suche import Suche
@@ -58,9 +59,9 @@ ROLE_TEXT = {"admin": "Administrator", "benutzer": "Benutzer"}
 CA_PATH = "/mastiffos-zertifikat.crt"        # öffentlich: nur das Zertifikat der Zertifizierungsstelle
 # Nur das dürfen normale Benutzer. Alles andere ist Administratoren vorbehalten.
 USER_GET = {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/vorschau", "/api/zip", "/api/zeitreise/freigaben",
-            "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege", "/api/upload/stand"}
+            "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege", "/api/upload/stand", "/api/sftp"}
 USER_POST = {"/api/upload", "/api/folder", "/api/rename", "/api/delete", "/api/delete-many", "/api/move", "/api/copy", "/api/trash/restore",
-             "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen", "/api/zippen", "/api/upload/teil", "/api/kopieren/pruefen"}
+             "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen", "/api/zippen", "/api/upload/teil", "/api/kopieren/pruefen", "/api/sftp/schluessel", "/api/sftp/schluessel/loeschen"}
 
 
 def _percent(part, whole):
@@ -169,6 +170,7 @@ class App:
         self.fotos = Fotos(cfg, self.store)
         self.vorschau = Vorschau(cfg, self.store)
         self.dav = Dav(self)
+        self.sftp = Sftp(cfg, self.shares)
         self.icloud = ICloud(cfg, self.store)
         self.suche = Suche(cfg, self.store)
         self.auftraege = Auftraege(self.store, on_done=self._auftrag_fertig)
@@ -661,6 +663,8 @@ class Handler(BaseHTTPRequestHandler):
             self.json(app.mailer.public())
         elif path == "/api/pool":
             self.json(app.pool.overview())
+        elif path == "/api/sftp":
+            self.json(app.sftp.overview(access.name, access.admin))
         elif path == "/api/netz":
             self.json(dict(app.netz.overview(), einrichtung_offen=app.einrichtung.offen()))
         elif path == "/api/storage":
@@ -859,6 +863,27 @@ class Handler(BaseHTTPRequestHandler):
             self._confirm(access, self._text(data, "passwort"))
             app.updates.request_install()
             self.audit("Installation der heruntergeladenen Version wurde angefordert", user=access.name)
+            self.json({"ok": True})
+            return
+        if path in ("/api/sftp/schluessel", "/api/sftp/schluessel/loeschen"):
+            self._confirm(access, self._text(data, "passwort"))
+            if path.endswith("loeschen"):
+                app.sftp.remove_key(access.name, self._text(data, "ende"))
+                self.audit("SFTP-Schlüssel entfernt", "aenderung", user=access.name)
+            else:
+                app.sftp.add_key(access.name, self._text(data, "schluessel"))
+                self.audit("SFTP-Schlüssel hinterlegt", "aenderung", user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/sftp/einstellung":
+            if not access.admin:
+                raise FileError("Das darf nur ein Administrator.", 403)
+            self._confirm(access, self._text(data, "passwort"))
+            port = data.get("port")
+            if port in (app.cfg["port"], app.cfg["https_port"], 445, 139):
+                raise FileError("Dieser Port ist schon belegt.")
+            app.sftp.configure(data.get("aktiv"), port)
+            self.audit("SFTP %s (Port %s)" % ("eingeschaltet" if data.get("aktiv") else "ausgeschaltet", port), "warnung", user=access.name)
             self.json({"ok": True})
             return
         if path == "/api/logout":

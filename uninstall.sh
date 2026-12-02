@@ -10,6 +10,11 @@ rm -f /etc/systemd/system/basalt.service /etc/systemd/system/basalt-freigaben.se
       /etc/systemd/system/basalt-power.service /etc/systemd/system/basalt-netz.* /etc/systemd/system/basalt-pool.* /etc/systemd/system/basalt-zertifikat.service \
       /etc/systemd/system/basalt-zertifikat.timer /usr/local/sbin/basalt-passwort \
       /etc/systemd/system/basalt-usb.* /etc/systemd/system/basalt-zusatz.* /etc/systemd/system/basalt-platten.* /etc/systemd/system/basalt-zeitreise.*
+systemctl disable --now basalt-sftp.service 2>/dev/null || true
+rm -f /etc/systemd/system/basalt-sftp.service
+# eingehängte Freigaben im SFTP-Käfig zuerst lösen: sonst würde das Aufräumen Dateien in den Freigaben treffen
+for point in $(awk '$5 ~ "^/var/lib/mastiffos-sftp/root/" {print $5}' /proc/self/mountinfo | sort -r); do umount -l "$point" 2>/dev/null || true; done
+rm -rf --one-file-system /var/lib/mastiffos-sftp
 systemctl daemon-reload
 if [ -f /etc/samba/smb.conf ]; then
   sed -i '/^# BasaltOS$/d; /^# MastiffOS$/d; \|^include = /etc/basalt/smb-shares.conf$|d' /etc/samba/smb.conf

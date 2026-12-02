@@ -1535,6 +1535,34 @@ async function usersPage(token) {
 }
 
 // ---------- Mein Konto ----------
+async function sftpCard() {
+  let s;
+  try { s = await api("/api/sftp"); } catch { return null; }
+  const admin = me.rolle === "admin" || me.name === "basalt";
+  const reload = () => route();
+  const keys = s.eigene.map(k => h("div", { class: "kv" }, h("span", {}, k.art + " … " + k.ende + (k.kommentar ? " (" + k.kommentar + ")" : "")),
+    h("button", { class: "btn", onclick: () => askForm({ title: "Schlüssel entfernen", text: "Mit diesem Schlüssel kommt dann niemand mehr per SFTP herein.", confirm: "Entfernen", danger: true,
+      fields: [{ key: "passwort", label: "Zur Bestätigung dein Passwort", type: "password", auto: "current-password" }],
+      action: async v => { await api("/api/sftp/schluessel/loeschen", { ende: k.ende, passwort: v.passwort }); reload(); } }) }, "Entfernen")));
+  const addKey = () => askForm({ title: "SSH-Schlüssel hinzufügen", text: "Füge den öffentlichen Schlüssel ein (Datei id_ed25519.pub). Den privaten Schlüssel gibst du nie weiter.", confirm: "Hinzufügen",
+    fields: [{ key: "schluessel", label: "Öffentlicher Schlüssel", max: 5000 }, { key: "passwort", label: "Zur Bestätigung dein Passwort", type: "password", auto: "current-password" }],
+    action: async v => { await api("/api/sftp/schluessel", { schluessel: v.schluessel, passwort: v.passwort }); reload(); } });
+  const setup = () => askForm({ title: "SFTP einstellen", text: "Zugang nur mit SSH-Schlüssel, nur zu den eigenen Freigaben, ohne Shell. Dein Router sollte den Port nicht ins Internet weiterleiten.", confirm: "Speichern",
+    fields: [{ key: "an", label: "SFTP", options: [["1", "Eingeschaltet"], ["0", "Ausgeschaltet"]], value: s.aktiv ? "1" : "0" }, { key: "port", label: "Port (1024 bis 65535)", value: String(s.port || 2222), max: 5 },
+      { key: "passwort", label: "Zur Bestätigung dein Passwort", type: "password", auto: "current-password" }],
+    action: async v => { await api("/api/sftp/einstellung", { aktiv: v.an === "1", port: Number(v.port), passwort: v.passwort }); setTimeout(reload, 2500); } });
+  const rows = [];
+  if (admin) {
+    rows.push(kv("Zustand", s.laeuft ? "läuft auf Port " + s.port : s.aktiv ? "wird eingerichtet … oder wartet auf einen Schlüssel" : "aus"));
+    if (s.fehler) rows.push(h("div", { class: "banner bad" }, s.fehler));
+    if (s.laeuft && s.fingerabdruck) rows.push(kv("Fingerabdruck des Servers", s.fingerabdruck));
+    if (s.laeuft) rows.push(h("div", { class: "muted small" }, "Verbinden: sftp -P " + s.port + " BENUTZER@" + location.hostname + ". Benutzer mit Schlüssel: " + (s.benutzer || []).join(", ") + "."));
+  }
+  rows.push(h("div", { class: "muted small" }, keys.length ? "Deine Schlüssel:" : "Du hast noch keinen Schlüssel hinterlegt. Ohne Schlüssel kommst du nicht per SFTP herein."), ...keys);
+  rows.push(h("div", { class: "actions left" }, h("button", { class: "btn", onclick: addKey }, "Schlüssel hinzufügen"), admin ? h("button", { class: "btn primary", onclick: setup }, "SFTP einstellen") : null));
+  return card("w1", "SFTP", null, ...rows);
+}
+
 async function account(token) {
   if (token !== view) return;
   const change = () => askForm({ title: "Eigenes Passwort ändern", text: "Gilt für Weboberfläche und Netzwerk. Danach meldest du dich neu an.", confirm: "Ändern",
@@ -1544,8 +1572,10 @@ async function account(token) {
       try { sessionStorage.setItem("basalt-passwort", "1"); } catch { /* ohne Hinweis */ }
       showLogin();
     } });
+  const sftp = await sftpCard();
+  if (token !== view) return;
   show(main, h("h1", {}, "Mein Konto"), h("div", { class: "row" }, card("w1", me.name, null, kv("Rolle", me.name === "basalt" ? "Hauptadministrator" : ROLE[me.rolle]),
-    h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: change }, "Passwort ändern")))));
+    h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: change }, "Passwort ändern"))), sftp));
 }
 
 // ---------- Startseite für normale Benutzer ----------
