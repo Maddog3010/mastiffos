@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Benutzerverwaltung: Gruppen, Speicherkontingent, Passwortwechsel beim nächsten Login, Profil und Ablaufdatum", "Installation: neueste signierte Version von GitHub für Raspberry-Pi-Karte und Proxmox-VM, Assistent für WLAN, Name und Zeitzone"]
+NOTES = ["Installation: Flasher-Programm für Mac, Windows und Linux schreibt Raspberry Pi OS auf SD-Karte oder USB-Stick und bereitet sie für MastiffOS vor (Gerät, Einstellungen, sicheres Medium mit Bestätigung, Schreiben, Prüfen)"]
 
 
 def keep(info):
