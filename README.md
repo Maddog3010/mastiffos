@@ -491,6 +491,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | **0.29.0** ✅ | Zugang über Tailscale (Schalter, Status, Zertifikat mit Tailscale-Namen bei neuer Zertifizierungsstelle) |
 | **0.30.0** ✅ | Eigener VPN-Zugang über WireGuard (Geräteprofile mit QR-Code, nur NAS-Zugriff) |
 | **0.31.0** ✅ | WireGuard und Tailscale lassen sich per Knopf in der Oberfläche installieren |
+| **0.32.0** ✅ | Fortschrittsbalken mit Prozent bei der Installation (WireGuard genau, Tailscale geschätzt) |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
 | **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
 | **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |

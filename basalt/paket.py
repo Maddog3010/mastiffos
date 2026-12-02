@@ -15,6 +15,7 @@ PAKETE = {
     "tailscale": "Tailscale (Paketquelle von tailscale.com)",
 }
 TAILSCALE_SCRIPT = "https://tailscale.com/install.sh"
+PICKUP = 120   # so lange wartet die Oberfläche auf den Start durch den root-Dienst
 STALE = 1800   # eine „läuft“-Meldung, die so alt ist, gilt als abgebrochen
 
 
@@ -59,8 +60,19 @@ class Pakete:
         data = _read_json(self.status_file) or {}
         pkg = data["paket"] if isinstance(data.get("paket"), str) and data["paket"] in PAKETE else None
         running = data.get("laeuft") is True and isinstance(data.get("zeit"), int) and now() - data["zeit"] < STALE
+        percent = data.get("prozent")
+        waiting = clean_request(_read_json(self.request_file))
+        if waiting and waiting["id"] != data.get("id"):
+            try:
+                young = now() - os.stat(self.request_file).st_mtime < PICKUP
+            except OSError:
+                young = False
+            if young:   # angefordert, der root-Dienst hat noch nicht begonnen
+                return {"paket": waiting["paket"], "laeuft": True, "ok": None, "meldung": "", "prozent": 0, "schritt": "Wird gestartet"}
         return {"paket": pkg, "laeuft": running, "ok": data.get("ok") is True if pkg and not running else None,
-                "meldung": data.get("meldung") if isinstance(data.get("meldung"), str) else ""}
+                "meldung": data.get("meldung") if isinstance(data.get("meldung"), str) else "",
+                "prozent": percent if isinstance(percent, int) and not isinstance(percent, bool) and 0 <= percent <= 100 else 0,
+                "schritt": data.get("schritt") if isinstance(data.get("schritt"), str) else ""}
 
     def request(self, paket, now=time.time):
         if not isinstance(paket, str) or paket not in PAKETE:
@@ -81,8 +93,40 @@ def _tail(result):
     return " ".join(text[-3:])[:300]
 
 
-def install(cfg, run=subprocess.run, now=time.time, fetch=None):
-    """Läuft als root. fetch(url) -> Skripttext (für Tests austauschbar)."""
+def _stream(args, env, timeout, on_line):
+    """Startet einen Befehl und gibt jede Ausgabezeile an on_line weiter. -> (Rückgabewert, letzte Zeilen)"""
+    tail = []
+    process = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, errors="replace")
+    started = time.time()
+    try:
+        for line in process.stdout:
+            line = line.rstrip()
+            tail = (tail + [line])[-4:]
+            on_line(line)
+            if time.time() - started > timeout:
+                process.kill()
+                tail.append("Zeitüberschreitung")
+                break
+    finally:
+        process.stdout.close()
+    return process.wait(), tail
+
+
+def apt_percent(line, phase):
+    """Zeile der apt-Fortschrittsanzeige (APT::Status-Fd) -> Prozent 0-100 oder None.
+    Herunterladen zählt bis 50 %, Einrichten ab 50 %."""
+    parts = line.split(":")
+    if len(parts) < 3 or parts[0] not in ("dlstatus", "pmstatus"):
+        return None
+    try:
+        value = max(0.0, min(100.0, float(parts[2])))
+    except ValueError:
+        return None
+    return int(value / 2) if parts[0] == "dlstatus" else 50 + int(value / 2)
+
+
+def install(cfg, run=subprocess.run, now=time.time, fetch=None, stream=_stream):
+    """Läuft als root. fetch(url) -> Skripttext, stream(...) startet lange Befehle (für Tests austauschbar)."""
     request = clean_request(_read_json(os.path.join(cfg["state_dir"], "paket.json")))
     if request is None:
         return
@@ -90,34 +134,52 @@ def install(cfg, run=subprocess.run, now=time.time, fetch=None):
     done = _read_json(status_file) or {}
     if done.get("id") == request["id"]:
         return   # diese Anfrage wurde schon bearbeitet
+    last = {"prozent": -1, "schritt": None}
 
-    def report(**values):
-        _write(status_file, dict(values, paket=request["paket"], id=request["id"], zeit=int(now())))
+    def report(prozent, schritt, **values):
+        prozent = max(0, min(100, int(prozent)))
+        if values or prozent != last["prozent"] or schritt != last["schritt"]:
+            last.update(prozent=prozent, schritt=schritt)
+            _write(status_file, dict({"laeuft": True, "ok": False, "meldung": ""}, **dict(values, paket=request["paket"], id=request["id"],
+                                     zeit=int(now()), prozent=prozent, schritt=schritt)))
 
-    report(laeuft=True, ok=False, meldung="")
+    report(0, "Wird vorbereitet")
     env = dict(os.environ, DEBIAN_FRONTEND="noninteractive", LC_ALL="C")
     try:
         if request["paket"] == "wireguard":
+            report(2, "Paketlisten werden geladen")
             _run(run, ["apt-get", "update"], 300, env)
-            result = _run(run, ["apt-get", "install", "-y", "--no-install-recommends", "wireguard-tools"], 900, env)
-            ok = result.returncode == 0
-            message = "" if ok else "Die Installation ist fehlgeschlagen: " + _tail(result)
+            report(5, "Paket wird heruntergeladen")
+
+            def on_line(line):
+                percent = apt_percent(line, None)
+                if percent is not None:
+                    report(max(5, percent), "Paket wird heruntergeladen" if line.startswith("dlstatus") else "Paket wird eingerichtet")
+            code, tail = stream(["apt-get", "-o", "APT::Status-Fd=1", "install", "-y", "--no-install-recommends", "wireguard-tools"], env, 900, on_line)
         else:
+            report(3, "Installationsskript wird geladen")
             script = (fetch or _fetch)(TAILSCALE_SCRIPT)
             if not script.startswith("#!"):
                 raise PaketError("Das Installationsskript von tailscale.com ließ sich nicht laden.")
+            report(10, "Tailscale wird installiert")
+            started = now()
+
+            def on_line(line):
+                # das Skript meldet keinen Fortschritt: Schätzung nach Dauer, bis 90 %
+                spent = max(0.0, now() - started)
+                report(10 + int(80 * spent / (spent + 40)), "Tailscale wird installiert")
             with tempfile.TemporaryDirectory() as folder:
                 path = os.path.join(folder, "install.sh")
                 with open(path, "w", encoding="utf-8") as handle:
                     handle.write(script)
-                result = _run(run, ["sh", path], 900, env)
-            ok = result.returncode == 0
-            message = "" if ok else "Die Installation ist fehlgeschlagen: " + _tail(result)
+                code, tail = stream(["sh", path], env, 900, on_line)
+        ok = code == 0
+        message = "" if ok else "Die Installation ist fehlgeschlagen: " + " ".join(tail)[:300]
     except PaketError as error:
         ok, message = False, str(error)
     except (OSError, subprocess.SubprocessError) as error:
         ok, message = False, "Die Installation ist fehlgeschlagen: %s" % str(error)[:200]
-    report(laeuft=False, ok=ok, meldung=message)
+    report(100 if ok else last["prozent"], "Fertig" if ok else "Fehlgeschlagen", laeuft=False, ok=ok, meldung=message)
     if ok and request["paket"] == "wireguard":
         _run(run, ["systemctl", "start", "--no-block", "basalt-wireguard.service"], 30)
 
