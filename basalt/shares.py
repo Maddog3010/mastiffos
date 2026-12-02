@@ -19,6 +19,34 @@ def _gb(value):
     return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100000 else 0
 
 
+def clean_clients(values):
+    """Liste erlaubter Rechner für NFS: nur IP-Adressen oder Netze (kein Name, kein Platzhalter), sonst FileError."""
+    import ipaddress
+    if not isinstance(values, list) or len(values) > 16:
+        raise FileError("Bitte höchstens 16 Rechner oder Netze angeben.")
+    out = []
+    for value in values:
+        if not isinstance(value, str) or not value.strip() or len(value) > 64:
+            raise FileError("Ungültige Adresse.")
+        try:
+            net = ipaddress.ip_network(value.strip(), strict=False)
+        except ValueError:
+            raise FileError("„%s“ ist keine IP-Adresse und kein Netz wie 192.168.1.0/24." % value.strip()[:40]) from None
+        if net.prefixlen < (16 if net.version == 4 else 48):
+            raise FileError("Das Netz „%s“ ist zu groß. Erlaubt sind höchstens /16 (IPv4) bzw. /48 (IPv6)." % net)
+        text = str(net.network_address) if net.prefixlen == net.max_prefixlen else str(net)
+        if text not in out:
+            out.append(text)
+    return out
+
+
+def _clients(values):
+    try:
+        return clean_clients(values)
+    except FileError:
+        return []
+
+
 def valid_name(name):
     return isinstance(name, str) and bool(NAME.fullmatch(name)) and name.casefold() not in RESERVED
 
@@ -40,6 +68,8 @@ def sanitize(data):
                        "zeitmaschine": item.get("zeitmaschine") is True,
                        "tm_gb": _gb(item.get("tm_gb")),
                        "grenze_gb": _gb(item.get("grenze_gb")),
+                       "nfs": _clients(item.get("nfs")),
+                       "nfs_schreiben": item.get("nfs_schreiben") is True,
                        "rechte": {u: r for u, r in list(rights.items())[:users.MAX_USERS]
                                   if users.valid_name(u) and u != users.MAIN and r in RIGHTS}})
     rev = data.get("rev") if isinstance(data, dict) else 0
@@ -93,7 +123,9 @@ class Shares:
             share["problem"] = problems.get(share["name"])
             share["belegt"] = self.store.share_bytes(share["name"]) if share["vorhanden"] else 0
             share["tm_aktiv"] = applied and share["name"] in (status.get("zeitmaschine") or {}).get("freigaben", [])
-        return {"freigaben": data["freigaben"], "zeitmaschine_moeglich": (status.get("zeitmaschine") or {}).get("moeglich") if applied else None, "uebernommen": applied,
+        return {"freigaben": data["freigaben"], "nfs_moeglich": (status.get("nfs") or {}).get("moeglich") if applied else None,
+                "nfs_fehler": (status.get("nfs") or {}).get("fehler") if applied else None,
+                "zeitmaschine_moeglich": (status.get("zeitmaschine") or {}).get("moeglich") if applied else None, "uebernommen": applied,
                 "fehler": status.get("fehler") if applied else None,
                 "konten": status.get("konten") or {} if applied else {},
                 "netz_papierkorb": status.get("netz_papierkorb") if applied else None}
@@ -126,7 +158,7 @@ class Shares:
             data["freigaben"].append({"name": name, "aktiv": True, "nur_lesen": False, "zeitmaschine": False, "tm_gb": 0, "rechte": {}})
             self._save(data)
 
-    def update(self, name, active=None, read_only=None, zeitmaschine=None, tm_gb=None, grenze_gb=None):
+    def update(self, name, active=None, read_only=None, zeitmaschine=None, tm_gb=None, grenze_gb=None, nfs=None, nfs_schreiben=None):
         with self._lock:
             data = self.load()
             share = next((s for s in data["freigaben"] if s["name"] == name), None)
@@ -148,6 +180,10 @@ class Shares:
                 if _gb(grenze_gb) != grenze_gb:
                     raise FileError("Die Speichergrenze muss eine ganze Zahl von 0 bis 100000 GB sein (0 = keine Grenze).")
                 share["grenze_gb"] = grenze_gb
+            if nfs is not None:
+                share["nfs"] = clean_clients(nfs)
+            if nfs_schreiben is not None:
+                share["nfs_schreiben"] = nfs_schreiben is True
             self._save(data)
         self.store.limits_changed()
 

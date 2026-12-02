@@ -2,7 +2,7 @@
 import json
 import os
 
-VERSION = "0.19.0"
+VERSION = "0.20.0"
 DEFAULT_PATH = "/etc/basalt/basalt.conf"
 DEFAULTS = {
     "data_dir": "/srv/basalt/daten",
@@ -20,6 +20,8 @@ DEFAULTS = {
     "dienst_benutzer": "basalt",
     "fruit_modules": ["/usr/lib/*/samba/vfs/fruit.so", "/usr/lib/samba/vfs/fruit.so"],
     "sftp_dir": "/var/lib/mastiffos-sftp",   # root-eigen: Schlüssel, Hostschlüssel und die Käfige der SFTP-Benutzer
+    "nfs_datei": "/etc/exports.d/mastiffos.exports",
+    "exportfs": "/usr/sbin/exportfs",
     "sshd": "/usr/sbin/sshd",
     "avahi_datei": "/etc/avahi/services/mastiffos-zeitmaschine.service",
     "recycle_modules": ["/usr/lib/*/samba/vfs/recycle.so", "/usr/lib/samba/vfs/recycle.so"],

@@ -1836,6 +1836,13 @@ function editShare(f, users, time, all) {
     h("div", { class: "kv" }, h("span", {}, "Speichergrenze in GB (0 = keine) · belegt " + size(f.belegt || 0)),
       h("input", { class: "field", type: "number", min: "0", max: "100000", step: "1", value: String(f.grenze_gb || 0), "aria-label": "Speichergrenze der Freigabe in GB",
         onchange: async event => { const gb = Number.parseInt(event.target.value, 10), value = Number.isFinite(gb) ? gb : 0; if (await send("/api/shares/update", { name: f.name, grenze_gb: value })) f.grenze_gb = value; } })),
+    h("div", { class: "kv" }, h("span", {}, "NFS (Linux-Rechner)"), h("span", {}, (f.nfs || []).length ? (f.nfs_schreiben && !f.nur_lesen ? "lesen und schreiben für " : "nur lesen für ") + f.nfs.join(", ") : "aus"),
+      h("button", { class: "btn", onclick: () => askForm({ title: "NFS-Zugriff für „" + f.name + "“", confirm: "Speichern", danger: true,
+        text: "NFS hat keine Anmeldung: jeder Rechner mit einer hier eingetragenen Adresse kommt herein und arbeitet als Benutzer basalt. Trage nur Rechner in deinem Heimnetz ein, getrennt durch Komma, z. B. 192.168.1.20, 192.168.1.0/24. Leer lassen schaltet NFS aus.",
+        fields: [{ key: "clients", label: "Erlaubte Rechner oder Netze", value: (f.nfs || []).join(", "), max: 600, optional: true },
+          { key: "modus", label: "Zugriff", options: [["ro", "Nur lesen"], ["rw", "Lesen und schreiben"]], value: f.nfs_schreiben ? "rw" : "ro" },
+          { key: "passwort", label: "Zur Bestätigung dein Passwort", type: "password", auto: "current-password" }],
+        action: async v => { await api("/api/shares/update", { name: f.name, nfs: v.clients.split(",").map(x => x.trim()).filter(Boolean), nfs_schreiben: v.modus === "rw", passwort: v.passwort }); route(); } }) }, "Ändern")),
     f.grenze_gb ? h("div", { class: "muted small" }, "Die Grenze gilt für Hochladen und Kopieren in der Weboberfläche. Windows und Mac zeigen sie als Größe der Freigabe an, erzwingen sie dort aber nicht.") : null,
     time ? h("div", { class: "kv" }, h("span", {}, "Zeitreise (frühere Versionen)"), sw(f.name + " Zeitreise", () => on.has(f.name), async () => {
       const next = new Set(on); if (next.has(f.name)) next.delete(f.name); else next.add(f.name);

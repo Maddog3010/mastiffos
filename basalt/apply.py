@@ -9,7 +9,7 @@ import os
 import stat
 import subprocess
 
-from . import accounts, shares, sftp
+from . import accounts, nfs, shares, sftp
 from .files import MARKER, NET_TRASH
 
 TEMPLATE = """[{name}]
@@ -202,6 +202,7 @@ def _run_once(cfg, command, system):
         status["fehler"] = "Freigaben konnten nicht übernommen werden (%s)." % type(error).__name__
     if status["rev"] is not None:
         sftp.sync(cfg, command, wishes, synced["benutzer"])
+        status["nfs"] = nfs.sync(cfg, command, wishes)
     status["fehler"] = status["fehler"] or synced["fehler"]
     os.makedirs(cfg["status_dir"], mode=0o755, exist_ok=True)
     _write(os.path.join(cfg["status_dir"], "freigaben.json"), json.dumps(status, ensure_ascii=False))

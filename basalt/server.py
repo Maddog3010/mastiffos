@@ -1057,8 +1057,11 @@ class Handler(BaseHTTPRequestHandler):
             app.shares.add(self._text(data, "name"))
             self.audit("Freigabe „%s“ angelegt" % self._text(data, "name"), user=access.name)
         elif path == "/api/shares/update":
-            app.shares.update(self._text(data, "name"), data.get("aktiv"), data.get("nur_lesen"), data.get("zeitmaschine"), data.get("tm_gb"), data.get("grenze_gb"))
-            self.audit("Freigabe „%s“ geändert" % self._text(data, "name"), user=access.name)
+            if data.get("nfs") is not None or data.get("nfs_schreiben") is not None:      # öffnet die Freigabe ohne Anmeldung für Rechner
+                self._confirm(access, self._text(data, "passwort"))
+            app.shares.update(self._text(data, "name"), data.get("aktiv"), data.get("nur_lesen"), data.get("zeitmaschine"), data.get("tm_gb"), data.get("grenze_gb"),
+                              data.get("nfs"), data.get("nfs_schreiben"))
+            self.audit("Freigabe „%s“ geändert%s" % (self._text(data, "name"), " (NFS-Zugriff)" if data.get("nfs") is not None else ""), "warnung" if data.get("nfs") else "aenderung", user=access.name)
         elif path == "/api/shares/remove":
             app.shares.remove(self._text(data, "name"))
             self.audit("Freigabe „%s“ entfernt" % self._text(data, "name"), user=access.name)

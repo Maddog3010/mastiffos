@@ -20,10 +20,10 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: SFTP (Dateizugriff per SSH) für Mac, Linux, Windows und Apps, nur mit Schlüssel, ohne Shell",
-         "Jeder sieht nur seine Freigaben, „nur lesen“ gilt auch hier. Läuft als eigener Dienst auf Port 2222 (einstellbar)",
-         "Einschalten unter „Mein Konto“ (Administrator); jeder hinterlegt dort seinen öffentlichen Schlüssel",
-         "Braucht das Paket openssh-server (wird nicht automatisch installiert, der Dienst bleibt aus, bis du ihn einschaltest)"]
+NOTES = ["Neu: NFS-Freigaben für Linux-Rechner im Heimnetz, je Freigabe unter „Bearbeiten“ einstellbar",
+         "NFS hat keine Anmeldung: erlaubt sind nur eingetragene IP-Adressen oder Netze (höchstens /16), standardmäßig nur lesen, Zugriff als Benutzer basalt",
+         "Ändern verlangt dein Passwort und steht im Protokoll",
+         "Braucht das Paket nfs-kernel-server (wird nicht automatisch installiert)"]
 
 
 def keep(info):

@@ -20,7 +20,8 @@ def sandbox(test):
                bind="127.0.0.1", port=0, key_file=os.path.join(base, "update.pub"),
                app_dir=os.path.join(base, "app"), run_dir=os.path.join(base, "run"), recycle_modules=[],
                tls_dir=os.path.join(base, "tls"), https_port=8443, sftp_dir=os.path.join(base, "sftp"),
-               sshd=os.path.join(base, "kein-sshd"))
+               sshd=os.path.join(base, "kein-sshd"), nfs_datei=os.path.join(base, "exports", "mastiffos.exports"),
+               exportfs=os.path.join(base, "kein-exportfs"))
     for key in ("data_dir", "state_dir", "status_dir", "run_dir"):
         os.makedirs(cfg[key])
     open(os.path.join(cfg["data_dir"], MARKER), "w").close()
