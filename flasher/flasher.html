@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MastiffOS Flasher</title>
+<style>
+:root{--bg:#f4f1ec;--card:#fff;--tx:#1d1b18;--mu:#6b655c;--ak:#e0661a;--ok:#2e8b57;--bad:#c0392b;--ln:#ddd6ca}
+@media(prefers-color-scheme:dark){:root{--bg:#171512;--card:#221f1b;--tx:#f1ece4;--mu:#a39b8e;--ln:#3a352e}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.45 system-ui,Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:22px;margin:0 0 4px}.sub{color:var(--mu);margin:0 0 18px}
+.steps{display:flex;gap:6px;margin:0 0 18px}.steps i{flex:1;height:5px;border-radius:3px;background:var(--ln)}.steps i.on{background:var(--ak)}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:14px;padding:16px;margin-bottom:14px}
+label{display:block;font-size:14px;color:var(--mu);margin:12px 0 4px}
+input,select{width:100%;font:inherit;font-size:16px;padding:10px;border:1px solid var(--ln);border-radius:10px;background:var(--bg);color:var(--tx)}
+button{font:inherit;font-weight:600;border:0;border-radius:10px;padding:11px 18px;background:var(--ak);color:#fff;cursor:pointer}
+button.sec{background:transparent;color:var(--tx);border:1px solid var(--ln)}button:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:10px;justify-content:space-between;margin-top:16px}
+.med{display:flex;gap:12px;align-items:center;padding:12px;border:2px solid var(--ln);border-radius:12px;margin-bottom:8px;cursor:pointer}
+.med.sel{border-color:var(--ak)}.med.gesperrt{opacity:.5;cursor:not-allowed}.med b{display:block}.med small{color:var(--mu)}
+.warn{background:#fff3cd;color:#5c4400;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:14px}
+.err{background:#fde8e6;color:var(--bad);border-radius:10px;padding:10px 12px;margin-top:12px}
+.bar{height:14px;border-radius:7px;background:var(--ln);overflow:hidden;margin:10px 0}.bar div{height:100%;width:0;background:var(--ak);transition:width .3s}
+.ok{color:var(--ok);font-weight:700}.hide{display:none}
+ol{padding-left:20px}
+</style></head><body><main>
+<h1>MastiffOS Flasher</h1>
+<p class="sub">SD-Karte oder USB-Stick für den Raspberry Pi vorbereiten</p>
+<div class="steps"><i id="s1" class="on"></i><i id="s2"></i><i id="s3"></i><i id="s4"></i><i id="s5"></i></div>
+<div id="adm" class="warn hide">Ohne Administratorrechte kann nichts geschrieben werden. Mac/Linux: Flasher mit <b>sudo</b> starten. Windows: Eingabeaufforderung <b>als Administrator</b>.</div>
+
+<section id="p1" class="card"><h2>1 · Gerät</h2>
+<label>Gerät</label><select id="geraet"><option>Raspberry Pi 3, 4, 5 (Raspberry Pi OS Lite 64-bit)</option></select>
+<p class="sub">Weitere Geräte folgen später.</p>
+<div class="row"><span></span><button id="w1">Weiter</button></div></section>
+
+<section id="p2" class="card hide"><h2>2 · Einstellungen</h2>
+<label>Name des NAS</label><input id="name" value="mastiffos" autocapitalize="none">
+<label>Zeitzone</label><input id="zeitzone" value="Europe/Berlin">
+<label>WLAN-Name (leer lassen bei Netzwerkkabel)</label><input id="ssid">
+<label>WLAN-Passwort</label><input id="wpw" type="password" autocomplete="off">
+<label>Land des WLAN</label><input id="land" value="DE" maxlength="2">
+<label><input id="offline" type="checkbox" style="width:auto"> Nicht aus GitHub aktualisieren (nur mitgeliefertes Paket)</label>
+<div id="e2" class="err hide"></div>
+<div class="row"><button class="sec" data-z="1">Zurück</button><button id="w2">Weiter</button></div></section>
+
+<section id="p3" class="card hide"><h2>3 · Medium wählen</h2>
+<div class="warn">Alle Daten auf dem gewählten Medium werden gelöscht. Es werden nur wechselbare Medien angeboten, nie die Systemplatte.</div>
+<div id="liste"></div><div id="e3" class="err hide"></div>
+<label>Zur Bestätigung die Kennung des Mediums eintippen</label><input id="bestaet" autocapitalize="none" autocomplete="off" placeholder="z. B. disk4, sdb oder 3">
+<div class="row"><button class="sec" data-z="2">Zurück</button><span><button class="sec" id="neu">Neu suchen</button> <button id="w3" disabled>Schreiben</button></span></div></section>
+
+<section id="p4" class="card hide"><h2>4 · Schreiben</h2><p id="txt">…</p><div class="bar"><div id="bal"></div></div>
+<div id="e4" class="err hide"></div><div class="row"><button class="sec" id="abb">Abbrechen</button><span></span></div></section>
+
+<section id="p5" class="card hide"><h2>5 · Fertig</h2><p class="ok">Die Karte ist bereit.</p>
+<ol><li>Karte sicher auswerfen und in den Raspberry Pi stecken.</li><li>Netzwerkkabel anschließen (oder WLAN ist schon eingestellt) und Strom einstecken.</li>
+<li>Nach einigen Minuten im Browser <b id="url">http://mastiffos.local</b> öffnen und den Einrichtungsassistenten durchlaufen.</li></ol></section>
+</main>
+<script>
+var T="@TOKEN@",sel=null,timer=null;
+function $(i){return document.getElementById(i)}
+function api(p,b){var o={headers:{"X-Token":T,"Content-Type":"application/json"}};if(b!==undefined){o.method="POST";o.body=JSON.stringify(b)}
+ return fetch(p,o).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.fehler||"Fehler");return j})})}
+function zeige(n){for(var i=1;i<=5;i++){$("p"+i).classList.toggle("hide",i!==n);$("s"+i).classList.toggle("on",i<=n)}}
+function cfg(){var c={name:$("name").value.trim(),zeitzone:$("zeitzone").value.trim()};
+ if($("ssid").value){c.wlan={ssid:$("ssid").value,passwort:$("wpw").value,land:$("land").value.trim().toUpperCase()}}return c}
+function gb(n){return (n/1e9).toFixed(1).replace(".",",")+" GB"}
+function fehler(id,t){var e=$(id);e.textContent=t||"";e.classList.toggle("hide",!t)}
+$("w1").onclick=function(){zeige(2)};
+document.querySelectorAll("[data-z]").forEach(function(b){b.onclick=function(){zeige(+b.dataset.z)}});
+$("w2").onclick=function(){fehler("e2");api("/api/pruefen",{einstellungen:cfg()}).then(function(){zeige(3);suche()}).catch(function(e){fehler("e2",e.message)})};
+function suche(){sel=null;$("w3").disabled=true;fehler("e3");$("liste").textContent="Suche …";
+ api("/api/medien").then(function(j){var l=$("liste");l.textContent="";
+  if(!j.medien.length){l.textContent="Kein wechselbares Medium gefunden. Karte einstecken und neu suchen.";return}
+  j.medien.forEach(function(m){var d=document.createElement("div");d.className="med"+(m.grund?" gesperrt":"");
+   var t=document.createElement("div"),b=document.createElement("b"),s=document.createElement("small");
+   b.textContent=m.name+" · "+gb(m.groesse);s.textContent=m.id+(m.grund?" – gesperrt: "+m.grund:"");t.appendChild(b);t.appendChild(s);d.appendChild(t);
+   if(!m.grund)d.onclick=function(){sel=m.id;document.querySelectorAll(".med").forEach(function(x){x.classList.remove("sel")});d.classList.add("sel");pruefe()};
+   l.appendChild(d)})}).catch(function(e){fehler("e3",e.message)})}
+function pruefe(){$("w3").disabled=!(sel&&$("bestaet").value.trim()===sel)}
+$("bestaet").oninput=pruefe;$("neu").onclick=suche;
+$("w3").onclick=function(){fehler("e3");api("/api/start",{ziel:sel,bestaetigung:$("bestaet").value.trim(),einstellungen:cfg(),offline:$("offline").checked})
+ .then(function(){zeige(4);fehler("e4");timer=setInterval(poll,1000)}).catch(function(e){fehler("e3",e.message)})};
+function poll(){api("/api/status").then(function(s){$("txt").textContent=s.text;$("bal").style.width=s.prozent+"%";
+ if(s.fehler){clearInterval(timer);fehler("e4",s.fehler)}
+ if(s.fertig){clearInterval(timer);$("url").textContent="http://"+($("name").value||"mastiffos")+".local";zeige(5)}})}
+$("abb").onclick=function(){api("/api/abbruch",{})};
+api("/api/info").then(function(i){if(!i.admin)$("adm").classList.remove("hide")});
+</script></body></html>

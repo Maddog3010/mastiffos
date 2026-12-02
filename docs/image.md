@@ -36,3 +36,20 @@ Das Zufallspasswort steht auf dem Bildschirm, in `/root/mastiffos-zugang.txt` un
 ## Was noch fehlt
 Der Flasher für Mac und Windows und der Installer-Stick für Mini-PCs (siehe Idee „Installer“). Ein fertiges Image zum Herunterladen. Dafür braucht es einen Build-Rechner mit Internet; die Skripte hier ersetzen das.
 Nicht auf echter Hardware getestet: Ablauf und Dateien sind per Test geprüft, der Start auf Proxmox und Pi steht noch aus.
+
+## Flasher (Stufe 2, ab 0.49.0)
+
+Ordner `flasher/`. Nur Python 3 nötig.
+
+- **Mac:** `starten.command` doppelklicken (fragt nach dem Passwort) oder `sudo python3 flasher/mastiffos_flasher.py`.
+- **Windows:** `starten.bat` per Rechtsklick „Als Administrator ausführen“.
+- **Linux:** `sudo python3 flasher/mastiffos_flasher.py`.
+
+Der Assistent öffnet sich im Browser auf 127.0.0.1 (Token, nur lokal): Gerät → Einstellungen → Medium → Schreiben → Fertig.
+Angeboten werden nur wechselbare Medien, nie die Systemplatte. Vor dem Schreiben muss die Kennung (disk4, sdb, 3) getippt werden und wird unmittelbar vor dem Schreiben erneut geprüft.
+Das Image kommt aus der Raspberry-Pi-Liste (SHA-256 des entpackten Images wird beim Schreiben und beim Zurücklesen geprüft).
+MastiffOS selbst wird von GitHub geholt (Größe und SHA-256 aus `neueste.json`); die Signatur prüft der Pi beim ersten Start. Ohne Netz dient das mitgelieferte Paket.
+
+`python3 mastiffos_flasher.py --liste` zeigt nur die Medien. `--vorbereiten PFAD` bereitet eine schon beschriebene Boot-Partition vor.
+
+**Nicht an echter Hardware getestet:** Mac, Windows, echte SD-Karten, Pi-Start mit Debian Trixie (firstrun-Verfahren). Getestet sind Parser, Schreiben/Prüfen gegen Dateien, Vorbereitung und die Web-Schnittstelle.
