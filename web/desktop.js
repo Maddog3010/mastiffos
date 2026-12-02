@@ -320,6 +320,12 @@ function optikPanel() {
       h("div", { class: "sgt" }, "Icons"),
       h("div", { class: "seg3 seg4", role: "radiogroup", "aria-label": "Icon-Stil" }, O.ICONS.map(([key, text]) =>
         h("button", { class: "seg3b" + (now.icons === key ? " on" : ""), role: "radio", "aria-checked": String(now.icons === key), onclick: () => { O.set(null, null, key); build(); } }, text))),
+      h("div", { class: "sgt" }, "Größe"),
+      h("div", { class: "seg3 seg4", role: "radiogroup", "aria-label": "Größe der Oberfläche" }, [["", "Auto"], ["80", "Klein"], ["100", "Normal"], ["120", "Groß"]].map(([key, text]) => {
+        let cur = ""; try { cur = localStorage.getItem("basalt-skala") || ""; } catch { /* egal */ }
+        return h("button", { class: "seg3b" + (cur === key ? " on" : ""), role: "radio", "aria-checked": String(cur === key), onclick: () => {
+          try { key ? localStorage.setItem("basalt-skala", key) : localStorage.removeItem("basalt-skala"); } catch { /* egal */ }
+          location.reload(); } }, text); })),
       h("div", { class: "muted small optikhint" }, "Die Statusfarben (OK, Achtung, Fehler) ändern sich nie."));
   };
   build(); return box;

@@ -86,7 +86,13 @@ class Auth:
                 self._sessions = {k: v for k, v in self._sessions.items() if v[0] > now}
                 token = secrets.token_urlsafe(32)
                 self._sessions[token] = (now + SESSION_SECONDS, name, user["stand"])
-                return token
+            touch = getattr(self.users, "touch", None)
+            if touch:
+                try:
+                    touch(name)
+                except Exception:               # Anzeige, darf die Anmeldung nie verhindern
+                    pass
+            return token
 
     def check(self, token):
         """{"name", "rolle"} der Sitzung oder None. Änderungen am Konto melden ab."""

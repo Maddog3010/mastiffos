@@ -395,6 +395,32 @@ class PermissionTests(unittest.TestCase):
                 self.assertIn(response.status, (400, 403, 404), (route, path))
                 self.assertNotIn(b"inhalt", data if isinstance(data, bytes) else b"")
 
+    def test_benutzerverwaltung_046(self):
+        self.cookie = self.admin
+        self.post("/api/users/add", {"name": "ben", "passwort": PW, "rolle": "benutzer"})
+        d = self.get("/api/users/detail?name=anna")
+        self.assertEqual({r["name"]: r["recht"] for r in d["rechte"]}, {"Fotos": "schreiben", "Doku": "lesen", "Privat": ""})
+        self.assertTrue(d["zuletzt"]); self.assertTrue(d["erstellt"])
+        self.get("/api/users/detail?name=nobody", 404)
+        self.post("/api/users/profil", {"name": "anna", "anzeige": "Anna M.", "notiz": "Büro", "ablauf": "2099-12-31"})
+        self.assertEqual(self.get("/api/users/detail?name=anna")["anzeige"], "Anna M.")
+        self.post("/api/users/profil", {"name": "anna", "ablauf": "gestern"}, 400)
+        self.post("/api/users/rechte-kopieren", {"name": "ben", "von": "anna"})
+        self.assertEqual({r["name"]: r["recht"] for r in self.get("/api/users/detail?name=ben")["rechte"]}, {"Fotos": "schreiben", "Doku": "lesen", "Privat": ""})
+        self.post("/api/users/rechte-kopieren", {"name": "ben", "von": "ben"}, 400)
+        self.post("/api/users/rechte-kopieren", {"name": "ben", "von": "basalt"}, 404)
+        self.post("/api/users/abmelden", {"name": "anna"})
+        self.cookie = self.anna
+        self.get("/api/home", 401)
+        self.cookie = self.admin
+        self.post("/api/users/profil", {"name": "anna", "ablauf": "2000-01-01"})
+        self.signin("anna", PW, 401)
+        self.cookie = self.admin
+        self.assertTrue(self.get("/api/users")["benutzer"][1]["abgelaufen"])
+        self.signin("ben", PW)
+        self.get("/api/users/detail?name=anna", 403)
+        self.post("/api/users/profil", {"name": "anna"}, 403)
+
     def test_write_rights(self):
         upload = lambda folder: self.call("POST", "/api/upload?pfad=%s&name=n.txt" % quote(folder), raw=b"x")[0].status
         self.assertEqual(upload("Fotos"), 200)
@@ -478,3 +504,45 @@ class PermissionTests(unittest.TestCase):
         self.post("/api/users/add", {"name": "anna", "passwort": PW, "rolle": "benutzer"})
         self.signin("anna", PW)
         self.assertEqual(self.get("/api/home")["freigaben"], [])
+
+
+class Profil046(unittest.TestCase):
+    def setUp(self):
+        self.base, self.cfg = sandbox(self)
+        auth.set_password(os.path.join(self.cfg["state_dir"], "auth.json"), PASSWORD)
+        self.users = Users(self.cfg["state_dir"], self.cfg["run_dir"], lambda: None, taken=lambda n: False)
+        self.users.add("anna", PW, "benutzer")
+
+    def test_neues_konto_hat_erstellt_und_leeres_profil(self):
+        p = self.users.profile("anna")
+        self.assertTrue(p["erstellt"]); self.assertEqual((p["anzeige"], p["notiz"], p["ablauf"]), ("", "", ""))
+
+    def test_profil_setzen_und_loeschen(self):
+        self.users.set_profile("anna", " Anna M. ", "Büro", "2099-01-31")
+        p = self.users.profile("anna")
+        self.assertEqual((p["anzeige"], p["notiz"], p["ablauf"]), ("Anna M.", "Büro", "2099-01-31"))
+        self.users.set_profile("anna", "", "", "")
+        self.assertEqual(self.users.profile("anna")["ablauf"], "")
+
+    def test_ungueltige_werte(self):
+        for kw in ({"expiry": "morgen"}, {"expiry": "2027-13-40"}, {"display": "x" * 61}, {"note": "x" * 301}):
+            with self.assertRaises(FileError): self.users.set_profile("anna", **kw)
+        with self.assertRaises(FileError): self.users.set_profile("basalt", "x")
+        with self.assertRaises(FileError): self.users.set_profile("nobody", "x")
+
+    def test_abgelaufen_sperrt_anmeldung(self):
+        self.users.set_profile("anna", expiry="2000-01-01")
+        self.assertTrue(self.users.expired("anna")); self.assertFalse(self.users.get("anna")["aktiv"])
+        self.users.set_profile("anna", expiry="2099-01-01")
+        self.assertTrue(self.users.get("anna")["aktiv"])
+
+    def test_letzte_anmeldung_und_loeschen(self):
+        self.users.touch("anna", 1000); self.assertEqual(self.users.profile("anna")["zuletzt"], 1000)
+        self.users.touch("anna", 1030); self.assertEqual(self.users.profile("anna")["zuletzt"], 1000)
+        self.users.touch("anna", 1100); self.assertEqual(self.users.profile("anna")["zuletzt"], 1100)
+        self.users.remove("anna"); self.users.add("anna", PW, "benutzer")
+        self.assertIsNone(self.users.profile("anna")["zuletzt"])
+
+    def test_listing_hat_profil(self):
+        row = [r for r in self.users.listing() if r["name"] == "anna"][0]
+        self.assertIn("anzeige", row); self.assertFalse(row["abgelaufen"])

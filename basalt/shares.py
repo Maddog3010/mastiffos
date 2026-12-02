@@ -201,6 +201,21 @@ class Shares:
                 share["rechte"].pop(user, None)
             self._save(data)
 
+    def rights_of(self, user):
+        """{Freigabe: Recht} eines Benutzers."""
+        return {s["name"]: s["rechte"][user] for s in self.load()["freigaben"] if user in s["rechte"]}
+
+    def copy_rights(self, source, target):
+        """Alle Rechte von source auf target übertragen (bisherige Rechte von target werden ersetzt)."""
+        with self._lock:
+            data = self.load()
+            for share in data["freigaben"]:
+                if source in share["rechte"]:
+                    share["rechte"][target] = share["rechte"][source]
+                else:
+                    share["rechte"].pop(target, None)
+            self._save(data)
+
     def forget_user(self, user):
         """Damit ein neues Konto mit gleichem Namen nichts erbt."""
         with self._lock:

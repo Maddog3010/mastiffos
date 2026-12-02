@@ -434,6 +434,17 @@ class App:
         return {"benutzer": rows, "freigaben": shares["freigaben"], "uebernommen": shares["uebernommen"],
                 "fehler": shares["fehler"]}
 
+    def account_detail(self, name):
+        user = self.users.get(name)
+        if not user:
+            raise FileError("Benutzer nicht gefunden.", 404)
+        shares = self.shares.overview()["freigaben"]
+        rights = [{"name": s["name"], "aktiv": s["aktiv"],
+                   "recht": "schreiben" if user["rolle"] == "admin" else s["rechte"].get(name, "")} for s in shares]
+        events = [e for e in self.events.recent(None, 1000) if e.get("von") == name][:15]
+        return {"name": name, "rolle": user["rolle"], "aktiv": user["aktiv"], "haupt": name == MAIN,
+                "abgelaufen": self.users.expired(name), **self.users.profile(name), "rechte": rights, "ereignisse": events}
+
     def status(self):
         ready = self.store.available()
         history = list(self.monitor.history)
@@ -719,6 +730,8 @@ class Handler(BaseHTTPRequestHandler):
             self.json(app.home(access))
         elif path == "/api/users":
             self.json(app.accounts())
+        elif path == "/api/users/detail":
+            self.json(app.account_detail(query.get("name", "")))
         elif path == "/api/strom":
             self._stream()
         elif path == "/api/status":
@@ -1497,6 +1510,20 @@ class Handler(BaseHTTPRequestHandler):
                 self._confirm(access, self._text(data, "bestaetigung"))
             app.users.set_password(name, self._text(data, "passwort"))
             self.audit("Passwort von „%s“ neu gesetzt" % name, user=access.name)
+        elif path == "/api/users/profil":
+            app.users.set_profile(name, data.get("anzeige"), data.get("notiz"), data.get("ablauf"))
+            self.audit("Profil von „%s“ geändert%s" % (name, ", Ablauf: " + data["ablauf"] if data.get("ablauf") else ""), user=access.name)
+        elif path == "/api/users/abmelden":
+            app.users.update(name)
+            self.audit("Benutzer „%s“ überall abgemeldet" % name, user=access.name)
+        elif path == "/api/users/rechte-kopieren":
+            source = app.users.get(self._text(data, "von"))
+            if not source or source["rolle"] != USER or target["rolle"] != USER:
+                raise FileError("Rechte gibt es nur für normale Benutzer.", 404)
+            if source["name"] == name:
+                raise FileError("Quelle und Ziel sind gleich.")
+            app.shares.copy_rights(source["name"], name)
+            self.audit("Rechte von „%s“ auf „%s“ übertragen" % (source["name"], name), user=access.name)
         elif path == "/api/users/remove":
             app.users.remove(name)
             app.shares.forget_user(name)

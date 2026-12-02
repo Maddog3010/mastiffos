@@ -5,6 +5,7 @@ benutzer.json. Passwörter für Samba werden nur über ein Verzeichnis im
 Arbeitsspeicher (run_dir) an den root-Dienst übergeben und dort sofort gelöscht.
 """
 import copy
+import datetime
 import grp
 import json
 import os
@@ -72,6 +73,8 @@ class Users:
     def __init__(self, state_dir, run_dir=None, changed=lambda: None, taken=system_name_taken):
         self.main_file = os.path.join(state_dir, "auth.json")
         self.file = os.path.join(state_dir, "benutzer.json")
+        self.info_file = os.path.join(state_dir, "benutzer-info.json")
+        self._info_cache = (None, {})
         self.run_dir = run_dir
         self.changed = changed             # stößt den root-Dienst an
         self.taken = taken
@@ -105,13 +108,109 @@ class Users:
             except (OSError, ValueError, KeyError, TypeError):
                 return None
         entry = self.load()["benutzer"].get(name) if isinstance(name, str) else None
-        return dict(entry, name=name) if entry else None
+        if not entry:
+            return None
+        entry = dict(entry, name=name)
+        if self.expired(name):
+            entry["aktiv"] = False
+        return entry
 
     def listing(self):
-        rows = [{"name": MAIN, "rolle": ADMIN, "aktiv": True, "haupt": True}]
+        rows = [dict({"name": MAIN, "rolle": ADMIN, "aktiv": True, "haupt": True, "abgelaufen": False}, **self.profile(MAIN))]
         for name, item in sorted(self.load()["benutzer"].items()):
-            rows.append({"name": name, "rolle": item["rolle"], "aktiv": item["aktiv"], "haupt": False})
+            rows.append(dict({"name": name, "rolle": item["rolle"], "aktiv": item["aktiv"], "haupt": False,
+                              "abgelaufen": self.expired(name)}, **self.profile(name)))
         return rows
+
+    # ---- Profil (Anzeigename, Notiz, Ablauf, letzte Anmeldung) ---------
+    def _info(self):
+        """Eigene Datei ohne Versionszähler: Profiländerungen betreffen den root-Dienst nicht."""
+        try:
+            stamp = os.stat(self.info_file).st_mtime_ns
+        except OSError:
+            return {}
+        if self._info_cache[0] == stamp:
+            return self._info_cache[1]
+        try:
+            with open(self.info_file, encoding="utf-8") as handle:
+                raw = json.load(handle)
+        except (OSError, ValueError):
+            raw = {}
+        data = {}
+        if isinstance(raw, dict):
+            for name, item in raw.items():
+                if isinstance(item, dict) and (name == MAIN or valid_name(name)):
+                    data[name] = {k: item[k] for k in ("anzeige", "notiz", "ablauf") if isinstance(item.get(k), str)}
+                    for k in ("zuletzt", "erstellt"):
+                        if isinstance(item.get(k), int) and not isinstance(item.get(k), bool):
+                            data[name][k] = item[k]
+        self._info_cache = (stamp, data)
+        return data
+
+    def _write_info(self, data):
+        tmp = self.info_file + ".neu"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        os.replace(tmp, self.info_file)
+
+    def profile(self, name):
+        item = self._info().get(name, {})
+        return {"anzeige": item.get("anzeige", ""), "notiz": item.get("notiz", ""), "ablauf": item.get("ablauf", ""),
+                "zuletzt": item.get("zuletzt"), "erstellt": item.get("erstellt")}
+
+    def expired(self, name, today=None):
+        day = self._info().get(name, {}).get("ablauf")
+        if not day or name == MAIN:
+            return False
+        return day < (today or datetime.date.today().isoformat())
+
+    def set_profile(self, name, display=None, note=None, expiry=None):
+        if name == MAIN:
+            raise FileError("Der Hauptadministrator lässt sich nicht ändern.", 403)
+        if display is not None and (not isinstance(display, str) or len(display.strip()) > 60 or any(ord(c) < 32 for c in display)):
+            raise FileError("Der Anzeigename darf höchstens 60 Zeichen haben.")
+        if note is not None and (not isinstance(note, str) or len(note) > 300 or any(ord(c) < 32 and c not in "\n" for c in note)):
+            raise FileError("Die Notiz darf höchstens 300 Zeichen haben.")
+        if expiry:
+            try:
+                if not isinstance(expiry, str) or len(expiry) != 10:
+                    raise ValueError
+                datetime.date.fromisoformat(expiry)
+            except ValueError:
+                raise FileError("Ablaufdatum: Jahr-Monat-Tag, zum Beispiel 2027-06-30.") from None
+        with self._lock:
+            if name not in self._load()["benutzer"]:
+                raise FileError("Benutzer nicht gefunden.", 404)
+            data = copy.deepcopy(self._info())
+            item = data.setdefault(name, {})
+            for key, value in (("anzeige", display.strip() if isinstance(display, str) else None), ("notiz", note), ("ablauf", expiry)):
+                if value is None:
+                    continue
+                if value:
+                    item[key] = value
+                else:
+                    item.pop(key, None)
+            self._write_info(data)
+
+    def touch(self, name, now=None):
+        """Merkt sich die letzte Anmeldung (höchstens einmal je Minute geschrieben)."""
+        now = int(now or time.time())
+        with self._lock:
+            data = copy.deepcopy(self._info())
+            item = data.setdefault(name, {})
+            if now - item.get("zuletzt", 0) < 60:
+                return
+            item["zuletzt"] = now
+            try:
+                self._write_info(data)
+            except OSError:
+                pass
+
+    def _forget_info(self, name):
+        data = copy.deepcopy(self._info())
+        if data.pop(name, None) is not None:
+            self._write_info(data)
 
     # ---- Ändern -------------------------------------------------------
     def _open(self):
@@ -181,6 +280,12 @@ class Users:
             previous = copy.deepcopy(data)
             data["benutzer"][name] = dict(self._secret(password), rolle=role, aktiv=True)
             self._save_with_password(data, previous, name, password)
+            info = copy.deepcopy(self._info())
+            info[name] = {"erstellt": int(time.time())}       # ein neues Konto erbt kein altes Profil
+            try:
+                self._write_info(info)
+            except OSError:
+                pass
 
     def update(self, name, role=None, active=None):
         if role is not None and role not in ROLES:
@@ -219,4 +324,8 @@ class Users:
             self._entry(data, name)
             del data["benutzer"][name]
             self._save(data)
+            try:
+                self._forget_info(name)
+            except OSError:
+                pass
             self.changed()

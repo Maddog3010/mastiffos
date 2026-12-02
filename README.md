@@ -509,6 +509,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | **0.43.1** ✅ | Handy: Übersicht mit angepasstem Layout war breiter als der Bildschirm (Leiste unten abgeschnitten) – behoben |
 | **0.45.0** ✅ | Optik: Stil „Strom & Wärme“ (Türkis, runde Fenster, Roboto) mit 16 Illustrationen für die Bereiche, wählbar im Optik-Menü |
 | **0.45.1** ✅ | Handy: Fotos-Kopfzeile in zwei Spalten, Segmente als ein Element; Auswahlleiste in Dateien über der Tab-Leiste, nichts mehr abgeschnitten. |
+| **0.46.0** ✅ | Benutzerverwaltung: Suche, Filter, Mehrfachauswahl, Detailansicht je Benutzer (Profil, Ablaufdatum, Rechte je Ordner, Rechte kopieren, überall abmelden, Aktivität, letzte Anmeldung). iPad: Oberfläche standardmäßig kompakter (87,5 %), „Größe“ im Optik-Menü. |
 | **0.44.0** ✅ | Optik: Icon-Stile „Kräftig“ und „Voll, farbig“ (ohne Farbkästchen) im Optik-Menü wählbar |
 | **0.43.2** ✅ | iPhone: Eingabefelder mind. 16 px, damit Safari beim Anmelden nicht die ganze Seite vergrößert (rechts abgeschnitten) |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
