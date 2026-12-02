@@ -157,7 +157,7 @@ select.field { cursor: pointer; font: inherit; color: var(--text); } select.fiel
 .form .kv { align-items: center; }
 .part { border-top: 1px solid var(--line); padding-top: var(--s2); }
 .notes { display: flex; flex-wrap: wrap; gap: var(--s2); flex: none; }
-.notes > .banner { flex: 1 1 22.5rem; min-width: 0; }
+.notes > .banner { flex: 1 1 22.5rem; min-width: 0; } .notes > .hintbox { flex: 1 1 100%; }
 .banner { border: 1px solid var(--warn-line); background: var(--warn-bg); border-radius: var(--r-md); padding: var(--s2) 0.875rem; display: flex; gap: var(--s3); align-items: center; color: var(--warn-text); font-size: var(--fs-sm); }
 .banner.bad { border-color: var(--bad-line); background: var(--bad-bg); color: var(--bad); }
 .banner.good { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok-text); }
@@ -224,6 +224,22 @@ table.nowrap td, table.nowrap th, table.nowrap .name { white-space: nowrap; over
 .qr { width: min(16.25rem, 70vw); height: auto; image-rendering: pixelated; border-radius: var(--r-sm); position: static; }
 .code { font-size: var(--fs-xl); font-weight: 700; letter-spacing: 0.1875rem; }
 
+/* Status-Punkte und Hinweis-Streifen (0.40) */
+.sdot { display: inline-flex; align-items: center; gap: 0.375rem; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); white-space: nowrap; }
+.sdot i { width: 0.5625rem; height: 0.5625rem; border-radius: 50%; background: var(--gray); flex: none; }
+.sdot.ok { color: var(--ok); } .sdot.ok i { background: var(--ok); } .sdot.warn { color: var(--warn); } .sdot.warn i { background: var(--warn); }
+.sdot.bad { color: var(--bad); } .sdot.bad i { background: var(--bad); } .sdot.info { color: var(--info); } .sdot.info i { background: var(--info); }
+.cardright { display: inline-flex; align-items: center; gap: var(--s3); }
+.hintbox { border: 1px solid var(--line); background: var(--card); border-radius: var(--r-md); font-size: var(--fs-sm); }
+.hintbox.warn { border-color: var(--warn-line); }
+.hintbox > summary { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0.875rem; cursor: pointer; list-style: none; min-height: var(--h-md); }
+.hintbox > summary::-webkit-details-marker { display: none; } .hintbox > summary::after { content: "▾"; margin-left: auto; color: var(--muted); }
+.hintbox[open] > summary::after { content: "▴"; }
+.hints { list-style: none; border-top: 1px solid var(--line); }
+.hint { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s3); justify-content: space-between; align-items: center; padding: var(--s2) 0.875rem; border-top: 1px solid var(--fine); } .hint:first-child { border-top: 0; }
+.hintmain { flex: 1 1 14rem; min-width: 0; } .hinttitle { font-weight: 600; } .hint.wichtig .hinttitle { color: var(--warn); }
+.hintbtn { display: flex; gap: var(--s2); flex-wrap: wrap; } .hintbtn a.btn { color: var(--text); }
+.why summary { cursor: pointer; color: var(--muted); font-size: var(--fs-xs); width: fit-content; } .why p { margin-top: var(--s1); }
 /* ---------- 6. Seiten ---------- */
 /* Übersicht, Gesundheit, Platten, Zeitreise, Geräte */
 .ring { width: 6rem; height: 6rem; flex: none; } .ring.big { width: 8.75rem; height: 8.75rem; }

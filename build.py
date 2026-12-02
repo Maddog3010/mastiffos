@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neue Optik-Auswahl: Hell, Dunkel oder wie das Gerät, dazu fünf Akzentfarben (Startmenü → Optik, in der Handy-Ansicht unter „Mehr“)",
-         "Alle Farben laufen über Variablen und folgen der Wahl, auch Diagramme und Symbole; Statusfarben bleiben fest",
-         "Besserer Kontrast (mindestens 4,5:1, per Test geprüft), deutlicherer Fokusrahmen, „reduzierte Bewegung“ wird beachtet"]
+NOTES = ["Ruhigere Meldungen: Nur Kritisches (z. B. Datenträger fehlt) bleibt ein großer Kasten, alles andere ist ein aufklappbarer Streifen",
+         "Glocke als Meldungs-Center: Hinweise nach Wichtigkeit, mit Knopf zur Lösung, „Warum?“, „Erledigt“ und „Später“ (24 Stunden)",
+         "Status-Punkte mit Wort bei Tailscale, WireGuard, Dateiprüfung und Speicher"]
 
 
 def keep(info):
