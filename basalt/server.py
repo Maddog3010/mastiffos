@@ -54,6 +54,7 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/skala.js": ("skala.js", "text/javascript; charset=utf-8"),
           "/optik.js": ("optik.js", "text/javascript; charset=utf-8"),
           "/hinweise.js": ("hinweise.js", "text/javascript; charset=utf-8"),
+          "/widgets.js": ("widgets.js", "text/javascript; charset=utf-8"),
           "/desktop.js": ("desktop.js", "text/javascript; charset=utf-8"),
           "/icon.png": ("icon.png", "image/png"),
           "/logo.png": ("logo.png", "image/png")}
