@@ -179,6 +179,31 @@ def finde_image(daten, name=OS_NAME):
     return info
 
 
+def finde_installer(quelle):
+    """x86-Installer-Stick: installer.json und mastiffos-installer.iso aus dem GitHub-Release."""
+    quelle = quelle.rstrip("/") + "/"
+    try:
+        info = json.loads(hole(quelle + "installer.json", 65536).decode("utf-8"))
+        if info["produkt"] != "mastiffos-installer" or info["format"] != 1 or not SHA.fullmatch(info["sha256"]):
+            raise ValueError
+        size = int(info["groesse"])
+        if not 0 < size <= 4 * 1024 ** 3:
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise Fehler("Die Installer-Beschreibung auf GitHub fehlt oder ist fehlerhaft.") from None
+    return {"url": quelle + "mastiffos-installer.iso", "extract_size": size, "extract_sha256": info["sha256"], "download_size": size,
+            "version": info.get("version", ""), "name": "MastiffOS-Installer"}
+
+
+def datei_info(pfad):
+    summe, groesse = hashlib.sha256(), 0
+    with open(pfad, "rb") as handle:
+        for block in iter(lambda: handle.read(BLOCK), b""):
+            summe.update(block)
+            groesse += len(block)
+    return {"url": None, "extract_size": groesse, "extract_sha256": summe.hexdigest(), "download_size": groesse, "name": os.path.basename(pfad)}
+
+
 def hole(url, limit=64 * 1024 * 1024, seconds=60):
     if not url.startswith("https://"):
         raise Fehler("Nur https-Adressen sind erlaubt.")
@@ -285,6 +310,31 @@ def schreibe_image(xz, gerät, erwartet_sha, groesse, fortschritt, abbruch):
     return summe.hexdigest()
 
 
+def schreibe_roh(datei, gerät, erwartet_sha, groesse, fortschritt, abbruch):
+    """Kopiert eine ISO-Datei unverändert auf das Gerät. Der SHA-256 der gelesenen Datei muss erwartet_sha sein."""
+    summe, geschrieben = hashlib.sha256(), 0
+    try:
+        with open(datei, "rb") as quelle, open(gerät, "r+b" if os.path.exists(gerät) else "wb", buffering=0) as ziel:
+            while True:
+                if abbruch():
+                    raise Abbruch()
+                block = quelle.read(BLOCK)
+                if not block:
+                    break
+                summe.update(block)
+                ziel.write(block)
+                geschrieben += len(block)
+                fortschritt(geschrieben, groesse)
+            try:
+                os.fsync(ziel.fileno())
+            except OSError:
+                pass
+    except PermissionError:
+        raise Fehler("Keine Berechtigung für das Medium. Den Flasher mit Administratorrechten starten.") from None
+    if geschrieben != groesse or summe.hexdigest() != erwartet_sha:
+        raise Fehler("Die Installer-Datei ist beschädigt oder unvollständig. Bitte neu laden.")
+
+
 def pruefe_medium(gerät, groesse, erwartet_sha, fortschritt, abbruch):
     """Liest das Geschriebene zurück und vergleicht den SHA-256."""
     summe, gelesen = hashlib.sha256(), 0
@@ -389,6 +439,12 @@ class Plattform:
             finally:
                 os.unlink(skript.name)
 
+    def auswerfen(self, m):
+        if self.system == "Darwin":
+            self.run(["diskutil", "eject", "/dev/" + m["id"]])
+        elif self.system == "Linux":
+            self.run(["sync"])
+
     def boot_finden(self, m, sekunden=40):
         """Hängt die Boot-Partition ein und gibt (Ordner, Aufräumfunktion) zurück."""
         ende = time.time() + sekunden
@@ -465,16 +521,21 @@ class Auftrag:
     def abbrechen(self):
         self._abbruch.set()
 
-    def starten(self, ziel_id, bestaetigung, einstellungen, offline=False, synchron=False):
+    def starten(self, ziel_id, bestaetigung, einstellungen, offline=False, synchron=False, typ="pi", iso=None):
         if not self.admin():
             raise Fehler("Zum Schreiben braucht der Flasher Administratorrechte (Mac/Linux: mit sudo starten, Windows: als Administrator).")
         if self.zustand["laeuft"]:
             raise Fehler("Es läuft schon ein Vorgang.")
         if bestaetigung.strip() != ziel_id:
             raise Fehler("Die Bestätigung stimmt nicht. Bitte die Kennung des Mediums genau eintippen.")
+        if typ not in ("pi", "x86"):
+            raise Fehler("Unbekannter Gerätetyp.")
+        if iso and (typ != "x86" or not os.path.isfile(iso)):
+            raise Fehler("Die ISO-Datei wurde nicht gefunden.")
         cfg = karte.pruefen(dict(einstellungen, offline=bool(offline)))       # wirft karte.Fehler
+        cfg["typ"], cfg["iso"] = typ, iso
         self._abbruch.clear()
-        self._set(phase="start", text="Start …", prozent=0, fehler=None, fertig=False, laeuft=True)
+        self._set(x86=(typ == "x86"), phase="start", text="Start …", prozent=0, fehler=None, fertig=False, laeuft=True)
         if synchron:
             self._lauf(ziel_id, cfg)
         else:
@@ -484,7 +545,7 @@ class Auftrag:
     def _lauf(self, ziel_id, cfg):
         try:
             self._arbeit(ziel_id, cfg)
-            self._set(phase="fertig", text="Fertig. Karte auswerfen und in den Raspberry Pi stecken.", prozent=100, fertig=True)
+            self._set(phase="fertig", prozent=100, fertig=True, text="Fertig. Medium auswerfen und in den Rechner stecken." if self.zustand.get("x86") else "Fertig. Karte auswerfen und in den Raspberry Pi stecken.")
         except Abbruch:
             self._set(fehler="Abgebrochen. Das Medium ist jetzt unbrauchbar und muss neu beschrieben werden.", phase="abgebrochen")
         except (Fehler, karte.Fehler) as fehler:
@@ -501,19 +562,30 @@ class Auftrag:
 
     def _arbeit(self, ziel_id, cfg):
         abbruch = self._abbruch.is_set
-        self._set(phase="liste", text="Imageliste von Raspberry Pi laden …")
-        image = finde_image(json.loads(hole(self.os_liste, 16 * 1024 * 1024).decode("utf-8")))
-        benoetigt = image["extract_size"] + MIN_RESERVE
+        x86 = cfg.get("typ") == "x86"
+        if x86 and cfg.get("iso"):
+            self._set(phase="liste", text="Installer-Datei prüfen …")
+            image = datei_info(cfg["iso"])
+        elif x86:
+            self._set(phase="liste", text="Installer-Beschreibung von GitHub laden …")
+            image = finde_installer(cfg.get("quelle") or self.quelle)
+        else:
+            self._set(phase="liste", text="Imageliste von Raspberry Pi laden …")
+            image = finde_image(json.loads(hole(self.os_liste, 16 * 1024 * 1024).decode("utf-8")))
+        benoetigt = image["extract_size"] + (MIN_RESERVE if not x86 else 0)
         m = next((x for x in self.geraete() if x["id"] == ziel_id), None)
         if not m:
             raise Fehler("Das Medium wurde nicht mehr gefunden. Bitte neu auswählen.")
         grund = ungeeignet(m, benoetigt)
         if grund:
             raise Fehler("Dieses Medium darf nicht beschrieben werden: %s." % grund)
-        xz = os.path.join(self.cache, os.path.basename(image["url"].split("?")[0]))
-        lade_datei(image["url"], xz, image["download_size"], self._fortschritt("download", "Raspberry Pi OS laden", 0, 30), abbruch)
+        if image["url"]:
+            xz = os.path.join(self.cache, os.path.basename(image["url"].split("?")[0]))
+            lade_datei(image["url"], xz, image["download_size"], self._fortschritt("download", "Image laden", 0, 30), abbruch)
+        else:
+            xz = cfg["iso"]
         sh = None
-        if not cfg["offline"]:
+        if not cfg["offline"] and not x86:
             self._set(phase="mastiffos", text="Neueste MastiffOS-Version von GitHub holen …", prozent=30)
             tmp = os.path.join(self.cache, "mastiffos.sh")
             try:
@@ -528,8 +600,17 @@ class Auftrag:
             raise Fehler("Das Medium hat sich verändert. Es wird nichts geschrieben.")
         self._set(phase="formatieren", text="Medium freigeben …", prozent=32)
         self.plattform.freigeben(m)
-        schreibe_image(xz, m["pfad"], image["extract_sha256"], image["extract_size"], self._fortschritt("schreiben", "Image schreiben", 33, 70), abbruch)
-        pruefe_medium(m["pfad"], image["extract_size"], image["extract_sha256"], self._fortschritt("pruefen", "Geschriebenes prüfen", 70, 90), abbruch)
+        if x86:
+            schreibe_roh(xz, m["pfad"], image["extract_sha256"], image["extract_size"], self._fortschritt("schreiben", "Installer schreiben", 33, 70), abbruch)
+        else:
+            schreibe_image(xz, m["pfad"], image["extract_sha256"], image["extract_size"], self._fortschritt("schreiben", "Image schreiben", 33, 70), abbruch)
+        pruefe_medium(m["pfad"], image["extract_size"], image["extract_sha256"], self._fortschritt("pruefen", "Geschriebenes prüfen", 70, 100 if x86 else 90), abbruch)
+        if x86:
+            try:
+                self.plattform.auswerfen(m)
+            except (Fehler, AttributeError):
+                pass
+            return
         self._set(phase="vorbereiten", text="Einstellungen auf die Karte legen …", prozent=91)
         boot, aufraeumen = self.plattform.boot_finden(m)
         try:
@@ -613,7 +694,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 karte.pruefen(daten.get("einstellungen") or {})
                 self._senden(200, {"ok": True})
             elif pfad == "/api/start":
-                self.server.auftrag.starten(str(daten.get("ziel", "")), str(daten.get("bestaetigung", "")), daten.get("einstellungen") or {}, daten.get("offline") is True)
+                self.server.auftrag.starten(str(daten.get("ziel", "")), str(daten.get("bestaetigung", "")), daten.get("einstellungen") or {}, daten.get("offline") is True,
+                                          typ=str(daten.get("typ", "pi")), iso=(str(daten["iso"]) if daten.get("iso") else None))
                 self._senden(200, {"ok": True})
             elif pfad == "/api/abbruch":
                 self.server.auftrag.abbrechen()

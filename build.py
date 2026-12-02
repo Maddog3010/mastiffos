@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Installation: Flasher-Programm für Mac, Windows und Linux schreibt Raspberry Pi OS auf SD-Karte oder USB-Stick und bereitet sie für MastiffOS vor (Gerät, Einstellungen, sicheres Medium mit Bestätigung, Schreiben, Prüfen)"]
+NOTES = ["Installation: Installer-Stick für PC und Mini-PC (x86): Debian-Installer mit MastiffOS, Laufwerk wird nie vorbelegt; Flasher schreibt ihn auf einen Stick"]
 
 
 def keep(info):

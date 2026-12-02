@@ -28,8 +28,8 @@ ol{padding-left:20px}
 <div id="adm" class="warn hide">Ohne Administratorrechte kann nichts geschrieben werden. Mac/Linux: Flasher mit <b>sudo</b> starten. Windows: Eingabeaufforderung <b>als Administrator</b>.</div>
 
 <section id="p1" class="card"><h2>1 · Gerät</h2>
-<label>Gerät</label><select id="geraet"><option>Raspberry Pi 3, 4, 5 (Raspberry Pi OS Lite 64-bit)</option></select>
-<p class="sub">Weitere Geräte folgen später.</p>
+<label>Gerät</label><select id="geraet"><option value="pi">Raspberry Pi 3, 4, 5 (SD-Karte oder USB-Stick)</option><option value="x86">PC / Mini-PC (x86): Installer-Stick</option></select>
+<p class="sub" id="hinw">Der Installer-Stick installiert Debian mit MastiffOS auf der Festplatte des PCs. Der Installer fragt dort nach dem Laufwerk und verlangt vor dem Löschen eine Bestätigung.</p>
 <div class="row"><span></span><button id="w1">Weiter</button></div></section>
 
 <section id="p2" class="card hide"><h2>2 · Einstellungen</h2>
@@ -46,13 +46,14 @@ ol{padding-left:20px}
 <div class="warn">Alle Daten auf dem gewählten Medium werden gelöscht. Es werden nur wechselbare Medien angeboten, nie die Systemplatte.</div>
 <div id="liste"></div><div id="e3" class="err hide"></div>
 <label>Zur Bestätigung die Kennung des Mediums eintippen</label><input id="bestaet" autocapitalize="none" autocomplete="off" placeholder="z. B. disk4, sdb oder 3">
-<div class="row"><button class="sec" data-z="2">Zurück</button><span><button class="sec" id="neu">Neu suchen</button> <button id="w3" disabled>Schreiben</button></span></div></section>
+<div class="row"><button class="sec" id="zur3">Zurück</button><span><button class="sec" id="neu">Neu suchen</button> <button id="w3" disabled>Schreiben</button></span></div></section>
 
 <section id="p4" class="card hide"><h2>4 · Schreiben</h2><p id="txt">…</p><div class="bar"><div id="bal"></div></div>
 <div id="e4" class="err hide"></div><div class="row"><button class="sec" id="abb">Abbrechen</button><span></span></div></section>
 
 <section id="p5" class="card hide"><h2>5 · Fertig</h2><p class="ok">Die Karte ist bereit.</p>
-<ol><li>Karte sicher auswerfen und in den Raspberry Pi stecken.</li><li>Netzwerkkabel anschließen (oder WLAN ist schon eingestellt) und Strom einstecken.</li>
+<ol id="ende2" style="display:none"><li>Medium auswerfen, in den PC stecken und im Startmenü (meist F12, F10 oder Esc) vom USB-Stick starten.</li><li>Im Installer Sprache, Benutzer und das <b>Ziel-Laufwerk</b> wählen. Dieses Laufwerk wird gelöscht.</li><li>Nach dem Neustart zeigt die Anmeldung Adresse und Passwort von MastiffOS.</li></ol>
+<ol id="ende"><li>Karte sicher auswerfen und in den Raspberry Pi stecken.</li><li>Netzwerkkabel anschließen (oder WLAN ist schon eingestellt) und Strom einstecken.</li>
 <li>Nach einigen Minuten im Browser <b id="url">http://mastiffos.local</b> öffnen und den Einrichtungsassistenten durchlaufen.</li></ol></section>
 </main>
 <script>
@@ -65,7 +66,8 @@ function cfg(){var c={name:$("name").value.trim(),zeitzone:$("zeitzone").value.t
  if($("ssid").value){c.wlan={ssid:$("ssid").value,passwort:$("wpw").value,land:$("land").value.trim().toUpperCase()}}return c}
 function gb(n){return (n/1e9).toFixed(1).replace(".",",")+" GB"}
 function fehler(id,t){var e=$(id);e.textContent=t||"";e.classList.toggle("hide",!t)}
-$("w1").onclick=function(){zeige(2)};
+$("w1").onclick=function(){if($("geraet").value==="x86"){zeige(3);suche()}else zeige(2)};
+$("zur3").onclick=function(){zeige($("geraet").value==="x86"?1:2)};
 document.querySelectorAll("[data-z]").forEach(function(b){b.onclick=function(){zeige(+b.dataset.z)}});
 $("w2").onclick=function(){fehler("e2");api("/api/pruefen",{einstellungen:cfg()}).then(function(){zeige(3);suche()}).catch(function(e){fehler("e2",e.message)})};
 function suche(){sel=null;$("w3").disabled=true;fehler("e3");$("liste").textContent="Suche …";
@@ -78,11 +80,11 @@ function suche(){sel=null;$("w3").disabled=true;fehler("e3");$("liste").textCont
    l.appendChild(d)})}).catch(function(e){fehler("e3",e.message)})}
 function pruefe(){$("w3").disabled=!(sel&&$("bestaet").value.trim()===sel)}
 $("bestaet").oninput=pruefe;$("neu").onclick=suche;
-$("w3").onclick=function(){fehler("e3");api("/api/start",{ziel:sel,bestaetigung:$("bestaet").value.trim(),einstellungen:cfg(),offline:$("offline").checked})
+$("w3").onclick=function(){fehler("e3");api("/api/start",{ziel:sel,bestaetigung:$("bestaet").value.trim(),einstellungen:$("geraet").value==="x86"?{}:cfg(),offline:$("offline").checked,typ:$("geraet").value})
  .then(function(){zeige(4);fehler("e4");timer=setInterval(poll,1000)}).catch(function(e){fehler("e3",e.message)})};
 function poll(){api("/api/status").then(function(s){$("txt").textContent=s.text;$("bal").style.width=s.prozent+"%";
  if(s.fehler){clearInterval(timer);fehler("e4",s.fehler)}
- if(s.fertig){clearInterval(timer);$("url").textContent="http://"+($("name").value||"mastiffos")+".local";zeige(5)}})}
+ if(s.fertig){clearInterval(timer);$("ende").style.display=$("geraet").value==="x86"?"none":"";$("ende2").style.display=$("geraet").value==="x86"?"":"none";$("url").textContent="http://"+($("name").value||"mastiffos")+".local:8080";zeige(5)}})}
 $("abb").onclick=function(){api("/api/abbruch",{})};
 api("/api/info").then(function(i){if(!i.admin)$("adm").classList.remove("hide")});
 </script></body></html>

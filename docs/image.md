@@ -53,3 +53,13 @@ MastiffOS selbst wird von GitHub geholt (Größe und SHA-256 aus `neueste.json`)
 `python3 mastiffos_flasher.py --liste` zeigt nur die Medien. `--vorbereiten PFAD` bereitet eine schon beschriebene Boot-Partition vor.
 
 **Nicht an echter Hardware getestet:** Mac, Windows, echte SD-Karten, Pi-Start mit Debian Trixie (firstrun-Verfahren). Getestet sind Parser, Schreiben/Prüfen gegen Dateien, Vorbereitung und die Web-Schnittstelle.
+
+## Installer-Stick für PC / Mini-PC (Stufe 3, ab 0.50.0)
+
+1. **ISO bauen** (Linux mit `xorriso curl python3`): `bash image/stick-bauen.sh --ziel stick`. Lädt das aktuelle Debian-netinst (SHA-256 geprüft), baut ein Preseed in den initrd ein (reines Python, `image/stick.py`) und legt MastiffOS unter `/mastiffos` auf das Image. Ergebnis: `mastiffos-installer.iso` und `installer.json`.
+2. **Veröffentlichen:** beide Dateien als Assets an das GitHub-Release hängen. Der Flasher lädt sie unter „PC / Mini-PC (x86)“ (Größe und SHA-256 aus `installer.json`). Alternativ `--iso`-Datei lokal (API: `iso`).
+3. **Stick** mit dem Flasher oder `dd` beschreiben, am PC vom Stick starten.
+
+Sicherheit: Das Preseed beantwortet nur Sprache, Tastatur, Zeitzone, Rechnername und Paketauswahl. **Laufwerk, Partitionierung, Benutzer und Passwort sind nie vorbelegt**; der Installer fragt und verlangt vor dem Löschen eine Bestätigung (per Test abgesichert). Nach der Installation holt der erste Start die neueste signierte Version von GitHub (Rückfall: mitgelieferte Version auf dem Stick).
+
+**Nicht getestet:** das Bauen der ISO (xorriso fehlt in meiner Umgebung), Start per BIOS und UEFI, die Debian-Installation selbst, `late_command` auf echter Hardware. Das Preseed-Verfahren (Datei im initrd, `-boot_image any replay`) ist das dokumentierte Standardverfahren, aber hier nicht ausgeführt. Der md5sum-Eintrag im Image ist nach dem Umbau veraltet.

@@ -184,3 +184,35 @@ class Web(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class X86(unittest.TestCase):
+    def test_roh_und_datei_info(self):
+        tmp = tempfile.mkdtemp(); raw = os.urandom(9 * 1024 * 1024 + 7)
+        iso = os.path.join(tmp, "a.iso"); open(iso, "wb").write(raw); dev = os.path.join(tmp, "dev"); open(dev, "wb").close()
+        i = f.datei_info(iso); self.assertEqual(i["extract_size"], len(raw))
+        f.schreibe_roh(iso, dev, i["extract_sha256"], len(raw), lambda a, b: None, lambda: False)
+        self.assertEqual(open(dev, "rb").read(), raw)
+        with self.assertRaises(f.Fehler): f.schreibe_roh(iso, dev, "0" * 64, len(raw), lambda a, b: None, lambda: False)
+        with self.assertRaises(f.Abbruch): f.schreibe_roh(iso, dev, i["extract_sha256"], len(raw), lambda a, b: None, lambda: True)
+
+    def test_installer_json(self):
+        orig = f.hole
+        try:
+            f.hole = lambda url, *a, **k: json.dumps({"produkt": "mastiffos-installer", "format": 1, "version": "0.50.0", "groesse": 5, "sha256": "b" * 64}).encode()
+            i = f.finde_installer("https://x/y"); self.assertTrue(i["url"].endswith("/mastiffos-installer.iso")); self.assertEqual(i["extract_size"], 5)
+            f.hole = lambda url, *a, **k: b'{"produkt": "anders"}'
+            with self.assertRaises(f.Fehler): f.finde_installer("https://x/y")
+        finally:
+            f.hole = orig
+
+    def test_auftrag_iso(self):
+        tmp = tempfile.mkdtemp(); raw = os.urandom(200000); iso = os.path.join(tmp, "i.iso"); open(iso, "wb").write(raw)
+        dev = os.path.join(tmp, "dev"); open(dev, "wb").close()
+        m = f.medium("fake1", dev, "Fake", 10 * GB, "usb", True)
+        plat = type("P", (), {"freigeben": lambda s, m: None, "auswerfen": lambda s, m: None})()
+        a = f.Auftrag(plat, tmp, geraete=lambda: [m, SYS], admin=lambda: True)
+        with self.assertRaises(f.Fehler): a.starten("fake1", "fake1", {}, typ="pi", iso=iso)
+        a.starten("fake1", "fake1", {}, typ="x86", iso=iso, synchron=True)
+        s = a.status(); self.assertTrue(s["fertig"], s); self.assertIn("Medium", s["text"]); self.assertEqual(open(dev, "rb").read(), raw)
+        a.starten("sda", "sda", {}, typ="x86", iso=iso, synchron=True); self.assertIn("nicht beschrieben", a.status()["fehler"])
