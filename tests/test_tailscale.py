@@ -165,3 +165,106 @@ class TunTests(unittest.TestCase):
         with open(self.app.cfg["container_file"], "w") as handle:
             handle.write("<script>")
         self.assertEqual(self.call("GET", "/api/tailscale")[1]["container"], "")
+
+
+def self_signed(folder, name, prefix):
+    crt, key = os.path.join(folder, prefix + ".crt"), os.path.join(folder, prefix + ".key")
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "90",
+                    "-subj", "/CN=" + name, "-addext", "subjectAltName=DNS:" + name, "-keyout", key, "-out", crt],
+                   check=True, capture_output=True)
+    return crt, key
+
+
+class TailscaleHttpsTests(unittest.TestCase):
+    NAME = "nas.tail1234.ts.net"
+
+    def setUp(self):
+        self.base, _ = sandbox(self)
+        self.folder = os.path.join(self.base, "tls")
+        os.makedirs(self.folder, exist_ok=True)
+        self.calls = []
+
+    def fake_cert(self, rc=0, err=""):
+        def run(args, **kw):
+            if args[:2] == ["tailscale", "cert"]:
+                self.calls.append(args)
+                if rc == 0:
+                    tmp = os.path.dirname(args[3])
+                    crt, key = self_signed(tmp, args[-1], "x")
+                    os.replace(crt, args[3]); os.replace(key, args[5])
+                return subprocess.CompletedProcess(args, rc, stdout="", stderr=err)
+            return subprocess.run(args, **kw)
+        return run
+
+    def test_fetch_and_keep(self):
+        changed, message = tlscert.ensure_tailscale(self.folder, self.NAME, run=self.fake_cert())
+        self.assertEqual((changed, message), (True, ""))
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, "tailscale.crt")))
+        with open(os.path.join(self.folder, "tailscale.name")) as handle:
+            self.assertEqual(handle.read().strip(), self.NAME)
+        # noch lange gültig: nicht erneut holen
+        self.assertEqual(tlscert.ensure_tailscale(self.folder, self.NAME, run=self.fake_cert()), (False, ""))
+        self.assertEqual(len(self.calls), 1)
+        info = tlscert.write_status(self.folder, os.path.join(self.base, "status"))
+        self.assertEqual(info["tailscale_https"]["name"], self.NAME)
+        # Zugang aus: Dateien weg
+        tlscert.ensure_tailscale(self.folder, None)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "tailscale.crt")))
+
+    def test_https_disabled_gives_hint(self):
+        changed, message = tlscert.ensure_tailscale(self.folder, self.NAME, run=self.fake_cert(1, "500 Internal Server Error: your Tailscale account does not support getting TLS certs; HTTPS is not enabled"))
+        self.assertFalse(changed)
+        self.assertIn("HTTPS Certificates", message)
+        self.assertFalse(os.path.exists(os.path.join(self.folder, "tailscale.crt")))
+
+    def test_foreign_names_refused(self):
+        for name in ("evil.example.com", "a b.ts.net", "x.ts.net", "../x.y.ts.net"):
+            self.assertEqual(tlscert.ensure_tailscale(self.folder, name, run=self.fake_cert()), (False, ""))
+        self.assertEqual(self.calls, [])
+
+    def test_sni_picks_tailscale_cert(self):
+        import socket
+        import ssl
+        import threading
+        self_signed(self.folder, "nas", "server")
+        crt, _ = self_signed(self.folder, self.NAME, "tailscale")
+        with open(os.path.join(self.folder, "tailscale.name"), "w") as handle:
+            handle.write(self.NAME + "\n")
+        tls = server.Tls(self.folder)
+
+        def served_name(sni):
+            a, b = socket.socketpair()
+            done = threading.Thread(target=lambda: (tls.context().wrap_socket(a, server_side=True).close()))
+            done.start()
+            client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            client.check_hostname = False
+            client.verify_mode = ssl.CERT_NONE
+            with client.wrap_socket(b, server_hostname=sni) as s:
+                der = s.getpeercert(binary_form=True)
+            done.join(5)
+            pem = ssl.DER_cert_to_PEM_cert(der)
+            out = subprocess.run(["openssl", "x509", "-noout", "-subject"], input=pem, capture_output=True, text=True).stdout
+            return out
+        self.assertIn(self.NAME, served_name(self.NAME))
+        self.assertIn("CN = nas", served_name("nas"))
+        self.assertIn("CN = nas", served_name("anders"))
+
+
+class HttpsApiTests(unittest.TestCase):
+    setUp = test_admin.AdminTests.setUp
+    call = test_admin.AdminTests.call
+    login = test_admin.AdminTests.login
+
+    def test_status_and_retry(self):
+        self.app.tailscale._run = fake_run(STATUS)
+        self.login()
+        self.assertEqual(self.call("POST", "/api/tailscale/zertifikat", {})[0].status, 409)
+        self.app.tailscale.set_enabled(True)
+        with open(os.path.join(self.app.cfg["status_dir"], "zertifikat.json"), "w") as handle:
+            json.dump({"tailscale_https": {"name": "nas.tail1234.ts.net", "ablauf": 2000000000, "meldung": ""}}, handle)
+        info = self.call("GET", "/api/tailscale")[1]
+        self.assertEqual(info["https"], {"ok": True, "ablauf": 2000000000, "meldung": ""})
+        before = open(self.app.tailscale.file).read()
+        self.assertEqual(self.call("POST", "/api/tailscale/zertifikat", {})[0].status, 200)
+        self.assertNotEqual(open(self.app.tailscale.file).read(), before)
+        self.assertTrue(self.app.tailscale.enabled())

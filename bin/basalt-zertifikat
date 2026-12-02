@@ -25,7 +25,10 @@ if wanted:
         extra = (info["adressen"], info["name"])
 try:
     changed = tlscert.ensure(cfg["tls_dir"], group=group, tailscale=extra)
-    tlscert.write_status(cfg["tls_dir"], cfg["status_dir"])
+    # öffentlich gültiges Zertifikat für den .ts.net-Namen (braucht „HTTPS Certificates“ im Tailnet)
+    ts_changed, ts_message = tlscert.ensure_tailscale(cfg["tls_dir"], extra[1] if extra else None, group=group)
+    tlscert.write_status(cfg["tls_dir"], cfg["status_dir"], ts_message)
+    changed = changed or ts_changed
 except tlscert.CertError as error:
     print("Zertifikat konnte nicht angelegt werden:", error, file=sys.stderr)
     sys.exit(1)

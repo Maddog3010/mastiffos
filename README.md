@@ -450,7 +450,7 @@ Alle Wege nutzen dieselben Rechte wie die Weboberfläche. Keiner ist für das In
 - Wer in deinem Tailnet ist, erreicht die Anmeldeseite. Prüfe in Tailscale, welche Geräte und Personen dazugehören.
 - **Nicht** mit „Tailscale Funnel“ ins offene Internet stellen.
 - Läuft MastiffOS als LXC-Container unter Proxmox, muss Proxmox `/dev/net/tun` freigeben (Container → Ressourcen → Hinzufügen → Device Passthrough). Die Karte zeigt die Befehle dafür.
-- Das Zertifikat trägt die Tailscale-Namen nur, wenn die Zertifizierungsstelle neu ist (Neuinstallation oder neuer Rechnername). Bei einer älteren erscheint an der Tailscale-Adresse einmal eine Browserwarnung; die Karte weist darauf hin.
+- Ohne Browserwarnung: In der Tailscale-Verwaltung unter **DNS** „MagicDNS“ und „HTTPS Certificates“ einschalten. Dann holt das NAS für die `.ts.net`-Adresse ein öffentlich gültiges Zertifikat (Let's Encrypt) und erneuert es selbst. Hinweis: Der Name des NAS steht dann in den öffentlichen Zertifikatsprotokollen (Certificate Transparency).
 - WebDAV, SFTP, NFS und Samba hören auf allen Adressen und sind darüber ebenfalls erreichbar. Bei NFS müssen die Tailscale-Adressen einzeln eingetragen werden.
 
 </details>
@@ -498,6 +498,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | **0.33.2** ✅ | Korrektur: Anmeldung wartet, bis der Tailscale-Dienst bereit ist, mit Wiederholung |
 | **0.34.0** ✅ | Tailscale-Karte erkennt fehlendes /dev/net/tun (Proxmox-LXC) und zeigt die Freigabe |
 | **0.35.0** ✅ | Eigene Handy-Ansicht ohne Fenster (Leiste unten, „Mehr“-Bereich, umschaltbar) |
+| **0.36.0** ✅ | Gültiges Zertifikat von Tailscale (Let's Encrypt) für die .ts.net-Adresse |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
 | **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
 | **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |

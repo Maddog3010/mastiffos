@@ -816,8 +816,15 @@ function tailscaleCard(t, pk) {
     : !t.laeuft && t.tun === false ? null
     : !t.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist installiert, aber noch nicht angemeldet. Melde das NAS mit dem Knopf unten bei deinem Konto an."))
     : h("div", { class: "banner good" }, icon("check"), h("span", {}, "Tailscale läuft."));
-  const cert = t.aktiv && t.laeuft && t.zertifikat_ok === false
-    ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Dein Zertifikat stammt aus einer älteren Zertifizierungsstelle und kennt die Tailscale-Adresse nicht. Der Browser warnt dort einmal; die Verbindung ist durch Tailscale trotzdem verschlüsselt. Eine neue Zertifizierungsstelle entsteht, wenn sich der Rechnername ändert, du installierst sie dann auf deinen Geräten neu.")) : null;
+  const https = t.https || {};
+  const retry = async () => { await api("/api/tailscale/zertifikat", {}); toast("Das NAS fragt Tailscale erneut. Das dauert bis zu einer Minute."); setTimeout(route, 20000); };
+  const cert = !(t.aktiv && t.laeuft) ? null
+    : https.ok ? h("div", { class: "banner good" }, icon("check"), h("span", {}, "Gültiges Zertifikat von Tailscale (Let's Encrypt)" + (https.ablauf ? ", erneuert sich selbst, aktuell bis " + day(https.ablauf) : "") + ". Unter der Tailscale-Adresse warnt kein Browser."))
+    : h("div", { class: "banner" }, icon("alert"), h("div", {},
+        h("p", {}, https.meldung || "Für die Tailscale-Adresse holt das NAS ein öffentlich gültiges Zertifikat. Dafür in der Tailscale-Verwaltung unter DNS „MagicDNS“ und „HTTPS Certificates“ einschalten."),
+        h("p", { class: "small" }, "Bis dahin warnt der Browser dort einmal; die Verbindung ist durch Tailscale trotzdem verschlüsselt."),
+        h("div", { class: "actions left" }, h("a", { class: "btn", href: "https://login.tailscale.com/admin/dns", target: "_blank", rel: "noopener" }, "Tailscale-Verwaltung öffnen"),
+          h("button", { class: "btn", onclick: retry }, "Erneut versuchen"))));
   return card("w2", "Zugang über Tailscale", null, state, kv("Zugang", t.aktiv ? "an" : "aus"),
     t.laeuft && t.name ? kv("Name im Tailnet", t.name) : null,
     t.laeuft && t.adressen.length ? kv("Adressen", t.adressen.join(", ")) : null,

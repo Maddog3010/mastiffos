@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: eigene Handy-Ansicht ohne Fenster: Kopfzeile oben, Leiste unten (Übersicht, Dateien, Fotos, Speicher, Mehr)",
-         "„Mehr“ öffnet alle weiteren Bereiche als Kacheln, dazu Abmelden und den Wechsel zur Desktop-Ansicht",
-         "Die Wahl der Ansicht merkt sich der Browser; im Startmenü des Desktops gibt es auf Touch-Geräten „Handy-Ansicht“"]
+NOTES = ["Neu: Für die Tailscale-Adresse holt das NAS ein öffentlich gültiges Zertifikat (Let's Encrypt über Tailscale), keine Browserwarnung mehr",
+         "Dafür im Tailnet unter DNS „MagicDNS“ und „HTTPS Certificates“ einschalten; die Karte zeigt den Weg und „Erneut versuchen“",
+         "Die eigene Zertifizierungsstelle bleibt für das Heimnetz unverändert; erneuert wird täglich automatisch"]
 
 
 def keep(info):

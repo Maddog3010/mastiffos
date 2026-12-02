@@ -74,10 +74,11 @@ class Tailscale:
             self._flag = (now, value)
         return self._flag[1]
 
-    def set_enabled(self, value):
+    def set_enabled(self, value, retry=False):
+        """Schreibt den Schalter. retry: Datei trotzdem ändern, damit der root-Dienst erneut läuft."""
         tmp = self.file + ".neu"
         with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump({"aktiv": bool(value)}, handle)
+            json.dump(dict({"aktiv": bool(value)}, **({"versuch": int(time.time())} if retry else {})), handle)
         os.chmod(tmp, 0o644)
         os.replace(tmp, self.file)
         self._flag = (time.monotonic(), bool(value))
