@@ -146,6 +146,53 @@ class Store:
             candidate = "%s (%d)%s" % (stem, number, ext)
         return candidate
 
+    QUOTA_TTL = 30
+
+    def limit_of(self, share):
+        """Speichergrenze einer Freigabe in Bytes (0 = keine). Der Server setzt hier eine Funktion ein."""
+        return 0
+
+    def limits_changed(self):
+        with self._lock:
+            self._used = {}
+
+    def share_bytes(self, share, fresh=False):
+        """Belegter Platz einer Freigabe (ohne Papierkorb und Zwischendateien), kurz zwischengespeichert."""
+        now = time.time()
+        with self._lock:
+            used = self.__dict__.setdefault("_used", {})
+            known = used.get(share)
+            if known and not fresh and now - known[0] < self.QUOTA_TTL:
+                return known[1]
+        total = 0
+        base = os.path.join(self.root, share)
+        for folder, dirs, names in os.walk(base):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for name in names:
+                if name.startswith(".upload-"):
+                    continue
+                try:
+                    total += os.lstat(os.path.join(folder, name)).st_size
+                except OSError:
+                    pass
+        with self._lock:
+            self.__dict__.setdefault("_used", {})[share] = (now, total)
+        return total
+
+    def quota_check(self, rel, extra):
+        """Passt „extra“ Bytes noch in die Freigabe, in die rel zeigt?"""
+        share = rel.strip("/").split("/")[0] if rel else ""
+        limit = self.limit_of(share) if share else 0
+        if limit and self.share_bytes(share) + max(0, extra) > limit:
+            raise FileError("Die Freigabe „%s“ hat ihre Speichergrenze erreicht." % share, 507)
+
+    def quota_add(self, rel, extra):
+        share = rel.strip("/").split("/")[0] if rel else ""
+        with self._lock:
+            known = self.__dict__.setdefault("_used", {}).get(share)
+            if known:
+                self._used[share] = (known[0], known[1] + max(0, extra))
+
     def free_bytes(self):
         info = os.statvfs(self.root)
         return info.f_bavail * info.f_frsize
@@ -200,6 +247,7 @@ class Store:
             if offset == 0:
                 if total > self.free_bytes() - RESERVE:
                     raise FileError("Nicht genug freier Speicher.", 507)
+                self.quota_check(rel, total)
                 have = 0
                 self._clean_parts(folder)
             elif have != offset:
@@ -223,6 +271,7 @@ class Store:
                     with self._lock:
                         final = self._free_name(folder, name)
                         os.rename(part, os.path.join(folder, final))
+                    self.quota_add(rel, total)
                     return {"fertig": True, "name": final, "groesse": total}
                 return {"fertig": False, "groesse": size}
             except PermissionError:
@@ -249,6 +298,7 @@ class Store:
         name = clean_upload_name(name)
         if length > self.free_bytes() - RESERVE:
             raise FileError("Nicht genug freier Speicher.", 507)
+        self.quota_check(rel, length)
         temp = os.path.join(folder, ".upload-" + secrets.token_hex(8))
         try:
             fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o660)
@@ -265,6 +315,7 @@ class Store:
             with self._lock:
                 final = self._free_name(folder, name)
                 os.rename(temp, os.path.join(folder, final))
+            self.quota_add(rel, length)
             return final
         except PermissionError:
             raise FileError("Keine Schreibrechte in diesem Ordner.", 403) from None
@@ -355,6 +406,7 @@ class Store:
         count, total = self._walk_copy(source)
         if total > self.free_bytes() - RESERVE:
             raise FileError("Nicht genug freier Speicher.", 507)
+        self.quota_check(target_rel, total)
         slow = progress is not None or cancelled is not None
         with self._lock:
             name = self._free_name(folder, os.path.basename(source))

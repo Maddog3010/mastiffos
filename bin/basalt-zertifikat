@@ -1,19 +1,30 @@
 #!/usr/bin/env python3
 """Legt Zertifikate für die verschlüsselte Oberfläche an oder erneuert sie (läuft als root)."""
 import grp
+import json
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-from basalt import config, tlscert  # noqa: E402
+from basalt import config, tailscale, tlscert  # noqa: E402
 
 cfg = config.load()
 try:
     group = grp.getgrnam("basalt").gr_gid
 except KeyError:
     group = None
+extra = None
 try:
-    changed = tlscert.ensure(cfg["tls_dir"], group=group)
+    with open(os.path.join(cfg["state_dir"], "tailscale.json"), encoding="utf-8") as handle:
+        wanted = json.load(handle).get("aktiv") is True
+except (OSError, ValueError, AttributeError):
+    wanted = False
+if wanted:
+    installed, info = tailscale.read_status()
+    if installed and info["laeuft"]:
+        extra = (info["adressen"], info["name"])
+try:
+    changed = tlscert.ensure(cfg["tls_dir"], group=group, tailscale=extra)
     tlscert.write_status(cfg["tls_dir"], cfg["status_dir"])
 except tlscert.CertError as error:
     print("Zertifikat konnte nicht angelegt werden:", error, file=sys.stderr)

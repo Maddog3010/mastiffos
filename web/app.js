@@ -51,7 +51,7 @@ function show(node, ...children) {
 function icon(name, size = 20) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
-  for (const [k, v] of Object.entries({ class: "ic", width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  for (const [k, v] of Object.entries({ class: "ic", width: size * (window.UI_SCALE || 1), height: size * (window.UI_SCALE || 1), viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(k, v);
   const path = document.createElementNS(ns, "path");
   path.setAttribute("d", ICONS[name]);
   svg.append(path);
@@ -150,7 +150,7 @@ function askForm({ title, text, fields, confirm, danger, action }) {
   dialog.addEventListener("close", () => dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
-  rows[0].input.focus();
+  if (rows[0]) rows[0].input.focus();
 }
 const toggle = (label, on, action, disabled) => h("button", { class: "switch", role: "switch", "aria-checked": String(on), "aria-label": label, disabled, onclick: action }, h("span", {}));
 
@@ -433,21 +433,36 @@ async function storagePage(token) {
 function poolDialog(p, reload) {
   const free = p.laufwerke.filter(d => d.zustand === "frei");
   const message = h("div", { class: "error", role: "alert" });
-  const modes = [["spiegel", "Spiegel (zwei Platten)", "Fällt eine Platte aus, bleibt alles erhalten. Nutzbar ist die kleinere Platte."], ["einzeln", "Einzelne Platte", "Kein Schutz vor Plattenausfall."]];
+  const MIN = { einzeln: 1, spiegel: 2, spiegel3: 3, raid10: 4, raid5: 3, raid6: 4 };
+  const modes = [
+    ["spiegel", "Spiegel (zwei Platten)", "Fällt eine Platte aus, bleibt alles erhalten. Nutzbar ist die kleinere Platte."],
+    ["spiegel3", "Dreifach-Spiegel (drei Platten)", "Alles liegt dreimal vor: Es dürfen zwei Platten ausfallen. Nutzbar ist die kleinste Platte."],
+    ["raid10", "RAID 10 (ab vier Platten)", "Schnell und sicher: gespiegelte Paare, die zusammengefasst werden. Fällt aus jedem Paar höchstens eine Platte aus, bleibt alles erhalten. Nutzbar ist die Hälfte."],
+    ["raid5", "RAID 5 (ab drei Platten)", "Eine Platte darf ausfallen, nutzbar ist alles außer einer Platte. Bei btrfs gilt RAID 5 als nicht so ausgereift wie ein Spiegel: Bei Stromausfall im Schreibvorgang kann ein Teil der Daten beschädigt werden. Nur mit Sicherung und am besten mit Notstrom (USV)."],
+    ["raid6", "RAID 6 (ab vier Platten)", "Zwei Platten dürfen ausfallen, nutzbar ist alles außer zwei Platten. Gleiche Einschränkung wie bei RAID 5. Nur mit Sicherung."],
+    ["einzeln", "Einzelne Platte", "Kein Schutz vor Plattenausfall."]];
   let mode = free.length >= 2 ? "spiegel" : "einzeln";
   const boxes = free.map(d => h("input", { type: "checkbox", value: d.name }));
-  const radios = modes.map(([value]) => h("input", { type: "radio", name: "modus", value, disabled: value === "spiegel" && free.length < 2, checked: value === mode }));
-  const preselect = () => boxes.forEach((b, i) => { b.checked = i < (mode === "spiegel" ? 2 : 1); });
+  const radios = modes.map(([value]) => h("input", { type: "radio", name: "modus", value, disabled: free.length < MIN[value], checked: value === mode }));
+  const usable = h("div", { class: "muted small" });
+  const calc = () => {
+    const sizes = free.filter((d, i) => boxes[i].checked).map(d => d.groesse).sort((x, y) => x - y), n = sizes.length;
+    const value = !n || n < MIN[mode] ? 0 : { einzeln: sizes[n - 1], spiegel: sizes[0], spiegel3: sizes[0], raid10: Math.floor(n / 2) * sizes[0], raid5: (n - 1) * sizes[0], raid6: (n - 2) * sizes[0] }[mode];
+    usable.textContent = value ? "Nutzbar: etwa " + size(value) + " (bei verschieden großen Platten zählt die kleinste)" : "Wähle mindestens " + MIN[mode] + " Laufwerke.";
+  };
+  const preselect = () => { boxes.forEach((b, i) => { b.checked = i < (mode === "einzeln" || mode === "spiegel" ? MIN[mode] : free.length); }); calc(); };
   radios.forEach(r => r.addEventListener("change", () => { mode = r.value; preselect(); }));
+  boxes.forEach(b => b.addEventListener("change", calc));
   preselect();
   const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", maxlength: 1024, required: true });
   const sure = h("input", { type: "checkbox" });
+  const move = h("input", { type: "checkbox", checked: true });
   const ok = h("button", { class: "btn danger", type: "submit" }, "Pool einrichten");
   const dialog = h("dialog", { "aria-label": "Pool einrichten" });
   dialog.append(h("form", { onsubmit: async event => {
     event.preventDefault(); message.textContent = ""; ok.disabled = true;
     try {
-      await api("/api/pool/einrichten", { modus: mode, laufwerke: boxes.filter(b => b.checked).map(b => b.value), verstanden: sure.checked, passwort: pw.value });
+      await api("/api/pool/einrichten", { modus: mode, laufwerke: boxes.filter(b => b.checked).map(b => b.value), verschieben: !!p.verschieben_moeglich && move.checked, verstanden: sure.checked, passwort: pw.value });
       dialog.close();
       info("Pool wird eingerichtet", h("p", {}, "Die Laufwerke werden formatiert. Das dauert einen Moment, danach startet die Oberfläche kurz neu."));
       setTimeout(reload, 8000); setTimeout(reload, 20000);
@@ -455,8 +470,65 @@ function poolDialog(p, reload) {
   } }, h("h2", {}, "Speicher-Pool einrichten"),
     h("p", { class: "muted" }, "Der Pool wird dein Datenlaufwerk. Alle Daten auf den gewählten Laufwerken werden gelöscht."),
     h("div", { class: "choices" }, modes.map(([value, label, hint], i) => h("label", { class: "choice-row" }, radios[i], h("span", {}, h("b", {}, label), h("br"), h("span", { class: "muted small" }, hint))))),
-    h("div", { class: "label" }, h("span", {}, "Laufwerke"), free.map((d, i) => h("label", { class: "choice-row" }, boxes[i], h("span", {}, h("b", {}, "/dev/" + d.name), " · " + size(d.groesse) + " · " + (d.modell || d.art))))),
+    h("div", { class: "label" }, h("span", {}, "Laufwerke"), usable, free.map((d, i) => h("label", { class: "choice-row" }, boxes[i], h("span", {}, h("b", {}, "/dev/" + d.name), " · " + size(d.groesse) + " · " + (d.modell || d.art))))),
+    p.verschieben_moeglich ? h("label", { class: "choice-row" }, move, h("span", {}, h("b", {}, "Vorhandene Dateien auf den Pool kopieren"), h("br"), h("span", { class: "muted small" }, "Freigaben und Anmeldung sind währenddessen kurz nicht erreichbar. Klappt das Kopieren nicht, bleibt alles wie es war."))) : null,
     h("label", { class: "choice-row" }, sure, h("span", {}, "Ich weiß, dass alle Daten auf diesen Laufwerken gelöscht werden.")),
+    h("label", { class: "label" }, h("span", {}, "Zur Bestätigung dein Passwort"), pw), message,
+    h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"), ok)));
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function oldCopyDialog(old, reload) {
+  const message = h("div", { class: "error", role: "alert" });
+  const sure = h("input", { type: "checkbox" });
+  const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", maxlength: 1024, required: true });
+  const ok = h("button", { class: "btn danger", type: "submit" }, "Alte Kopie löschen");
+  const dialog = h("dialog", { "aria-label": "Alte Kopie löschen" });
+  dialog.append(h("form", { onsubmit: async event => {
+    event.preventDefault(); message.textContent = ""; ok.disabled = true;
+    try {
+      await api("/api/pool/altkopie-loeschen", { verstanden: sure.checked, passwort: pw.value });
+      dialog.close();
+      info("Alte Kopie wird gelöscht", h("p", {}, "Das kann bei vielen Daten etwas dauern. Das Ergebnis siehst du hier auf der Karte."));
+      setTimeout(reload, 6000); setTimeout(reload, 20000);
+    } catch (error) { message.textContent = error.message; ok.disabled = false; }
+  } }, h("h2", {}, "Alte Kopie löschen"),
+    h("p", { class: "muted" }, "Auf dem Systemlaufwerk liegt noch die alte Kopie deiner Dateien (" + size(old.bytes) + "). Sie wird nur gelöscht, wenn jede ihrer Dateien auch im Pool vorhanden ist. Das Löschen lässt sich nicht rückgängig machen."),
+    h("label", { class: "choice-row" }, sure, h("span", {}, "Ich habe geprüft, dass meine Dateien im Pool vollständig sind.")),
+    h("label", { class: "label" }, h("span", {}, "Zur Bestätigung dein Passwort"), pw), message,
+    h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"), ok)));
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function poolChangeDialog(p, reload, replace) {
+  const free = p.laufwerke.filter(d => d.zustand === "frei");
+  const members = (p.pool.geraete || []).filter(g => g.devid != null);
+  const message = h("div", { class: "error", role: "alert" });
+  const target = h("select", { class: "field" }, free.map(d => h("option", { value: d.name }, "/dev/" + d.name + " · " + size(d.groesse) + " · " + (d.modell || d.art))));
+  const old = h("select", { class: "field" }, members.map(g => h("option", { value: g.devid }, g.pfad + " (" + size(g.groesse) + ")" + (g.fehlt ? " – fehlt" : ""))));
+  const canMirror = !replace && p.pool.modus === "einzeln";
+  const mirror = h("input", { type: "checkbox", checked: canMirror });
+  const sure = h("input", { type: "checkbox" });
+  const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", maxlength: 1024, required: true });
+  const ok = h("button", { class: "btn danger", type: "submit" }, replace ? "Laufwerk ersetzen" : "Laufwerk hinzufügen");
+  const dialog = h("dialog", { "aria-label": replace ? "Laufwerk ersetzen" : "Laufwerk hinzufügen" });
+  dialog.append(h("form", { onsubmit: async event => {
+    event.preventDefault(); message.textContent = ""; ok.disabled = true;
+    try {
+      if (replace) await api("/api/pool/ersetzen", { devid: Number(old.value), laufwerk: target.value, verstanden: sure.checked, passwort: pw.value });
+      else await api("/api/pool/hinzufuegen", { laufwerk: target.value, spiegeln: canMirror && mirror.checked, verstanden: sure.checked, passwort: pw.value });
+      dialog.close();
+      info(replace ? "Austausch läuft" : "Laufwerk wird hinzugefügt", h("p", {}, "Das kann bei vielen Daten Stunden dauern. Du kannst das NAS währenddessen weiter nutzen. Den Fortschritt siehst du hier auf der Karte."));
+      setTimeout(reload, 6000); setTimeout(reload, 20000);
+    } catch (error) { message.textContent = error.message; ok.disabled = false; }
+  } }, h("h2", {}, replace ? "Laufwerk ersetzen" : "Laufwerk hinzufügen"),
+    h("p", { class: "muted" }, replace ? "Das alte Laufwerk wird durch das neue ersetzt, die Daten werden kopiert. Das neue Laufwerk muss mindestens so groß sein." : "Das neue Laufwerk wird dem Pool hinzugefügt. Alle Daten darauf werden gelöscht."),
+    replace ? h("label", { class: "label" }, h("span", {}, "Dieses Laufwerk ersetzen"), old) : null,
+    h("label", { class: "label" }, h("span", {}, "Neues Laufwerk"), target),
+    canMirror ? h("label", { class: "choice-row" }, mirror, h("span", {}, h("b", {}, "Als Spiegel einrichten"), h("br"), h("span", { class: "muted small" }, "Alle Daten werden doppelt gespeichert. Fällt eine Platte aus, bleibt alles erhalten."))) : null,
+    h("label", { class: "choice-row" }, sure, h("span", {}, "Ich weiß, dass alle Daten auf dem neuen Laufwerk gelöscht werden.")),
     h("label", { class: "label" }, h("span", {}, "Zur Bestätigung dein Passwort"), pw), message,
     h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"), ok)));
   dialog.addEventListener("close", () => dialog.remove());
@@ -471,19 +543,30 @@ function poolCard(p, reload) {
   if (p.pool) {
     const pl = p.pool, [text, level] = state[pl.zustand] || ["Unbekannt", ""];
     const scrub = pl.pruefung || {};
-    body.push(kv("Zustand", text), kv("Betriebsart", pl.modus === "spiegel" ? "Spiegel" : "Einzelne Platte"),
+    body.push(kv("Zustand", text), kv("Betriebsart", { spiegel: "Spiegel", spiegel3: "Dreifach-Spiegel", raid10: "RAID 10", raid5: "RAID 5", raid6: "RAID 6" }[pl.modus] || "Einzelne Platte"),
       kv("Laufwerke", (pl.geraete || []).map(g => g.pfad + " (" + size(g.groesse) + ")" + (g.fehlt ? " – fehlt" : "")).join(", ") || "–"),
       kv("Letzte Prüfung", scrub.zustand === "laeuft" ? "läuft gerade" : scrub.zustand === "nie" ? "noch nie" : scrub.fehler ? scrub.fehler + " Fehler gefunden" : "ohne Fehler"));
-    if (pl.fehlend) body.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Ein Laufwerk fehlt. Deine Daten sind noch da, aber nicht mehr doppelt gesichert. Sichere sie und ersetze das Laufwerk.")));
+    const bal = pl.ausgleich || {}, rep = pl.austausch || {};
+    const stop = (what, title, text) => h("button", { class: "btn", onclick: () => askForm({ title, text, confirm: "Ja, abbrechen", danger: true, fields: [],
+      action: async () => { await api("/api/pool/abbrechen", { was: what }); setTimeout(reload, 4000); } }) }, title);
+    if (bal.laeuft) body.push(kv("Spiegel wird aufgebaut", bal.text || "läuft"), stop("ausgleich", "Spiegelaufbau abbrechen", "Bereits gespiegelte Daten bleiben. Der Pool bleibt benutzbar, ist aber nicht überall doppelt gesichert."));
+    if (rep.zustand === "laeuft") body.push(kv("Austausch", rep.prozent != null ? rep.prozent + " % kopiert" : "läuft"), stop("austausch", "Austausch abbrechen", "Das alte Laufwerk bleibt im Pool, das neue wird nicht benutzt. Du kannst den Austausch später neu starten."));
+    if (rep.zustand === "abgebrochen") body.push(kv("Letzter Austausch", "abgebrochen" + (rep.prozent != null ? " bei " + rep.prozent + " %" : "")));
+    if (p.altkopie) body.push(kv("Alte Kopie auf dem Systemlaufwerk", size(p.altkopie.bytes)), h("div", { class: "actions left" }, h("button", { class: "btn", disabled: !!(bal.laeuft || rep.zustand === "laeuft"), onclick: () => oldCopyDialog(p.altkopie, reload) }, "Alte Kopie löschen …")));
+    if (pl.fehlend) body.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Ein Laufwerk fehlt. Deine Daten sind noch da, aber nicht mehr voll gesichert. Sichere sie und ersetze das Laufwerk.")));
     else if (pl.zustand === "auffaellig") body.push(h("div", { class: "banner" }, icon("alert"), h("span", {}, "Der Pool meldet Fehler. Starte eine Prüfung und sieh dir die SMART-Werte der Platten an.")));
-    body.push(h("div", { class: "actions left" }, h("button", { class: "btn", disabled: scrub.zustand === "laeuft", onclick: async () => { try { await api("/api/pool/pruefen", {}); toast("Prüfung angefordert."); setTimeout(reload, 4000); } catch (error) { report(error); } } }, "Prüfung starten")),
-      h("p", { class: "muted small" }, "Laufwerke tauschen und Speichergrenzen folgen in einer späteren Version."));
+    body.push(h("div", { class: "actions left" }, h("button", { class: "btn", disabled: scrub.zustand === "laeuft", onclick: async () => { try { await api("/api/pool/pruefen", {}); toast("Prüfung angefordert."); setTimeout(reload, 4000); } catch (error) { report(error); } } }, "Prüfung starten"),
+      h("button", { class: "btn", disabled: !p.aendern_moeglich || ["spiegel3", "raid10", "raid5", "raid6"].includes(pl.modus), title: p.aendern_grund || (["spiegel3", "raid10", "raid5", "raid6"].includes(pl.modus) ? "Bei diesem Verbund noch nicht möglich. Ersetzen geht." : ""), onclick: () => poolChangeDialog(p, reload, false) }, "Laufwerk hinzufügen …"),
+      h("button", { class: "btn", disabled: !p.aendern_moeglich, title: p.aendern_grund || "", onclick: () => poolChangeDialog(p, reload, true) }, "Laufwerk ersetzen …")),
+      p.aendern_grund ? h("p", { class: "muted small" }, p.aendern_grund) : null,
+      h("p", { class: "muted small" }, "Speichergrenzen folgen in einer späteren Version."));
     return card("", "Speicher-Pool", h("span", { class: "tag " + level }, text), body);
   }
   const free = p.laufwerke.filter(d => d.zustand === "frei");
   body.push(h("p", { class: "muted" }, free.length ? "Freie, leere Laufwerke: " + free.map(d => "/dev/" + d.name + " (" + size(d.groesse) + ")").join(", ") + "." : "Keine freien Laufwerke gefunden."));
-  if (p.grund) body.push(h("div", { class: "muted small" }, p.grund));
-  body.push(h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: !p.einrichten_moeglich, onclick: () => poolDialog(p, reload) }, "Pool einrichten …")));
+  if (p.grund && !p.verschieben_moeglich) body.push(h("div", { class: "muted small" }, p.grund));
+  if (p.verschieben_moeglich) body.push(h("div", { class: "muted small" }, "Im Datenordner liegen schon Dateien. Beim Einrichten können sie auf den Pool kopiert werden."));
+  body.push(h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: !(p.einrichten_moeglich || p.verschieben_moeglich), onclick: () => poolDialog(p, reload) }, "Pool einrichten …")));
   return card("", "Speicher-Pool", h("span", { class: "muted small" }, "noch keiner"), body);
 }
 
@@ -528,7 +611,7 @@ function waitForUpdate(version, previous) {
   const poll = setInterval(check, 1500);
 }
 async function settings(token) {
-  const [u, status, sec, mail, netz] = await Promise.all([api("/api/updates"), api("/api/status"), api("/api/security"), api("/api/mail"), api("/api/netz").catch(() => null)]);
+  const [u, status, sec, mail, netz, ts, wg] = await Promise.all([api("/api/updates"), api("/api/status"), api("/api/security"), api("/api/mail"), api("/api/netz").catch(() => null), api("/api/tailscale").catch(() => null), api("/api/wireguard").catch(() => null)]);
   if (token !== view) return;
   deviceBox(status);
   // kein accept-Filter: auf iPad und iPhone wäre die .sh-Datei sonst ausgegraut; der Server prüft die Signatur
@@ -593,7 +676,8 @@ async function settings(token) {
         h("button", { class: "btn", onclick: () => wizard(status) }, "Einrichtungsassistent")) : null,
       h("a", { class: "small", href: "#konto" }, "Eigenes Passwort ändern"),
       h("div", { class: "muted small" }, "Passwort des Hauptadministrators vergessen: auf dem Server „basalt-passwort“ ausführen."))),
-    h("div", { class: "row quad" }, securityCard(sec), backupCard(), powerCard(status), mailCard(mail)));
+    h("div", { class: "row quad" }, securityCard(sec), backupCard(), powerCard(status), mailCard(mail)),
+    ts || wg ? h("div", { class: "row" }, ts ? tailscaleCard(ts) : null, wg ? wireguardCard(wg) : null) : null);
   if (u.laeuft) waitForUpdate(u.bereit ? u.bereit.version : "neue Version", null);
 }
 
@@ -611,6 +695,68 @@ function trustHelp(fingerprint) {
       step("iPhone / iPad", "Datei in Safari laden und „Zulassen“ wählen → Einstellungen → „Profil geladen“ → Installieren.", "Danach: Einstellungen → Allgemein → Info → Zertifikatsvertrauenseinstellungen → MastiffOS einschalten."),
       step("Firefox", "Einstellungen → Datenschutz & Sicherheit → Zertifikate anzeigen → Zertifizierungsstellen → Importieren.")),
     h("p", { class: "muted small" }, "Das Zertifikat darf nur für diesen Rechner und private Adressen im Heimnetz unterschreiben. Den geheimen Schlüssel dazu verlässt das Gerät nie."));
+}
+function tailscaleCard(t) {
+  const toggle = () => ask({ title: t.aktiv ? "Tailscale-Zugang ausschalten?" : "Tailscale-Zugang einschalten?",
+    text: t.aktiv ? "Geräte in deinem Tailnet kommen dann nicht mehr auf die Oberfläche. Zur Bestätigung dein Passwort:"
+      : "Alle Geräte in deinem Tailnet können danach die Anmeldeseite erreichen, auch von unterwegs. Prüfe in Tailscale, wer in deinem Tailnet ist. Zur Bestätigung dein Passwort:",
+    value: "", type: "password", confirm: t.aktiv ? "Ausschalten" : "Einschalten",
+    action: async passwort => { await api("/api/tailscale", { aktiv: !t.aktiv, passwort }); setTimeout(route, 300); } });
+  const state = !t.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist auf diesem NAS nicht installiert. Installiere es von tailscale.com/download und melde das NAS mit „sudo tailscale up“ an. Danach kannst du den Zugang hier einschalten."))
+    : !t.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist installiert, aber nicht angemeldet oder nicht gestartet („sudo tailscale up“)."))
+    : h("div", { class: "banner good" }, icon("check"), h("span", {}, "Tailscale läuft."));
+  const cert = t.aktiv && t.laeuft && t.zertifikat_ok === false
+    ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Dein Zertifikat stammt aus einer älteren Zertifizierungsstelle und kennt die Tailscale-Adresse nicht. Der Browser warnt dort einmal; die Verbindung ist durch Tailscale trotzdem verschlüsselt. Eine neue Zertifizierungsstelle entsteht, wenn sich der Rechnername ändert, du installierst sie dann auf deinen Geräten neu.")) : null;
+  return card("w2", "Zugang über Tailscale", null, state, kv("Zugang", t.aktiv ? "an" : "aus"),
+    t.laeuft && t.name ? kv("Name im Tailnet", t.name) : null,
+    t.laeuft && t.adressen.length ? kv("Adressen", t.adressen.join(", ")) : null,
+    t.aktiv && t.laeuft && t.name ? h("div", { class: "muted small" }, "Adresse zum Verbinden: https://" + t.name + ":8443") : null,
+    cert,
+    h("div", { class: "actions left" }, h("button", { class: "btn" + (t.aktiv ? "" : " primary"), onclick: toggle }, t.aktiv ? "Ausschalten" : "Einschalten")),
+    h("div", { class: "muted small" }, "Standardmäßig aus. Der Zugang gilt nur für Geräte in deinem eigenen Tailnet. Nicht mit „Tailscale Funnel“ ins offene Internet stellen. Auch WebDAV, SFTP, NFS und Samba sind dann über die Tailscale-Adresse erreichbar, soweit ihre Einstellungen es zulassen."));
+}
+function wireguardCard(w) {
+  const pw = { value: "", type: "password" };
+  const settings = (aktiv, adresse, port) => async passwort => { await api("/api/wireguard/einstellung", { aktiv, adresse, port, passwort }); setTimeout(route, 300); };
+  const enable = () => askForm({ title: "WireGuard einschalten", confirm: "Einschalten",
+    text: "Geräte mit WireGuard-Profil erreichen dann dieses NAS von unterwegs, aber nicht dein übriges Heimnetz. Auf dem Router muss der UDP-Port an dieses NAS weitergeleitet werden.",
+    fields: [{ key: "adresse", label: "Adresse deines Routers von außen (z. B. DynDNS-Name)", value: w.adresse, max: 120, auto: "off" },
+      { key: "port", label: "UDP-Port", value: String(w.port), max: 5 },
+      { key: "passwort", label: "Dein Passwort zur Bestätigung", type: "password", auto: "current-password" }],
+    action: v => settings(true, v.adresse.trim(), parseInt(v.port, 10) || 0)(v.passwort) });
+  const disable = () => ask({ title: "WireGuard ausschalten?", text: "Alle gekoppelten Geräte verlieren den Zugang. Zur Bestätigung dein Passwort:", ...pw, confirm: "Ausschalten", action: settings(false, w.adresse, w.port) });
+  const addDevice = () => askForm({ title: "Gerät hinzufügen", confirm: "Profil erstellen",
+    text: "Der geheime Schlüssel des Geräts wird nur jetzt angezeigt und nicht auf dem NAS gespeichert.",
+    fields: [{ key: "name", label: "Gerätename (z. B. iPhone Anna)", max: 40 }, { key: "passwort", label: "Dein Passwort zur Bestätigung", type: "password", auto: "current-password" }],
+    action: async v => { const d = await api("/api/wireguard/geraet", { name: v.name, passwort: v.passwort }); setTimeout(route, 300); deviceDialog(d); } });
+  const remove = d => ask({ title: "„" + d.name + "“ entfernen?", text: "Das Gerät verliert sofort den Zugang. Zur Bestätigung dein Passwort:", ...pw, confirm: "Entfernen", danger: true,
+    action: async passwort => { await api("/api/wireguard/geraet/loeschen", { id: d.id, passwort }); setTimeout(route, 300); } });
+  const state = !w.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "WireGuard ist auf diesem NAS nicht installiert (Paket „wireguard-tools“). " + w.meldung))
+    : w.aktiv && !w.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "WireGuard wird gestartet … " + w.meldung))
+    : w.aktiv ? h("div", { class: "banner good" }, icon("check"), h("span", {}, "WireGuard läuft."))
+    : null;
+  const list = w.geraete.map(d => h("div", { class: "kv" }, h("span", {}, d.name + " (" + d.ip + ")"),
+    h("span", { class: "muted small" }, d.handshake ? "zuletzt verbunden: " + when(d.handshake) : "noch nie verbunden"),
+    h("button", { class: "btn", onclick: () => remove(d) }, "Entfernen")));
+  return card("w2", "Zugang über WireGuard", null, state, kv("Zugang", w.aktiv ? "an" : "aus"),
+    w.aktiv ? kv("Von außen erreichbar unter", w.adresse + ":" + w.port + " (UDP)") : null,
+    w.aktiv && w.laeuft ? h("div", { class: "muted small" }, "Im VPN öffnest du: https://" + w.server_adresse + ":8443") : null,
+    list,
+    h("div", { class: "actions left" }, h("button", { class: "btn" + (w.aktiv ? "" : " primary"), onclick: w.aktiv ? disable : enable }, w.aktiv ? "Ausschalten" : "Einschalten"),
+      w.aktiv ? h("button", { class: "btn primary", disabled: !w.bereit, onclick: addDevice }, "Gerät hinzufügen") : null),
+    h("div", { class: "muted small" }, "Standardmäßig aus. Die Geräte erreichen nur dieses NAS, kein weiteres Gerät im Heimnetz. Der Zertifikatsname passt zur VPN-Adresse nicht; die Verbindung ist durch WireGuard trotzdem verschlüsselt."));
+}
+function deviceDialog(d) {
+  const dialog = h("dialog", { "aria-label": "WireGuard-Profil" });
+  const url = URL.createObjectURL(new Blob([d.konfiguration], { type: "text/plain" }));
+  const file = "mastiffos-" + d.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + ".conf";
+  dialog.append(h("h2", {}, "Profil für „" + d.name + "“"),
+    h("p", { class: "muted" }, "Scanne den Code in der WireGuard-App (Tunnel hinzufügen → QR-Code) oder lade die Datei. Dieses Profil wird nur jetzt angezeigt."),
+    drawQr(d.qr), h("pre", { class: "conf" }, d.konfiguration),
+    h("div", { class: "actions" }, h("a", { class: "btn", href: url, download: file }, icon("download", 16), "Datei laden"),
+      h("button", { class: "btn primary", onclick: () => dialog.close() }, "Fertig")));
+  dialog.addEventListener("close", () => { URL.revokeObjectURL(url); dialog.remove(); });
+  document.body.append(dialog); dialog.showModal();
 }
 function dateOnly(seconds) { return seconds ? day(seconds) : "unbekannt"; }
 function securityCard(sec) {
@@ -878,7 +1024,7 @@ function pickFolder({ title, confirm, start }) {
       const toggle = async () => { opened = !opened; arrow.classList.toggle("open", opened); if (opened && !kids.childElementCount) for (const child of await folders(path)) kids.append(await node(join(path, child), child, depth + 1)); kids.hidden = !opened; };
       const arrow = h("button", { class: "arrow", type: "button", "aria-label": "Aufklappen", onclick: toggle }, icon("chevron", 14));
       wrap.append(h("div", { class: "pn", "data-p": path, style: null }, arrow, h("button", { class: "pname", type: "button", onclick: () => select(path) }, icon("folder", 16), name)), kids);
-      wrap.firstChild.style.paddingLeft = 6 + depth * 18 + "px";
+      wrap.firstChild.style.paddingLeft = (0.375 + depth * 1.125) + "rem";
       kids.hidden = true;
       if (start && (start === path || start.startsWith(path + "/"))) { await toggle(); }
       return wrap;
@@ -1134,7 +1280,7 @@ async function files(token, path) {
     const items = names().map(entryOf), bytes = selected.size === gesamt && allBytes !== null ? allBytes : items.reduce((s, e) => s + (e.groesse || 0), 0);
     selbar.hidden = true;
     listBox.className = "xlist dens-" + explorer.density + Object.keys(explorer.cols).filter(k => !explorer.cols[k]).map(k => " no-" + k).join("");
-    listBox.style.setProperty("--cols", "48px minmax(0, 1fr)" + (explorer.cols.s ? " 90px" : "") + (explorer.cols.k ? " 130px" : "") + (explorer.cols.d ? " 150px" : "") + " 40px");
+    listBox.style.setProperty("--cols", "3rem minmax(0, 1fr)" + (explorer.cols.s ? " 5.625rem" : "") + (explorer.cols.k ? " 8.125rem" : "") + (explorer.cols.d ? " 9.375rem" : "") + " 2.5rem");
     fab.hidden = !(items.length && explorer.pointer === "touch");
     if (!fab.hidden) show(fab, h("b", {}, items.length + " gewählt"), h("button", { onclick: downloadSel }, icon("download", 16), "Laden"), h("button", { onclick: () => copyToClip("copy") }, icon("copy", 16), "Kopieren"),
       canEdit ? h("button", { onclick: () => choose("move") }, icon("move", 16), "Verschieben") : null, canEdit ? h("button", { class: "red", onclick: () => remove(paths()) }, icon("trash", 16), "Löschen") : null);
@@ -1189,7 +1335,7 @@ async function files(token, path) {
       arrow.classList.toggle("open", opened); kids.hidden = !opened; } }, icon("chevron", 14));
     const label = h("a", { class: "tn" + (here ? " on" : ""), href: dirLink(nodePath) }, h("span", { class: "tf fc" + folderTone(nodePath) }, icon("folder", 16)), name);
     const line = h("div", { class: "tline" }, arrow, label);
-    line.style.paddingLeft = 4 + depth * 16 + "px";
+    line.style.paddingLeft = (0.25 + depth * 1) + "rem";
     dropTarget(line, nodePath, isAdmin() || (nodePath.split("/")[0] && true));
     wrap.append(line, kids);
     if (opened) await load(); else kids.hidden = true;
@@ -1376,11 +1522,13 @@ async function search(token, query) {
 }
 
 // ---------- Freigaben ----------
+function davBase(host) { return "https://" + host + (location.port && location.port !== "443" ? ":" + location.port : "") + "/dav/"; }
 function connectLines(host, name) {
   return [h("div", { class: "muted" }, "Windows: Adresse in die Adresszeile des Explorers eingeben. Mac: Finder, „Gehe zu“, „Mit Server verbinden“."),
     h("div", { class: "muted" }, name ? "Benutzername: " + name + ". Passwort: dasselbe wie hier." : "Jeder meldet sich mit seinem MastiffOS-Namen und Passwort an. Der Hauptadministrator heißt basalt."),
     h("div", { class: "muted small" }, "Windows merkt sich je Server nur eine Anmeldung. Für einen anderen Benutzer erst abmelden oder die Verbindung trennen."),
-    name ? null : h("div", { class: "muted small" }, "Adresse: \\\\" + host + "\\Ordnername oder smb://" + host + "/Ordnername")];
+    name ? null : h("div", { class: "muted small" }, "Adresse: \\\\" + host + "\\Ordnername oder smb://" + host + "/Ordnername"),
+    h("div", { class: "muted small" }, "Alternativ WebDAV: " + davBase(host) + (name ? encodeURIComponent(name) + "/" : "Ordnername/") + " (verschlüsselt). Mac: Finder, „Mit Server verbinden“. Windows: „Netzlaufwerk verbinden“. iPhone: Dateien, „Mit Server verbinden“.")];
 }
 function rightsText(share, users) {
   const normal = users.filter(u => u.rolle === "benutzer");
@@ -1491,6 +1639,34 @@ async function usersPage(token) {
 }
 
 // ---------- Mein Konto ----------
+async function sftpCard() {
+  let s;
+  try { s = await api("/api/sftp"); } catch { return null; }
+  const admin = me.rolle === "admin" || me.name === "basalt";
+  const reload = () => route();
+  const keys = s.eigene.map(k => h("div", { class: "kv" }, h("span", {}, k.art + " … " + k.ende + (k.kommentar ? " (" + k.kommentar + ")" : "")),
+    h("button", { class: "btn", onclick: () => askForm({ title: "Schlüssel entfernen", text: "Mit diesem Schlüssel kommt dann niemand mehr per SFTP herein.", confirm: "Entfernen", danger: true,
+      fields: [{ key: "passwort", label: "Zur Bestätigung dein Passwort", type: "password", auto: "current-password" }],
+      action: async v => { await api("/api/sftp/schluessel/loeschen", { ende: k.ende, passwort: v.passwort }); reload(); } }) }, "Entfernen")));
+  const addKey = () => askForm({ title: "SSH-Schlüssel hinzufügen", text: "Füge den öffentlichen Schlüssel ein (Datei id_ed25519.pub). Den privaten Schlüssel gibst du nie weiter.", confirm: "Hinzufügen",
+    fields: [{ key: "schluessel", label: "Öffentlicher Schlüssel", max: 5000 }, { key: "passwort", label: "Zur Bestätigung dein Passwort", type: "password", auto: "current-password" }],
+    action: async v => { await api("/api/sftp/schluessel", { schluessel: v.schluessel, passwort: v.passwort }); reload(); } });
+  const setup = () => askForm({ title: "SFTP einstellen", text: "Zugang nur mit SSH-Schlüssel, nur zu den eigenen Freigaben, ohne Shell. Dein Router sollte den Port nicht ins Internet weiterleiten.", confirm: "Speichern",
+    fields: [{ key: "an", label: "SFTP", options: [["1", "Eingeschaltet"], ["0", "Ausgeschaltet"]], value: s.aktiv ? "1" : "0" }, { key: "port", label: "Port (1024 bis 65535)", value: String(s.port || 2222), max: 5 },
+      { key: "passwort", label: "Zur Bestätigung dein Passwort", type: "password", auto: "current-password" }],
+    action: async v => { await api("/api/sftp/einstellung", { aktiv: v.an === "1", port: Number(v.port), passwort: v.passwort }); setTimeout(reload, 2500); } });
+  const rows = [];
+  if (admin) {
+    rows.push(kv("Zustand", s.laeuft ? "läuft auf Port " + s.port : s.aktiv ? "wird eingerichtet … oder wartet auf einen Schlüssel" : "aus"));
+    if (s.fehler) rows.push(h("div", { class: "banner bad" }, s.fehler));
+    if (s.laeuft && s.fingerabdruck) rows.push(kv("Fingerabdruck des Servers", s.fingerabdruck));
+    if (s.laeuft) rows.push(h("div", { class: "muted small" }, "Verbinden: sftp -P " + s.port + " BENUTZER@" + location.hostname + ". Benutzer mit Schlüssel: " + (s.benutzer || []).join(", ") + "."));
+  }
+  rows.push(h("div", { class: "muted small" }, keys.length ? "Deine Schlüssel:" : "Du hast noch keinen Schlüssel hinterlegt. Ohne Schlüssel kommst du nicht per SFTP herein."), ...keys);
+  rows.push(h("div", { class: "actions left" }, h("button", { class: "btn", onclick: addKey }, "Schlüssel hinzufügen"), admin ? h("button", { class: "btn primary", onclick: setup }, "SFTP einstellen") : null));
+  return card("w1", "SFTP", null, ...rows);
+}
+
 async function account(token) {
   if (token !== view) return;
   const change = () => askForm({ title: "Eigenes Passwort ändern", text: "Gilt für Weboberfläche und Netzwerk. Danach meldest du dich neu an.", confirm: "Ändern",
@@ -1500,8 +1676,10 @@ async function account(token) {
       try { sessionStorage.setItem("basalt-passwort", "1"); } catch { /* ohne Hinweis */ }
       showLogin();
     } });
+  const sftp = await sftpCard();
+  if (token !== view) return;
   show(main, h("h1", {}, "Mein Konto"), h("div", { class: "row" }, card("w1", me.name, null, kv("Rolle", me.name === "basalt" ? "Hauptadministrator" : ROLE[me.rolle]),
-    h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: change }, "Passwort ändern")))));
+    h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: change }, "Passwort ändern"))), sftp));
 }
 
 // ---------- Startseite für normale Benutzer ----------
@@ -1723,9 +1901,9 @@ async function shareCards(token) {
     return h("section", { class: "card sharecard" }, h("div", { class: "cardhead" }, h("h2", {}, icon("folder", 18), " ", f.name), h("span", { class: "muted small" }, sizes[f.name] === undefined ? "" : size(sizes[f.name]))),
       h("div", { class: "muted small" }, rightsText(f, accounts.benutzer)),
       h("code", { class: "small" }, "\\\\" + host + "\\" + f.name),
-      h("div", { class: "pills" }, pill(state, f.aktiv && f.vorhanden && !f.problem ? "ok" : "warn"), pill(time && timeOn.has(f.name) ? "Zeitreise an" : "Zeitreise aus", time && timeOn.has(f.name) ? "ok" : "")),
+      h("div", { class: "pills" }, pill(state, f.aktiv && f.vorhanden && !f.problem ? "ok" : "warn"), f.zeitmaschine ? pill(f.tm_aktiv ? "Mac-Backup an" : "Mac-Backup wird übernommen …", f.tm_aktiv ? "ok" : "") : null, f.grenze_gb ? pill("Grenze " + f.grenze_gb + " GB", f.belegt >= f.grenze_gb * 1e9 ? "warn" : "ok") : null, pill(time && timeOn.has(f.name) ? "Zeitreise an" : "Zeitreise aus", time && timeOn.has(f.name) ? "ok" : "")),
       h("div", { class: "actions left" }, h("a", { class: "btn primary", href: dirLink(f.name) }, "Öffnen"),
-        h("button", { class: "btn", onclick: () => info("So verbindest du dich mit „" + f.name + "“", connectLines(host, null), h("code", {}, "\\\\" + host + "\\" + f.name), h("code", {}, "smb://" + host + "/" + encodeURIComponent(f.name))) }, "Verbinden"),
+        h("button", { class: "btn", onclick: () => info("So verbindest du dich mit „" + f.name + "“", connectLines(host, null), h("code", {}, "\\\\" + host + "\\" + f.name), h("code", {}, "smb://" + host + "/" + encodeURIComponent(f.name)), h("code", {}, davBase(host) + encodeURIComponent(f.name) + "/")) }, "Verbinden"),
         h("button", { class: "btn", onclick: () => editShare(f, accounts.benutzer, time, data) }, icon("edit", 16), "Bearbeiten")));
   });
   const add = () => ask({ title: "Neue Freigabe", text: "Name des Ordners. Ist er schon vorhanden, wird er freigegeben.", value: "", confirm: "Freigeben", action: async name => { await api("/api/shares/add", { name }); route(); } });
@@ -1746,9 +1924,30 @@ function editShare(f, users, time, all) {
     const button = toggle(label, get(), async () => { button.disabled = true; if (await change()) button.setAttribute("aria-checked", String(get())); button.disabled = false; });
     return button;
   };
+  const tmBox = h("div", { class: "form" });
+  const paintTm = () => tmBox.replaceChildren(...(f.zeitmaschine ? [
+    h("div", { class: "kv" }, h("span", {}, "Höchstgröße in GB (0 = unbegrenzt)"),
+      h("input", { class: "field", type: "number", min: "0", max: "100000", step: "1", value: String(f.tm_gb || 0), "aria-label": "Höchstgröße der Zeitmaschine in GB",
+        onchange: async event => { const gb = Number.parseInt(event.target.value, 10), value = Number.isFinite(gb) ? gb : 0; if (await send("/api/shares/update", { name: f.name, tm_gb: value })) f.tm_gb = value; } })),
+    all && all.zeitmaschine_moeglich === false ? h("div", { class: "banner" }, "Dafür fehlt auf dem NAS das Paket samba-vfs-modules. Nachholen: sudo apt install samba-vfs-modules") : null,
+    h("div", { class: "muted small" }, "Am Mac: Systemeinstellungen, Allgemein, Time Machine, Backup-Volume hinzufügen. Verbinde dich dazu einmal mit dieser Freigabe und melde dich an. Die Freigabe sollte nur für Backups genutzt werden.")].filter(Boolean) : []));
+  paintTm();
   const rows = [
     h("div", { class: "kv" }, h("span", {}, "Im Netzwerk sichtbar"), sw(f.name + " aktiv", () => f.aktiv, async () => { const ok = await send("/api/shares/update", { name: f.name, aktiv: !f.aktiv }); if (ok) f.aktiv = !f.aktiv; return ok; })),
     h("div", { class: "kv" }, h("span", {}, "Nur lesen"), sw(f.name + " nur lesen", () => f.nur_lesen, async () => { const ok = await send("/api/shares/update", { name: f.name, nur_lesen: !f.nur_lesen }); if (ok) f.nur_lesen = !f.nur_lesen; return ok; })),
+    h("div", { class: "kv" }, h("span", {}, "Mac-Backup (Zeitmaschine)"), sw(f.name + " Zeitmaschine", () => f.zeitmaschine, async () => { const ok = await send("/api/shares/update", { name: f.name, zeitmaschine: !f.zeitmaschine }); if (ok) { f.zeitmaschine = !f.zeitmaschine; paintTm(); } return ok; })),
+    tmBox,
+    h("div", { class: "kv" }, h("span", {}, "Speichergrenze in GB (0 = keine) · belegt " + size(f.belegt || 0)),
+      h("input", { class: "field", type: "number", min: "0", max: "100000", step: "1", value: String(f.grenze_gb || 0), "aria-label": "Speichergrenze der Freigabe in GB",
+        onchange: async event => { const gb = Number.parseInt(event.target.value, 10), value = Number.isFinite(gb) ? gb : 0; if (await send("/api/shares/update", { name: f.name, grenze_gb: value })) f.grenze_gb = value; } })),
+    h("div", { class: "kv" }, h("span", {}, "NFS (Linux-Rechner)"), h("span", {}, (f.nfs || []).length ? (f.nfs_schreiben && !f.nur_lesen ? "lesen und schreiben für " : "nur lesen für ") + f.nfs.join(", ") : "aus"),
+      h("button", { class: "btn", onclick: () => askForm({ title: "NFS-Zugriff für „" + f.name + "“", confirm: "Speichern", danger: true,
+        text: "NFS hat keine Anmeldung: jeder Rechner mit einer hier eingetragenen Adresse kommt herein und arbeitet als Benutzer basalt. Trage nur Rechner in deinem Heimnetz ein, getrennt durch Komma, z. B. 192.168.1.20, 192.168.1.0/24. Leer lassen schaltet NFS aus.",
+        fields: [{ key: "clients", label: "Erlaubte Rechner oder Netze", value: (f.nfs || []).join(", "), max: 600, optional: true },
+          { key: "modus", label: "Zugriff", options: [["ro", "Nur lesen"], ["rw", "Lesen und schreiben"]], value: f.nfs_schreiben ? "rw" : "ro" },
+          { key: "passwort", label: "Zur Bestätigung dein Passwort", type: "password", auto: "current-password" }],
+        action: async v => { await api("/api/shares/update", { name: f.name, nfs: v.clients.split(",").map(x => x.trim()).filter(Boolean), nfs_schreiben: v.modus === "rw", passwort: v.passwort }); route(); } }) }, "Ändern")),
+    f.grenze_gb ? h("div", { class: "muted small" }, "Die Grenze gilt für Hochladen und Kopieren in der Weboberfläche. Windows und Mac zeigen sie als Größe der Freigabe an, erzwingen sie dort aber nicht.") : null,
     time ? h("div", { class: "kv" }, h("span", {}, "Zeitreise (frühere Versionen)"), sw(f.name + " Zeitreise", () => on.has(f.name), async () => {
       const next = new Set(on); if (next.has(f.name)) next.delete(f.name); else next.add(f.name);
       const ok = await send("/api/zeitreise/einstellungen", { freigaben: [...next], aktiv: next.size > 0 });

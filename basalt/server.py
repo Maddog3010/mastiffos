@@ -7,6 +7,7 @@ import socket
 import ssl
 import sys
 import threading
+import queue
 import time
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,6 +30,10 @@ from .power import Power
 from .usb import Usb
 from .fotos import Fotos
 from .vorschau import Vorschau
+from .sftp import Sftp
+from .wireguard import WireGuard, WgError
+from .tailscale import Tailscale, is_tailscale as tailscale_net
+from .webdav import PREFIX as DAV, Dav
 from .icloud import ICloud
 from .suche import Suche
 from .auftraege import Auftraege
@@ -44,6 +49,7 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.css": ("app.css", "text/css; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/desktop.css": ("desktop.css", "text/css; charset=utf-8"),
+          "/skala.js": ("skala.js", "text/javascript; charset=utf-8"),
           "/desktop.js": ("desktop.js", "text/javascript; charset=utf-8"),
           "/icon.png": ("icon.png", "image/png"),
           "/logo.png": ("logo.png", "image/png")}
@@ -57,21 +63,22 @@ ROLE_TEXT = {"admin": "Administrator", "benutzer": "Benutzer"}
 CA_PATH = "/mastiffos-zertifikat.crt"        # öffentlich: nur das Zertifikat der Zertifizierungsstelle
 # Nur das dürfen normale Benutzer. Alles andere ist Administratoren vorbehalten.
 USER_GET = {"/api/home", "/api/files", "/api/search", "/api/trash", "/api/download", "/api/vorschau", "/api/zip", "/api/zeitreise/freigaben",
-            "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege", "/api/upload/stand"}
+            "/api/zeitreise/punkte", "/api/zeitreise/ordner", "/api/zeitreise/unterschiede", "/api/zeitreise/datei", "/api/auftraege", "/api/upload/stand", "/api/sftp"}
 USER_POST = {"/api/upload", "/api/folder", "/api/rename", "/api/delete", "/api/delete-many", "/api/move", "/api/copy", "/api/trash/restore",
-             "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen", "/api/zippen", "/api/upload/teil", "/api/kopieren/pruefen"}
+             "/api/trash/net-restore", "/api/password", "/api/logout", "/api/zeitreise/zurueck", "/api/auftraege/abbrechen", "/api/zippen", "/api/upload/teil", "/api/kopieren/pruefen", "/api/sftp/schluessel", "/api/sftp/schluessel/loeschen"}
 
 
 def _percent(part, whole):
     return round(part * 100 / whole) if whole else 0
 
 
-def allowed_client(host):
+def allowed_client(host, tailscale=False):
+    """Heimnetz, dieser Rechner selbst und, wenn der Schalter an ist, das Tailnet (Tailscale)."""
     try:
         ip = ipaddress.ip_address(host.split("%")[0])
     except ValueError:
         return False
-    return ip.is_private or ip.is_loopback or ip.is_link_local
+    return ip.is_private or ip.is_loopback or ip.is_link_local or (tailscale and tailscale_net(host))
 
 
 def allowed_host(header, hostname, extra=()):
@@ -148,6 +155,7 @@ class App:
         self.auth = Auth(os.path.join(cfg["state_dir"], "auth.json"), self.users)
         self.shares = Shares(self.store, cfg["state_dir"], cfg["status_dir"], self.users.rev)
         self.users.changed = self.shares.request_apply
+        self.store.limit_of = lambda name: next((s.get("grenze_gb", 0) for s in self.shares.load()["freigaben"] if s["name"] == name), 0) * 10 ** 9
         self.hostname = socket.gethostname()
         self.events = Events(os.path.join(cfg["state_dir"], "ereignisse.log"))
         self.mailer = Mailer(cfg["state_dir"], self.hostname, self.events)
@@ -166,6 +174,10 @@ class App:
         self.usb = Usb(cfg, self.store)
         self.fotos = Fotos(cfg, self.store)
         self.vorschau = Vorschau(cfg, self.store)
+        self.dav = Dav(self)
+        self.sftp = Sftp(cfg, self.shares)
+        self.tailscale = Tailscale(cfg)
+        self.wireguard = WireGuard(cfg)
         self.icloud = ICloud(cfg, self.store)
         self.suche = Suche(cfg, self.store)
         self.auftraege = Auftraege(self.store, on_done=self._auftrag_fertig)
@@ -212,6 +224,15 @@ class App:
         if not disk:
             return {"zustand": "unbekannt", "tage": None, "pro_tag": None}
         return prognose.forecast(self.verlauf.points(), disk["gesamt"])
+
+    def extra_hosts(self):
+        """Zusätzlich erlaubte Rechnernamen: aus der Einstellung und der Tailnet-Name, wenn der Zugang an ist."""
+        name = self.tailscale.host_name()
+        return list(self.cfg.get("hosts", ())) + ([name] if name else [])
+
+    def tailscale_info(self):
+        cert = _read_json(os.path.join(self.cfg["status_dir"], "zertifikat.json")) or {}
+        return self.tailscale.overview(cert.get("tailscale_zertifikat"))
 
     def health(self):
         """Gesundheitsring: sammelt die Tatsachen und lässt gesundheit.py rechnen."""
@@ -451,6 +472,42 @@ class Handler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    STREAM_SECONDS = 300
+    STREAM_BEAT = 15
+
+    def _stream(self):
+        """Server-Sent Events: neue Ereignisse kommen sofort. Nach fünf Minuten endet der Strom, der Browser verbindet neu."""
+        channel = self.app.events.subscribe()
+        if channel is None:
+            self.fail("Es sind schon genug Ströme offen.", 503)
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            self.wfile.write(b"retry: 5000\n\n")
+            self.wfile.flush()
+            end = time.monotonic() + self.STREAM_SECONDS
+            while time.monotonic() < end:
+                try:
+                    entry = channel.get(timeout=self.STREAM_BEAT)
+                    block = ("data: " + json.dumps(entry, ensure_ascii=False) + "\n\n").encode("utf-8")
+                except queue.Empty:
+                    block = b": ping\n\n"
+                self.wfile.write(block)
+                self.wfile.flush()
+        except OSError:
+            pass                           # der Browser hat die Verbindung geschlossen
+        finally:
+            self.app.events.unsubscribe(channel)
+
     def fail(self, message, status):
         self.json({"fehler": message}, status)
 
@@ -463,11 +520,10 @@ class Handler(BaseHTTPRequestHandler):
         return cookie["basalt"].value if "basalt" in cookie else None
 
     def _gate(self):
-        if not allowed_client(self.client_address[0]):
+        if not allowed_client(self.client_address[0], self.app.tailscale.enabled()):
             self.fail("MastiffOS ist nur im Heimnetz erreichbar.", 403)
             return False
-        if not allowed_host(self.headers.get("Host"), self.app.hostname,
-                            self.app.cfg.get("hosts", ())):
+        if not allowed_host(self.headers.get("Host"), self.app.hostname, self.app.extra_hosts()):
             self.fail("Unbekannter Rechnername. Bitte die IP-Adresse verwenden.", 421)
             return False
         return True
@@ -518,7 +574,32 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 pass
 
+    def _is_dav(self):
+        path = urlsplit(self.path).path
+        return path == DAV or path.startswith(DAV + "/")
+
+    def _dav(self):
+        """WebDAV: eigene Anmeldung (Basic) und eigene Antworten, deshalb außerhalb von _handle."""
+        try:
+            if not self._gate():
+                return
+            if not self._is_dav():
+                return self.fail("Diese Methode gibt es hier nicht.", 405)
+            self.app.dav.handle(self)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            pass
+        except Exception as error:
+            print("Fehler bei WebDAV: %r" % (error,), file=sys.stderr)
+            try:
+                self.fail("Interner Fehler. Details im Systemprotokoll.", 500)
+            except OSError:
+                pass
+
+    do_PUT = do_DELETE = do_PROPFIND = do_PROPPATCH = do_MKCOL = do_MOVE = do_COPY = do_LOCK = do_UNLOCK = do_OPTIONS = do_HEAD = _dav
+
     def do_GET(self):
+        if self._is_dav():
+            return self._dav()
         self._handle(self._get)
 
     def do_POST(self):
@@ -579,6 +660,8 @@ class Handler(BaseHTTPRequestHandler):
             self.json(app.home(access))
         elif path == "/api/users":
             self.json(app.accounts())
+        elif path == "/api/strom":
+            self._stream()
         elif path == "/api/status":
             self.json(dict(self.app.status(), verschluesselt=self.secure, https_port=app.cfg["https_port"]))
         elif path == "/api/files":
@@ -633,6 +716,12 @@ class Handler(BaseHTTPRequestHandler):
             self.json(app.mailer.public())
         elif path == "/api/pool":
             self.json(app.pool.overview())
+        elif path == "/api/sftp":
+            self.json(app.sftp.overview(access.name, access.admin))
+        elif path == "/api/tailscale":
+            self.json(app.tailscale_info())
+        elif path == "/api/wireguard":
+            self.json(app.wireguard.overview())
         elif path == "/api/netz":
             self.json(dict(app.netz.overview(), einrichtung_offen=app.einrichtung.offen()))
         elif path == "/api/storage":
@@ -833,6 +922,27 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("Installation der heruntergeladenen Version wurde angefordert", user=access.name)
             self.json({"ok": True})
             return
+        if path in ("/api/sftp/schluessel", "/api/sftp/schluessel/loeschen"):
+            self._confirm(access, self._text(data, "passwort"))
+            if path.endswith("loeschen"):
+                app.sftp.remove_key(access.name, self._text(data, "ende"))
+                self.audit("SFTP-Schlüssel entfernt", "aenderung", user=access.name)
+            else:
+                app.sftp.add_key(access.name, self._text(data, "schluessel"))
+                self.audit("SFTP-Schlüssel hinterlegt", "aenderung", user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/sftp/einstellung":
+            if not access.admin:
+                raise FileError("Das darf nur ein Administrator.", 403)
+            self._confirm(access, self._text(data, "passwort"))
+            port = data.get("port")
+            if port in (app.cfg["port"], app.cfg["https_port"], 445, 139):
+                raise FileError("Dieser Port ist schon belegt.")
+            app.sftp.configure(data.get("aktiv"), port)
+            self.audit("SFTP %s (Port %s)" % ("eingeschaltet" if data.get("aktiv") else "ausgeschaltet", port), "warnung", user=access.name)
+            self.json({"ok": True})
+            return
         if path == "/api/logout":
             app.auth.logout(self.token())
             self.json({"ok": True}, extra=[("Set-Cookie", self._cookie())])
@@ -861,7 +971,7 @@ class Handler(BaseHTTPRequestHandler):
                        user=access.name)
             self.json({"ok": True})
             return
-        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/netz/", "/api/pool/", "/api/einrichtung/", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
+        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/netz/", "/api/tailscale", "/api/wireguard", "/api/pool/", "/api/einrichtung/", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
             self._admin_actions(access, path, data)
             return
         if path in ("/api/move", "/api/copy", "/api/delete-many"):
@@ -1004,8 +1114,11 @@ class Handler(BaseHTTPRequestHandler):
             app.shares.add(self._text(data, "name"))
             self.audit("Freigabe „%s“ angelegt" % self._text(data, "name"), user=access.name)
         elif path == "/api/shares/update":
-            app.shares.update(self._text(data, "name"), data.get("aktiv"), data.get("nur_lesen"))
-            self.audit("Freigabe „%s“ geändert" % self._text(data, "name"), user=access.name)
+            if data.get("nfs") is not None or data.get("nfs_schreiben") is not None:      # öffnet die Freigabe ohne Anmeldung für Rechner
+                self._confirm(access, self._text(data, "passwort"))
+            app.shares.update(self._text(data, "name"), data.get("aktiv"), data.get("nur_lesen"), data.get("zeitmaschine"), data.get("tm_gb"), data.get("grenze_gb"),
+                              data.get("nfs"), data.get("nfs_schreiben"))
+            self.audit("Freigabe „%s“ geändert%s" % (self._text(data, "name"), " (NFS-Zugriff)" if data.get("nfs") is not None else ""), "warnung" if data.get("nfs") else "aenderung", user=access.name)
         elif path == "/api/shares/remove":
             app.shares.remove(self._text(data, "name"))
             self.audit("Freigabe „%s“ entfernt" % self._text(data, "name"), user=access.name)
@@ -1074,9 +1187,63 @@ class Handler(BaseHTTPRequestHandler):
             if data.get("verstanden") is not True:
                 raise FileError("Bitte bestätige, dass die Daten auf den Laufwerken gelöscht werden.")
             names = data.get("laufwerke")
-            job = app.pool.request_create(data.get("modus"), names if isinstance(names, list) else [])
-            self.audit("Speicher-Pool wird eingerichtet (%s: %s)" % (job["modus"], ", ".join(job["geraete"])), "warnung", user=access.name)
+            job = app.pool.request_create(data.get("modus"), names if isinstance(names, list) else [], move=data.get("verschieben") is True)
+            self.audit("Speicher-Pool wird eingerichtet (%s: %s)%s" % (job["modus"], ", ".join(job["geraete"]), ", Daten werden kopiert" if job.get("verschieben") else ""), "warnung", user=access.name)
             self.json({"ok": True})
+            return
+        if path in ("/api/pool/hinzufuegen", "/api/pool/ersetzen"):
+            self._confirm(access, self._text(data, "passwort"))
+            if data.get("verstanden") is not True:
+                raise FileError("Bitte bestätige, dass alle Daten auf dem neuen Laufwerk gelöscht werden.")
+            if path.endswith("hinzufuegen"):
+                job = app.pool.request_add(data.get("laufwerk"), data.get("spiegeln"))
+                self.audit("Pool: Laufwerk %s wird hinzugefügt%s" % (job["geraet"], " (Spiegel)" if job["spiegeln"] else ""), "warnung", user=access.name)
+            else:
+                job = app.pool.request_replace(data.get("devid"), data.get("laufwerk"))
+                self.audit("Pool: Laufwerk %d wird durch %s ersetzt" % (job["devid"], job["geraet"]), "warnung", user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/pool/altkopie-loeschen":
+            self._confirm(access, self._text(data, "passwort"))
+            if data.get("verstanden") is not True:
+                raise FileError("Bitte bestätige, dass deine Dateien im Pool vollständig sind.")
+            app.pool.request_old_delete()
+            self.audit("Pool: alte Kopie auf dem Systemlaufwerk wird gelöscht", "warnung", user=access.name)
+            self.json({"ok": True})
+            return
+        if path == "/api/pool/abbrechen":
+            job = app.pool.request_cancel(data.get("was"))
+            self.audit("Pool: %s wird abgebrochen" % ("Austausch" if job["was"] == "austausch" else "Spiegelaufbau"), "warnung", user=access.name)
+            self.json({"ok": True})
+            return
+        if path.startswith("/api/wireguard"):
+            self._confirm(access, self._text(data, "passwort"))
+            try:
+                if path == "/api/wireguard/einstellung":
+                    app.wireguard.configure(data.get("aktiv"), data.get("adresse"), data.get("port", 51820))
+                    self.audit("WireGuard-Zugang %s" % ("eingeschaltet" if data.get("aktiv") else "ausgeschaltet"), "warnung", user=access.name)
+                    self.json(app.wireguard.overview())
+                elif path == "/api/wireguard/geraet":
+                    device = app.wireguard.add_device(data.get("name"))
+                    self.audit("WireGuard-Gerät „%s“ hinzugefügt" % device["name"], "warnung", user=access.name)
+                    matrix = qr.encode(device["konfiguration"])
+                    self.json(dict(device, qr=["".join("1" if cell else "0" for cell in row) for row in matrix]))
+                elif path == "/api/wireguard/geraet/loeschen":
+                    name = app.wireguard.remove_device(self._text(data, "id"))
+                    self.audit("WireGuard-Gerät „%s“ entfernt" % name, "warnung", user=access.name)
+                    self.json(app.wireguard.overview())
+                else:
+                    self.fail("Unbekannter Pfad.", 404)
+            except WgError as error:
+                raise FileError(str(error), error.status)
+            return
+        if path == "/api/tailscale":
+            self._confirm(access, self._text(data, "passwort"))
+            if not isinstance(data.get("aktiv"), bool):
+                raise FileError("Bitte „an“ oder „aus“ angeben.")
+            app.tailscale.set_enabled(data["aktiv"])
+            self.audit("Zugang über Tailscale %s" % ("eingeschaltet" if data["aktiv"] else "ausgeschaltet"), "warnung", user=access.name)
+            self.json(app.tailscale_info())
             return
         if path == "/api/pool/pruefen":
             app.pool.request_scrub()
@@ -1291,9 +1458,9 @@ class Redirect(BaseHTTPRequestHandler):
 
     def _go(self):
         app = self.server.app
-        if not allowed_client(self.client_address[0]):
+        if not allowed_client(self.client_address[0], app.tailscale.enabled()):
             return self._refuse(403, "MastiffOS ist nur im Heimnetz erreichbar.")
-        if not allowed_host(self.headers.get("Host"), app.hostname, app.cfg.get("hosts", ())):
+        if not allowed_host(self.headers.get("Host"), app.hostname, app.extra_hosts()):
             return self._refuse(421, "Unbekannter Rechnername. Bitte die IP-Adresse verwenden.")
         parts = urlsplit(self.path)
         if self.command in ("GET", "HEAD") and parts.path == CA_PATH:

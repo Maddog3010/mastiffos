@@ -32,7 +32,7 @@ const SHAPES = {
 };
 function sym(name, size = 20, cls = "ic") {
   const svg = document.createElementNS(NS, "svg");
-  for (const [k, v] of Object.entries({ class: cls, width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  for (const [k, v] of Object.entries({ class: cls, width: size * S, height: size * S, viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(k, v);
   const path = document.createElementNS(NS, "path");
   path.setAttribute("d", SHAPES[name] || SHAPES.apps);
   svg.append(path);
@@ -54,7 +54,8 @@ const APPS = {
   konto: { t: "Mein Konto", size: [720, 520], tile: "#3b6fd4" },
 };
 const ALIAS = { suche: "dateien", freigaben: "dateien", gesundheit: "speicher", pruefung: "speicher", geraete: "apps" };
-const MIN_W = 360, MIN_H = 240, BAR = 40;
+const S = window.UI_SCALE || 1;
+const MIN_W = 360 * S, MIN_H = 240 * S, BAR = 40 * S;
 const D = { wins: [], z: 10, active: null, seq: 0, root: null, work: null, menu: null, panel: null, status: null, events: [], timers: [], narrow: false };
 const mine = () => me.name || "x";
 const allowed = key => APPS[key] && (!APPS[key].admin || isAdmin());
@@ -108,7 +109,7 @@ function snap(win, zone) {
 }
 function unsnap(win) {
   if (win.state === "normal") return;
-  const p = win.prev || { x: 60, y: 40, w: 860, h: 560 };
+  const p = win.prev || { x: 60 * S, y: 40 * S, w: 860 * S, h: 560 * S };
   Object.assign(win, p, { state: "normal" }); layout(win);
 }
 function focus(win) {
@@ -192,10 +193,10 @@ function startResize(win, dir, ev) {
 }
 function make(key, hash, geometry) {
   const app = APPS[key], { w: sw, h: sh } = space();
-  const cascade = (D.seq++ % 8) * 28;
-  const g = Object.assign({ w: Math.min(app.size[0], sw - 40), h: Math.min(app.size[1], sh - 30), state: "normal", min: false }, geometry || {});
-  g.x = geometry && geometry.x !== undefined ? geometry.x : Math.max(0, Math.min(sw - g.w, 70 + cascade));
-  g.y = geometry && geometry.y !== undefined ? geometry.y : Math.max(0, Math.min(sh - g.h, 24 + cascade));
+  const cascade = (D.seq++ % 8) * 28 * S;
+  const g = Object.assign({ w: Math.min(app.size[0] * S, sw - 40 * S), h: Math.min(app.size[1] * S, sh - 30 * S), state: "normal", min: false }, geometry || {});
+  g.x = geometry && geometry.x !== undefined ? geometry.x : Math.max(0, Math.min(sw - g.w, 70 * S + cascade));
+  g.y = geometry && geometry.y !== undefined ? geometry.y : Math.max(0, Math.min(sh - g.h, 24 * S + cascade));
   const win = Object.assign({ id: ++D.seq, app: key, hash: hash || "#" + (app.hash || key), prev: null }, g);
   win.frame = h("iframe", { class: "wframe", src: "/?fenster=1" + win.hash, title: label(key) });
   win.titleEl = h("span", { class: "wtitle" }, label(key));
@@ -296,6 +297,12 @@ function paintResults(q) {
   box.replaceChildren(h("div", { class: "sgt" }, "Apps"), hits.length ? hits.map(k => { const b = h("button", { class: "srow", "data-go": "#" + (APPS[k].hash || k), onclick: () => openHash("#" + (APPS[k].hash || k)) }, h("span", { class: "sico sm" }, sym(k, 18)), label(k)); b.firstChild.style.setProperty("--tile", APPS[k].tile); return b; }) : h("div", { class: "muted small pad" }, "Keine App gefunden."),
     h("div", { class: "sgt" }, "Dateien"), h("button", { class: "srow", "data-go": "#suche/" + encodeURIComponent(q.trim()), onclick: () => openHash("#suche/" + encodeURIComponent(q.trim())) }, h("span", { class: "sico sm plain" }, sym("suche", 18)), "In Dateien suchen: „" + q.trim() + "“"));
 }
+const SCALES = ["", "100", "125", "150", "200"];
+function nextScale() {
+  const now = store.get("basalt-skala", ""), next = SCALES[(SCALES.indexOf(now) + 1) % SCALES.length];
+  try { if (next) localStorage.setItem("basalt-skala", next); else localStorage.removeItem("basalt-skala"); } catch { /* egal */ }
+  location.reload();
+}
 function openActions() {
   const wasOpen = !!D.root.querySelector(".actionc");
   closeMenus();
@@ -312,6 +319,7 @@ function openActions() {
     h("div", { class: "acq" }, quick("optik", "Einfache Optik", plain, () => { store.set("basalt-einfach", plain ? "0" : "1"); applyPlain(); }),
       quick("vollbild", "Vollbild", !!document.fullscreenElement, () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }),
       quick("desktop", "Desktop zeigen", false, () => { closeMenus(); D.wins.forEach(w => { if (!w.min) minimize(w); }); }),
+      quick("vollbild", "Größe: " + (store.get("basalt-skala", "") ? store.get("basalt-skala") + " %" : "Auto"), false, nextScale),
       quick("abmelden", "Abmelden", false, logout)));
   D.root.append(panel);
   store.set("basalt-meldungen-" + mine(), now); paintBell(true);
@@ -348,7 +356,7 @@ async function refresh() {
   paintBell();
 }
 // Desktop-Symbole: frei verschiebbar (rastet in ein Raster), pro Benutzer gemerkt. Zum Entfernen in die Leiste oben ziehen.
-const CELL = { w: 96, h: 108, pad: 8 };
+const CELL = { w: 96 * S, h: 108 * S, pad: 8 * S };
 const iconKey = () => "basalt-symbole-" + mine();
 function iconBounds() {
   const box = D.iconBox, w = box.clientWidth || innerWidth, ht = box.clientHeight || innerHeight - BAR;
@@ -416,8 +424,8 @@ function makeIcon(icon) {
     if (ev.button !== 0) return;
     const sx = ev.clientX, sy = ev.clientY, ox = parseFloat(wrap.style.left), oy = parseFloat(wrap.style.top), box = D.iconBox.getBoundingClientRect();
     let moved = false, away = false, long = false;
-    const press = setTimeout(() => { long = true; iconMenu(k, sx, sy); }, 500);
-    n.setPointerCapture(ev.pointerId);
+    const press = ev.pointerType === "mouse" ? 0 : setTimeout(() => { long = true; iconMenu(k, sx, sy); }, 500);   // Maus: Rechtsklick
+    try { n.setPointerCapture(ev.pointerId); } catch { /* geht auch ohne */ }
     const move = e => {
       if (!moved && Math.hypot(e.clientX - sx, e.clientY - sy) < 6) return;
       clearTimeout(press);
@@ -428,7 +436,7 @@ function makeIcon(icon) {
       wrap.classList.toggle("removing", away); D.root.querySelector(".taskbar").classList.toggle("drop", away);
     };
     const end = e => {
-      n.removeEventListener("pointermove", move); n.removeEventListener("pointerup", end); n.removeEventListener("pointercancel", end);
+      document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", end); document.removeEventListener("pointercancel", end);
       try { n.releasePointerCapture(ev.pointerId); } catch { /* egal */ }
       clearTimeout(press);
       D.root.classList.remove("dragging"); D.root.querySelector(".taskbar").classList.remove("drop");
@@ -438,8 +446,9 @@ function makeIcon(icon) {
       if (away && e.type === "pointerup") { D.icons = D.icons.filter(i => i.app !== k); saveIcons(); renderIcons(); }
       else placeIcon(k, parseFloat(wrap.style.left), parseFloat(wrap.style.top));
     };
-    n.addEventListener("pointermove", move); n.addEventListener("pointerup", end); n.addEventListener("pointercancel", end);
+    document.addEventListener("pointermove", move); document.addEventListener("pointerup", end); document.addEventListener("pointercancel", end);
   });
+  n.addEventListener("mousedown", e => e.preventDefault());       // verhindert Textauswahl und Ziehen des Browsers (Safari)
   return wrap;
 }
 function renderIcons() { D.iconBox.replaceChildren(...D.icons.map(makeIcon)); }
@@ -451,14 +460,14 @@ function dragFromMenu(btn, key) {
     if (ev.button !== 0) return;
     const sx = ev.clientX, sy = ev.clientY;
     let ghost = null;
-    btn.setPointerCapture(ev.pointerId);
+    try { btn.setPointerCapture(ev.pointerId); } catch { /* geht auch ohne */ }
     const move = e => {
       if (!ghost && Math.hypot(e.clientX - sx, e.clientY - sy) < 6) return;
       if (!ghost) { ghost = h("div", { class: "dghost" }, h("span", { class: "sico big" }, sym(key, 30))); ghost.firstChild.style.setProperty("--tile", APPS[key].tile); D.root.append(ghost); D.menu.classList.add("dragging"); }
       ghost.style.left = e.clientX + "px"; ghost.style.top = e.clientY + "px";
     };
     const end = e => {
-      btn.removeEventListener("pointermove", move); btn.removeEventListener("pointerup", end); btn.removeEventListener("pointercancel", end);
+      document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", end); document.removeEventListener("pointercancel", end);
       try { btn.releasePointerCapture(ev.pointerId); } catch { /* egal */ }
       if (!ghost) return;
       ghost.remove(); suppress = true; setTimeout(() => { suppress = false; }, 0);
@@ -467,8 +476,9 @@ function dragFromMenu(btn, key) {
       if (e.type === "pointerup" && !inside && e.clientY > BAR) { const b = D.iconBox.getBoundingClientRect(), x = e.clientX - b.left - CELL.w / 2, y = e.clientY - b.top - 30; closeMenus(); placeIcon(key, x, y); }
       else menu.classList.remove("dragging");
     };
-    btn.addEventListener("pointermove", move); btn.addEventListener("pointerup", end); btn.addEventListener("pointercancel", end);
+    document.addEventListener("pointermove", move); document.addEventListener("pointerup", end); document.addEventListener("pointercancel", end);
   });
+  btn.addEventListener("mousedown", e => e.preventDefault());
 }
 function narrowCheck() {
   const narrow = innerWidth < 760;
@@ -486,7 +496,7 @@ function keys(e) {
     else if (e.key.toLowerCase() === "s") { e.preventDefault(); D.root.querySelector(".tsearch input").focus(); }
   }
 }
-function stop() { D.timers.forEach(clearInterval); D.timers = []; D.root = null; window.removeEventListener("resize", narrowCheck); document.removeEventListener("keydown", keys); window.removeEventListener("message", onMessage); window.removeEventListener("hashchange", onHash); }
+function stop() { D.timers.forEach(clearInterval); D.timers = []; if (D.stream) { D.stream.close(); D.stream = null; } D.root = null; window.removeEventListener("resize", narrowCheck); document.removeEventListener("keydown", keys); window.removeEventListener("message", onMessage); window.removeEventListener("hashchange", onHash); }
 function onMessage(e) {
   if (e.origin !== location.origin || !D.root || !e.data) return;
   const win = D.wins.find(w => w.frame.contentWindow === e.source);
@@ -521,9 +531,23 @@ function desktopStart(session) {
   narrowCheck();
   window.addEventListener("resize", narrowCheck); document.addEventListener("keydown", keys); window.addEventListener("message", onMessage); window.addEventListener("hashchange", onHash);
   D.root.addEventListener("dragstart", e => e.preventDefault());
+  D.root.addEventListener("selectstart", e => e.preventDefault());
   D.root.addEventListener("pointerdown", e => { if (!e.target.closest(".dicon")) D.root.querySelectorAll(".dicon.sel").forEach(x => x.classList.remove("sel")); });
   paintClock(); D.timers.push(setInterval(paintClock, 15000));
   refresh(); D.timers.push(setInterval(refresh, 60000));
+  if (isAdmin() && window.EventSource) {
+    // neue Meldungen sofort anzeigen; das Abfragen jede Minute bleibt als Rückfall bestehen
+    D.stream = new EventSource("/api/strom");
+    D.stream.onmessage = ev => {
+      try {
+        const e = JSON.parse(ev.data);
+        if (!e || typeof e.t !== "number" || typeof e.text !== "string") return;
+        D.events = [e, ...D.events].slice(0, 20);
+        paintBell();
+        if (D.root && D.root.querySelector(".actionc")) { openActions(); openActions(); }
+      } catch { /* ignorieren */ }
+    };
+  }
   // gespeicherte Fenster wiederherstellen, sonst ein Startfenster
   let saved = [];
   try { saved = JSON.parse(store.get("basalt-fenster-" + mine(), "[]")); } catch { /* neu */ }

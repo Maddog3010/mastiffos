@@ -98,10 +98,24 @@ if [ "$UPDATE" -eq 0 ] && ! command -v smartctl >/dev/null; then
     warn "smartmontools fehlt. Der Plattenzustand bleibt leer. Nachholen: sudo apt install smartmontools"
 fi
 
+# Bonjour für die Zeitmaschine des Mac: nur bei der Erstinstallation, optional.
+if [ "$UPDATE" -eq 0 ] && ! command -v avahi-daemon >/dev/null; then
+  timeout 120 env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends avahi-daemon >/dev/null 2>&1 ||
+    warn "avahi-daemon fehlt. Der Mac findet Zeitmaschine-Freigaben dann nicht von selbst. Nachholen: sudo apt install avahi-daemon"
+fi
+
 # Speicher-Pool (btrfs): nur bei der Erstinstallation. Ohne die Werkzeuge bleibt der Pool-Assistent gesperrt.
 if [ "$UPDATE" -eq 0 ] && ! command -v mkfs.btrfs >/dev/null; then
   timeout 120 env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends btrfs-progs >/dev/null 2>&1 ||
     warn "btrfs-progs fehlt. Der Pool-Assistent geht erst damit. Nachholen: sudo apt install btrfs-progs"
+fi
+if [ "$UPDATE" -eq 0 ] && ! command -v wg-quick >/dev/null; then
+  timeout 120 env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wireguard-tools >/dev/null 2>&1 ||
+    warn "wireguard-tools fehlt. Der WireGuard-Zugang geht erst damit. Nachholen: sudo apt install wireguard-tools"
+fi
+if ! command -v rsync >/dev/null; then
+  timeout 120 env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends rsync >/dev/null 2>&1 ||
+    warn "rsync fehlt. Ohne geht das Verschieben vorhandener Daten auf den Pool nicht. Nachholen: sudo apt install rsync"
 fi
 
 # Für die Update-Suche (HTTPS). Fehlt das Netz, läuft alles andere trotzdem.
@@ -234,7 +248,7 @@ systemctl enable --now basalt-usb.path
 systemctl enable --now basalt-zusatz.path
 systemctl enable --now basalt-platten.path basalt-platten.timer
 systemctl enable --now basalt-zeitreise.path basalt-zeitreise.timer
-systemctl enable --now basalt-zertifikat.timer
+systemctl enable --now basalt-zertifikat.timer basalt-tailscale.path basalt-wireguard.path basalt-wireguard.timer
 systemctl enable basalt.service
 systemctl reset-failed basalt.service 2>/dev/null || true   # sonst kann ein Rücksetzen blockiert sein
 systemctl restart basalt.service

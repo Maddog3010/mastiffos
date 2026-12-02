@@ -54,7 +54,13 @@
 | ⏳ **Zeitreise** | Stündliche Schnappschüsse je Freigabe: alte Stände ansehen, laden, zurückholen (überschreibt nie) |
 | 🩺 **Gesundheit** | Plattenzustand (SMART) in einfacher Sprache, Prognose „Speicher voll in …“, Ring von 0 bis 100 |
 | 📱 **Geräte** | Koppeln per QR-Code, Vorbereitung für die iOS-App (nur lesen) |
-| 💽 **Speicher-Pool** | Freie Laufwerke als Einzelplatte oder Spiegel (btrfs) einrichten, Zustand und Prüfung (nur bei leerem Datenordner) |
+| 💽 **Speicher-Pool** | Freie Laufwerke als Einzelplatte, Spiegel, Dreifach-Spiegel, RAID 10, RAID 5 oder RAID 6 (btrfs) einrichten, später Laufwerke hinzufügen oder ersetzen, vorhandene Daten verschieben, Umbau abbrechen, alte Kopie löschen |
+| 📏 **Speichergrenzen** | Obergrenze je Freigabe in GB; in der Weboberfläche und per WebDAV durchgesetzt, bei Samba nur angezeigt |
+| 🌐 **WebDAV, SFTP, NFS** | Weitere Wege zu den Dateien: WebDAV über HTTPS, SFTP nur mit SSH-Schlüssel und ohne Shell, NFS nur für eingetragene Adressen |
+| 🖥️ **Desktop** | Fenster, Startmenü, verschiebbare Symbole; Größe passt sich 4K-Bildschirmen an oder lässt sich im Meldungsfenster wählen |
+| 🔐 **WireGuard** | Eigener VPN-Zugang zum NAS (Schalter, Geräteprofile mit QR-Code), die Geräte erreichen nur das NAS |
+| 🛰️ **Tailscale** | Zugang aus dem eigenen Tailnet für die Oberfläche (Schalter, standardmäßig aus), ohne Portfreigabe im Router |
+| 🔔 **Live-Meldungen** | Neue Ereignisse erscheinen sofort an der Glocke (nur Administratoren) |
 | 🧭 **Einrichtung** | Assistent beim ersten Start; Rechnername und Zeitzone später in den Einstellungen ändern |
 | ⏻ **Neustart** | Neu starten und Herunterfahren in der Oberfläche, optional Meldungen per E-Mail |
 
@@ -204,6 +210,25 @@ Signatur geprüft.
 > Wer den privaten Signaturschlüssel besitzt, kann Updates für dein System erstellen.
 
 ## 🔒 Sicherheit und Betrieb
+
+<details>
+<summary><b>🔑 Signierschlüssel sichern (für alle, die Updates veröffentlichen)</b></summary>
+
+<br>
+
+- Der Schlüssel entsteht einmal mit `python3 veroeffentlichen.py schluessel` und liegt standardmäßig unter
+  `~/mastiffos-schluessel/release.key` auf dem Rechner, auf dem du veröffentlichst. Er wird **nie überschrieben**
+  und **nie in den Projektordner oder nach GitHub** gelegt.
+- **Mache eine Kopie auf einem USB-Stick** und bewahre ihn getrennt vom Rechner auf. Ohne den Schlüssel kannst du
+  keine Updates mehr veröffentlichen, mit ihm kann jeder Updates für dein System erstellen: also nicht in die Cloud,
+  nicht in E-Mails.
+- Jedes NAS merkt sich beim Installieren den **öffentlichen** Teil (`/etc/basalt/update.pub`) und nimmt nur Updates an,
+  die dazu passen.
+- **Schlüssel verloren oder gestohlen:** Erzeuge einen neuen und installiere die nächste Version einmal über die
+  Konsole (`bash mastiffos.sh --update <Nummer>` oder `sudo bash mastiffos.sh`), damit das NAS den neuen öffentlichen Teil
+  bekommt. Danach laufen Updates wieder wie gewohnt. Ein gestohlener alter Schlüssel ist dann wertlos.
+
+</details>
 
 <details>
 <summary><b>Verschlüsselte Oberfläche und Zertifikat</b></summary>
@@ -379,6 +404,67 @@ Im Proxmox-Fall genügt es, den Container zu löschen – **samt Daten**.
 
 </details>
 
+<details>
+<summary><b>🌐 Von Computern und Apps verbinden (WebDAV, SFTP, NFS)</b></summary>
+
+<br>
+
+Alle Wege nutzen dieselben Rechte wie die Weboberfläche. Keiner ist für das Internet gedacht.
+
+- **WebDAV**: Adresse `https://<Name-oder-IP>/dav/<Freigabe>/`, Anmeldung mit MastiffOS-Name und -Passwort.
+  Nur über HTTPS (Zertifikat einmal vertrauen). Windows: *Netzlaufwerk verbinden*, Mac: *Mit Server verbinden*.
+  Gelöschtes landet im Papierkorb.
+- **SFTP**: Unter *Konto* den öffentlichen SSH-Schlüssel eintragen, ein Administrator schaltet SFTP ein.
+  Es gibt kein Passwort und keine Shell, nur die eigenen Freigaben mit den eigenen Rechten.
+- **NFS**: Je Freigabe unter *Bearbeiten* einschalten und die erlaubten Adressen eintragen (einzelne IP oder
+  Netz bis /16). Standardmäßig nur lesend. NFS kennt keine Benutzeranmeldung; wer eine erlaubte Adresse hat, hat Zugriff.
+- **Speichergrenze**: Bei Samba wird sie nur angezeigt, dort lässt sich Überschreiten nicht verhindern.
+
+</details>
+
+<details>
+<summary><b>🔐 Von unterwegs über WireGuard</b></summary>
+
+1. Auf dem Router einen Namen für deine Heimadresse einrichten (DynDNS) und den **UDP-Port 51820** an das NAS weiterleiten.
+2. **Einstellungen → Zugang über WireGuard → Einschalten**, Adresse und Port eintragen (Passwort nötig). Das Paket `wireguard-tools` wird bei der Installation mitgebracht.
+3. **Gerät hinzufügen**: Name eingeben, in der WireGuard-App „Tunnel hinzufügen → QR-Code“ scannen oder die Datei laden.
+4. Mit aktivem Tunnel öffnest du `https://10.77.0.1:8443`.
+
+- Der geheime Schlüssel des Geräts wird nur einmal angezeigt und nicht auf dem NAS gespeichert.
+- Die Geräte erreichen nur das NAS (10.77.0.1), kein weiteres Gerät im Heimnetz. Das NAS leitet nichts weiter.
+- Das Zertifikat trägt die Adresse 10.77.0.1 nicht; der Browser warnt dort ggf. einmal, die Verbindung ist durch WireGuard trotzdem verschlüsselt.
+- WebDAV, SFTP, NFS und Samba hören auf allen Adressen und sind im VPN ebenfalls erreichbar.
+- Entfernst du ein Gerät, verliert es sofort den Zugang.
+</details>
+
+<details>
+<summary><b>🛰️ Von unterwegs über Tailscale</b></summary>
+
+<br>
+
+1. Tailscale auf dem NAS installieren (tailscale.com/download) und mit `sudo tailscale up` anmelden. Auf dem Handy oder Laptop dasselbe Konto verwenden.
+2. In MastiffOS: **Einstellungen → Zugang über Tailscale → Einschalten** (Passwort nötig). Standardmäßig ist der Zugang aus.
+3. Öffnen: `https://<Name>.<Tailnet>.ts.net:8443`, den Namen zeigt die Karte an. Die Tailscale-Adresse `100.x.x.x` geht auch.
+
+- Es braucht **keine Portfreigabe** im Router. Der Verkehr läuft verschlüsselt durch Tailscale.
+- Wer in deinem Tailnet ist, erreicht die Anmeldeseite. Prüfe in Tailscale, welche Geräte und Personen dazugehören.
+- **Nicht** mit „Tailscale Funnel“ ins offene Internet stellen.
+- Das Zertifikat trägt die Tailscale-Namen nur, wenn die Zertifizierungsstelle neu ist (Neuinstallation oder neuer Rechnername). Bei einer älteren erscheint an der Tailscale-Adresse einmal eine Browserwarnung; die Karte weist darauf hin.
+- WebDAV, SFTP, NFS und Samba hören auf allen Adressen und sind darüber ebenfalls erreichbar. Bei NFS müssen die Tailscale-Adressen einzeln eingetragen werden.
+
+</details>
+
+<details>
+<summary><b>🖥️ Bildschirmgröße (4K)</b></summary>
+
+<br>
+
+Ab etwa 2400 Pixel Breite vergrößert sich die Oberfläche selbst (1,25-fach), ab 3400 Pixeln doppelt.
+Wer das Betriebssystem schon skalieren lässt, bekommt keine doppelte Vergrößerung. Manuell: Glocke öffnen,
+Kachel **Größe** drücken (Auto, 100, 125, 150, 200 Prozent). Die Wahl gilt je Browser.
+
+</details>
+
 ## ⚠️ Grenzen dieser Version
 
 - USB, Fotos und iCloud sind nur für Administratoren. Ein Proxmox-Container sieht USB-Datenträger erst, wenn der Host sie durchreicht. Der Stick wird nur lesend eingebunden; Regeln für automatischen Import gibt es noch nicht.
@@ -388,11 +474,13 @@ Im Proxmox-Fall genügt es, den Container zu löschen – **samt Daten**.
 - Nur für das Heimnetz. Die Oberfläche ist verschlüsselt, aber nicht für den Zugriff aus dem Internet gedacht.
 - Das Zertifikat ist selbst ausgestellt: Ohne einmalige Installation warnt der Browser. Die Netzwerkfreigaben
   (Samba) laufen wie bisher.
-- Zugriffe von öffentlichen Adressen und über Tailscale-Adressen werden abgewiesen.
+- Zugriffe von öffentlichen Adressen werden abgewiesen. Adressen aus dem Tailscale-Netz nur, wenn du den Zugang unter **Einstellungen → Zugang über Tailscale** einschaltest.
 - Zeitreise ist ein Schnappschuss auf demselben Laufwerk: Sie schützt vor Löschen und Überschreiben, nicht vor einem Plattendefekt. Noch keine Versprechen je Ordner oder Spiegelung. Dafür sind btrfs
   und eigene Laufwerke nötig (unter Proxmox voraussichtlich eine VM).
-- Keine Gruppen, keine Rechte für Unterordner, keine Speichergrenzen je Benutzer. Der Plattenzustand braucht `smartmontools` und echte Hardware (nicht im Container).
+- Keine Gruppen, keine Rechte für Unterordner, Speichergrenzen nur je Freigabe (bei Samba nur Anzeige). Der Plattenzustand braucht `smartmontools` und echte Hardware (nicht im Container).
 - Netzwerkordner erscheinen nicht von selbst unter „Netzwerk“; Adresse eingeben.
+- RAID 5 und 6 gelten bei btrfs als weniger ausgereift (Schreiblücke bei Stromausfall): nur mit Sicherung und am besten mit USV. Bei Dreifach-Spiegel, RAID 10, 5 und 6 lässt sich später noch keine Platte hinzufügen, Ersetzen geht.
+- Pool, SFTP, NFS und WebDAV sind bisher nur mit Testprogrammen geprüft, nicht auf echter Hardware. 4K ist nur in Chromium gesehen, nicht in Safari.
 
 ## 🧭 Fahrplan
 
@@ -400,6 +488,24 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.29.0** ✅ | Zugang über Tailscale (Schalter, Status, Zertifikat mit Tailscale-Namen bei neuer Zertifizierungsstelle) |
+| **0.30.0** ✅ | Eigener VPN-Zugang über WireGuard (Geräteprofile mit QR-Code, nur NAS-Zugriff) |
+| **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
+| **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
+| **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |
+| **0.25.0** ✅ | Ereignis-Stream: Meldungen kommen sofort per Server-Sent Events |
+| **0.24.0** ✅ | Größe der Oberfläche im Meldungsfenster wählbar (Auto, 100–200 %) |
+| **0.23.0** ✅ | 4K-Anpassung: Oberfläche skaliert automatisch (rem-Größen, Faktor 1,25 ab 2400 / 2 ab 3400 Pixel Breite) |
+| **0.22.0** ✅ | Pool: alte Kopie nach dem Verschieben löschen (mit Vergleich vorab) |
+| **0.21.0** ✅ | Pool: laufenden Austausch / Spiegelaufbau abbrechen |
+| **0.20.0** ✅ | NFS-Export je Freigabe (nur eingetragene IPs, standardmäßig lesend) |
+| **0.19.0** ✅ | SFTP: eigener abgeschotteter sshd, nur Schlüssel, Käfig pro Benutzer mit eingehängten Freigaben |
+| **0.18.0** ✅ | WebDAV (/dav/, HTTPS, Basic-Anmeldung, gleiche Rechte wie die Weboberfläche) |
+| **0.17.0** ✅ | Speichergrenze je Freigabe (Weboberfläche erzwingt, Samba zeigt an) |
+| **0.16.0** ✅ | Vorhandene Daten beim Einrichten auf den Pool kopieren (rsync, Dienste kurz angehalten) |
+| **0.15.0** ✅ | Pool: Laufwerk hinzufügen (auch als Spiegel) und ersetzen |
+| **0.14.0** ✅ | Zeitmaschine für den Mac (Samba fruit, Bonjour über avahi) |
+| **0.13.1** ✅ | Ziehen von Desktop-Symbolen am Mac (Safari/Chrome) repariert |
 | **0.13.0** ✅ | Serverseitige Vorschaubilder für Dateien (Zwischenspeicher, Rechteprüfung) |
 | **0.12.3** ✅ | Desktop-Symbole per Rechtsklick oder langem Drücken entfernen |
 | **0.12.2** ✅ | Desktop-Symbole verschiebbar, Apps aus dem Startmenü auf den Desktop ziehen |

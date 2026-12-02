@@ -25,6 +25,8 @@ NAME = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 PRIVATE_NETS = ("10.0.0.0/255.0.0.0", "172.16.0.0/255.240.0.0", "192.168.0.0/255.255.0.0",
                 "127.0.0.0/255.0.0.0", "169.254.0.0/255.255.0.0")
 PRIVATE_NETS6 = ("fc00::/fe00::", "fe80::/ffc0::", "::1/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")
+TAILSCALE_NETS = ("100.64.0.0/255.192.0.0", "fd7a:115c:a1e0::/ffff:ffff:ffff::")      # nur für neue Zertifizierungsstellen
+TAILSCALE_DNS = "ts.net"
 FILES = ("ca.key", "ca.crt", "server.key", "server.crt")
 LOCAL_SUFFIXES = ("local", "lan", "home", "fritz.box", "home.arpa", "speedport.ip", "internal")   # wie in server.py
 ALLOWED = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8",
@@ -75,7 +77,8 @@ def host_names(hostname):
     return [short] + [short + "." + suffix for suffix in LOCAL_SUFFIXES] + ["localhost"]
 
 
-def wanted_names(hostname, ips):
+def wanted_names(hostname, ips, extra=None):
+    """extra: (Tailscale-Adressen, Tailnet-Name); nur wenn die Zertifizierungsstelle sie unterschreiben darf."""
     keep = []
     for item in ips:
         try:
@@ -83,7 +86,13 @@ def wanted_names(hostname, ips):
                 keep.append(item)
         except ValueError:
             continue
-    return host_names(hostname), ["127.0.0.1", *[i for i in keep if i != "127.0.0.1"]]
+    names, addrs = host_names(hostname), ["127.0.0.1", *[i for i in keep if i != "127.0.0.1"]]
+    if extra:
+        from .tailscale import NAME as TS_NAME, is_tailscale
+        addrs += [i for i in extra[0] if is_tailscale(i) and i not in addrs]
+        if extra[1] and TS_NAME.match(extra[1]) and extra[1] not in names:
+            names.append(extra[1])
+    return names, addrs
 
 
 def _read_san(cert, run=subprocess.run):
@@ -149,7 +158,8 @@ def _make_ca(folder, hostname, run):
     _write_private(key, openssl(["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256"], run))
     short = short_name(hostname)
     limits = ",".join(["permitted;DNS:" + n for n in host_names(hostname)]
-                      + ["permitted;IP:" + n for n in PRIVATE_NETS + PRIVATE_NETS6])
+                      + ["permitted;DNS:" + TAILSCALE_DNS]
+                      + ["permitted;IP:" + n for n in PRIVATE_NETS + PRIVATE_NETS6 + TAILSCALE_NETS])
     out = openssl(["req", "-x509", "-new", "-key", key, "-sha256", "-days", str(CA_DAYS),
                    "-subj", "/CN=MastiffOS Zertifizierungsstelle (%s)" % short,
                    "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
@@ -161,8 +171,16 @@ def _make_ca(folder, hostname, run):
     os.chmod(cert, 0o644)
 
 
-def _make_server(folder, hostname, ips, run, group=None):
-    dns, ip_list = wanted_names(hostname, ips)
+def ca_allows_tailscale(cert, run=subprocess.run):
+    """Hat diese Zertifizierungsstelle die Tailscale-Adressen in ihren Grenzen? Ältere haben sie nicht."""
+    try:
+        return "100.64.0.0" in openssl(["x509", "-in", cert, "-noout", "-ext", "nameConstraints"], run).decode("utf-8", "replace")
+    except CertError:
+        return False
+
+
+def _make_server(folder, hostname, ips, run, group=None, extra=None):
+    dns, ip_list = wanted_names(hostname, ips, extra)
     short = dns[0]
     key, cert = os.path.join(folder, "server.key"), os.path.join(folder, "server.crt")
     san = ",".join(["DNS:" + n for n in dns] + ["IP:" + n for n in ip_list])
@@ -195,7 +213,7 @@ def _make_server(folder, hostname, ips, run, group=None):
             pass
 
 
-def ensure(folder, hostname=None, ips=None, group=None, run=subprocess.run, now=time.time):
+def ensure(folder, hostname=None, ips=None, group=None, run=subprocess.run, now=time.time, tailscale=None):
     """Legt fehlende Zertifikate an und erneuert das des Servers bei Bedarf.
     Gibt zurück, ob sich etwas geändert hat."""
     hostname = hostname or socket.gethostname()
@@ -208,7 +226,8 @@ def ensure(folder, hostname=None, ips=None, group=None, run=subprocess.run, now=
             or not _ca_matches(ca, hostname, run)):
         _make_ca(folder, hostname, run)
         changed = True
-    dns, ip_list = wanted_names(hostname, ips)
+    extra = tailscale if tailscale and ca_allows_tailscale(ca, run) else None
+    dns, ip_list = wanted_names(hostname, ips, extra)
     current = _read_san(crt, run) if os.path.isfile(crt) else None
     stale = (current is None or current != (sorted(dns), sorted(ip_list))
              or _expires_soon(crt, RENEW_BEFORE, run) or changed)
@@ -219,7 +238,7 @@ def ensure(folder, hostname=None, ips=None, group=None, run=subprocess.run, now=
         except CertError:
             stale = True
     if stale:
-        _make_server(folder, hostname, ips, run, group)
+        _make_server(folder, hostname, ips, run, group, extra)
         changed = True
     return changed
 
@@ -230,7 +249,7 @@ def write_status(folder, status_dir):
     san = _read_san(crt) if os.path.isfile(crt) else None
     info = {"zeit": int(time.time()), "ca_fingerabdruck": _fingerprint(ca), "ca_ablauf": _end_date(ca),
             "server_ablauf": _end_date(crt),
-            "namen": (san[0] + san[1]) if san else []}
+            "namen": (san[0] + san[1]) if san else [], "tailscale_zertifikat": ca_allows_tailscale(ca)}
     os.makedirs(status_dir, mode=0o755, exist_ok=True)
     path = os.path.join(status_dir, "zertifikat.json")
     with open(path + ".neu", "w", encoding="utf-8") as handle:

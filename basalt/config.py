@@ -2,7 +2,7 @@
 import json
 import os
 
-VERSION = "0.13.0"
+VERSION = "0.30.0"
 DEFAULT_PATH = "/etc/basalt/basalt.conf"
 DEFAULTS = {
     "data_dir": "/srv/basalt/daten",
@@ -18,6 +18,13 @@ DEFAULTS = {
     "run_dir": "/run/basalt-auftrag",
     "usb_dir": "/run/basalt-usb",       # hier bindet der root-Dienst USB-Datenträger nur lesend ein
     "dienst_benutzer": "basalt",
+    "fruit_modules": ["/usr/lib/*/samba/vfs/fruit.so", "/usr/lib/samba/vfs/fruit.so"],
+    "wg_dir": "/etc/wireguard",              # root-eigen: Schlüssel und Einstellungen des WireGuard-Zugangs
+    "sftp_dir": "/var/lib/mastiffos-sftp",   # root-eigen: Schlüssel, Hostschlüssel und die Käfige der SFTP-Benutzer
+    "nfs_datei": "/etc/exports.d/mastiffos.exports",
+    "exportfs": "/usr/sbin/exportfs",
+    "sshd": "/usr/sbin/sshd",
+    "avahi_datei": "/etc/avahi/services/mastiffos-zeitmaschine.service",
     "recycle_modules": ["/usr/lib/*/samba/vfs/recycle.so", "/usr/lib/samba/vfs/recycle.so"],
     # hier liegen die signierten Veröffentlichungen
     "update_url": "https://github.com/Maddog3010/mastiffos/releases/latest/download/",

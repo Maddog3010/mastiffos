@@ -7,6 +7,7 @@ drei ältere bleiben erhalten.
 """
 import json
 import os
+import queue
 import re
 import threading
 import time
@@ -30,6 +31,20 @@ class Events:
         self.clock = clock
         self._lock = threading.Lock()
         self._recent = {}                  # Schlüssel -> Zeitpunkt, gegen Flut gleicher Meldungen
+        self._listeners = set()            # offene Ereignis-Ströme (Warteschlangen)
+
+    def subscribe(self, limit=4):
+        """Neue Warteschlange für einen Strom, oder None wenn schon zu viele offen sind."""
+        with self._lock:
+            if len(self._listeners) >= limit:
+                return None
+            channel = queue.Queue(maxsize=50)
+            self._listeners.add(channel)
+            return channel
+
+    def unsubscribe(self, channel):
+        with self._lock:
+            self._listeners.discard(channel)
 
     def add(self, kind, text, user=None, address=None, mail=False, once=None):
         """Fügt eine Zeile an. once=(Schlüssel, Sekunden): gleiche Meldung nicht öfter."""
@@ -49,6 +64,11 @@ class Events:
                 self._append(entry)
             except OSError:
                 return False               # das Protokoll darf nie den eigentlichen Vorgang verhindern
+            for channel in list(self._listeners):
+                try:
+                    channel.put_nowait(entry)
+                except queue.Full:
+                    pass                   # ein träger Empfänger holt sich alles beim nächsten Abruf
         if mail and self.notify:
             try:
                 self.notify(entry["text"])
