@@ -331,7 +331,9 @@ function fill(percent, cls) {
   return h("div", { class: "gauge" }, inner);
 }
 const percent = (part, whole) => whole ? Math.round(part / whole * 100) : 0;
+let editing = false, lastOverview = null;   // Anpassen-Modus der Übersicht
 function renderOverview(s, health) {
+  lastOverview = [s, health];
   const link = (href, text) => h("a", { href, class: "small" }, text);
 
   const ringLink = health ? h("a", { class: "ringlink", href: "#gesundheit", title: "Gesundheit: " + health.text }, ring(health.punkte, health.stufe)) : link("#einstellungen", "Updates");
@@ -354,10 +356,10 @@ function renderOverview(s, health) {
     folders.forEach(([, bytes], i) => { const part = h("div", { class: "f" + i }); part.style.width = bytes / d.gesamt * 100 + "%"; counted += bytes; bar.append(part); });
     const rest = h("div", {}); rest.style.background = "var(--ck)"; rest.style.width = Math.max(0, d.belegt - counted) / d.gesamt * 100 + "%"; bar.append(rest);
     const tiles = folders.map(([name, bytes], i) => h("a", { class: "tile", href: dirLink(name) }, h("div", { class: "sq c" + i }, icon(CATEGORY[name] || "folder", 18)), h("div", {}, h("span", {}, name), h("b", {}, size(bytes)))));
-    storage = card("span2", "Speicher", h("span", { class: "cardright" }, (() => { const full = d.belegt / d.gesamt * 100; return statusDot(full >= 98 ? "bad" : full >= 90 ? "warn" : "ok", full >= 98 ? "voll" : full >= 90 ? "fast voll" : "in Ordnung"); })(), link("#speicher", "Details")), h("div", { class: "storehead" }, donut(d.belegt / d.gesamt * 100, "dn", "var(--accent)", "var(--fill)"), h("div", {}, h("span", { class: "big" }, size(d.frei)), h("span", { class: "muted" }, "  frei von " + size(d.gesamt)))),
+    storage = card("", "Speicher", h("span", { class: "cardright" }, (() => { const full = d.belegt / d.gesamt * 100; return statusDot(full >= 98 ? "bad" : full >= 90 ? "warn" : "ok", full >= 98 ? "voll" : full >= 90 ? "fast voll" : "in Ordnung"); })(), link("#speicher", "Details")), h("div", { class: "storehead" }, donut(d.belegt / d.gesamt * 100, "dn", "var(--accent)", "var(--fill)"), h("div", {}, h("span", { class: "big" }, size(d.frei)), h("span", { class: "muted" }, "  frei von " + size(d.gesamt)))),
       bar, h("div", { class: "tiles" }, tiles), h("div", { class: "muted small" }, s.inhalt.unvollstaendig ? "Zählung unvollständig." : "Ordnergrößen werden alle paar Minuten gezählt."),
       s.prognose && s.prognose.zustand === "ok" ? h("div", { class: "small" }, "Voraussichtlich voll in " + count(s.prognose.tage, "Tag", "Tagen") + ".") : null);
-  } else storage = card("span2", "Speicher", null, h("div", { class: "empty" }, "Datenlaufwerk nicht verfügbar."));
+  } else storage = card("", "Speicher", null, h("div", { class: "empty" }, "Datenlaufwerk nicht verfügbar."));
   const shareRows = s.freigaben.freigaben.map(f => h("div", { class: "kv" }, h("span", {}, f.name), h("span", {}, shareState(f, s.freigaben))));
   const shareCard = card("", "Freigaben", link("#freigaben", "Verwalten"), shareRows.length ? h("div", { class: "rows" }, shareRows) : h("div", { class: "empty" }, "Noch keine Freigabe."));
 
@@ -369,8 +371,37 @@ function renderOverview(s, health) {
   const p = s.pruefung, state = checkState(p);
   const check = card("", "Dateiprüfung", h("span", { class: "cardright" }, statusDot({ good: "ok", warn: "warn", bad: "bad" }[state.cls] || "off", { good: "geprüft", warn: "Achtung", bad: "Fehler" }[state.cls] || "läuft"), link("#pruefung", "Details")), h("div", { class: "verdict " + state.cls }, icon(state.icon, 22), h("b", {}, state.title)),
     h("div", { class: "muted small" }, state.text), p.lauf ? runProgress(p.lauf) : null);
+  const quickLinks = [["dateien", "Dateien", "folder"], ["fotos", "Fotos", "image"], ["zeitreise", "Zeitreise", "clock"], ["papierkorb", "Papierkorb", "trash"], ["usb", "USB", "usb"]];
+  const free = card("", "Freier Speicher", d ? h("span", { class: "muted small" }, percent(d.belegt, d.gesamt) + " % belegt") : null,
+    d ? [h("div", { class: "big" }, size(d.frei)), h("div", { class: "muted small" }, "frei von " + size(d.gesamt))] : h("div", { class: "empty" }, "Datenlaufwerk nicht verfügbar."));
+  const quick = card("", "Schnellzugriff", null, h("div", { class: "quicklinks" }, quickLinks.map(([key, text, ic]) => h("a", { class: "btn", href: "#" + key }, icon(ic, 18), text))));
+  const nodes = { system, prozessor: load, netzwerk: network, pruefung: check, speicher: storage, freigaben: shareCard, geaendert: changed, freier: free, schnell: quick };
+  const W = window.Widgets, layout = W.load(me.name);
+  const store = next => { W.save(me.name, next); renderOverview(...lastOverview); };
+  const ids = W.visible(layout);
+  const cards = ids.map((id, i) => {
+    const node = nodes[id]; node.classList.toggle("span2", W.sizeOf(layout, id) === 2);
+    if (editing) {
+      node.classList.add("editing");
+      const b = (text, label, fn, disabled) => h("button", { class: "btn s", title: label, "aria-label": label, disabled, onclick: fn }, text);
+      node.prepend(h("div", { class: "wedit" }, h("b", {}, W.NAMES[id]),
+        h("span", { class: "wbtns2" }, b("◀", "Nach vorn", () => store(W.move(layout, id, -1)), i === 0), b("▶", "Nach hinten", () => store(W.move(layout, id, 1)), i === ids.length - 1),
+          b(W.sizeOf(layout, id) === 2 ? "Schmal" : "Breit", "Breite wechseln", () => store(W.resize(layout, id, W.sizeOf(layout, id) === 2 ? 1 : 2))),
+          b("✕", "Entfernen", () => store(W.hide(layout, id))))));
+    }
+    return node;
+  });
+  const hidden = layout.hidden;
+  const addMenu = e => { const r = e.currentTarget.getBoundingClientRect();
+    contextMenu(r.left, r.bottom + 4, hidden.length ? hidden.map(id => ({ label: W.NAMES[id], icon: "plus", action: () => store(W.show(layout, id)) })) : [{ label: "Alle Widgets sind sichtbar", disabled: true, action: () => {} }]); };
+  const bar = h("div", { class: "dashbar" }, editing
+    ? [h("span", { class: "muted small grow" }, "Verschieben, Breite ändern oder entfernen. Gilt für dein Konto in diesem Browser."),
+      h("button", { class: "btn s", onclick: addMenu }, icon("plus", 16), "Widget hinzufügen"),
+      h("button", { class: "btn s", onclick: () => { W.reset(me.name); renderOverview(...lastOverview); } }, "Zurücksetzen"),
+      h("button", { class: "btn s primary", onclick: () => { editing = false; renderOverview(...lastOverview); } }, "Fertig")]
+    : [h("span", { class: "grow" }), h("button", { class: "btn s", onclick: () => { editing = true; renderOverview(...lastOverview); } }, icon("edit", 16), "Anpassen")]);
   const notes = warnings(s);
-  show(main, notes.length ? h("div", { class: "notes" }, notes) : null, h("div", { class: "dash" }, system, load, network, check, storage, shareCard, changed));
+  show(main, notes.length ? h("div", { class: "notes" }, notes) : null, bar, h("div", { class: "dash" + (editing || !W.isDefault(layout) ? " custom" : "") }, cards.length ? cards : h("div", { class: "empty" }, "Alle Widgets sind ausgeblendet. Mit „Anpassen“ holst du sie zurück.")));
   chart(canvas, s.netz);
 }
 

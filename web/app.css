@@ -240,6 +240,13 @@ table.nowrap td, table.nowrap th, table.nowrap .name { white-space: nowrap; over
 .hintmain { flex: 1 1 14rem; min-width: 0; } .hinttitle { font-weight: 600; } .hint.wichtig .hinttitle { color: var(--warn); }
 .hintbtn { display: flex; gap: var(--s2); flex-wrap: wrap; } .hintbtn a.btn { color: var(--text); }
 .why summary { cursor: pointer; color: var(--muted); font-size: var(--fs-xs); width: fit-content; } .why p { margin-top: var(--s1); }
+/* Widgets der Übersicht (0.41) */
+.dashbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.dash.custom > .span2 { grid-column: span 2; }
+.card.editing { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.wedit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); padding-bottom: var(--s2); border-bottom: 1px solid var(--line); }
+.wbtns2 { display: flex; gap: var(--s1); }
+.quicklinks { display: flex; flex-wrap: wrap; gap: var(--s2); } .quicklinks a { color: var(--text); }
 /* ---------- 6. Seiten ---------- */
 /* Übersicht, Gesundheit, Platten, Zeitreise, Geräte */
 .ring { width: 6rem; height: 6rem; flex: none; } .ring.big { width: 8.75rem; height: 8.75rem; }
