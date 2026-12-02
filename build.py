@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Handy: Die Übersicht war nach „Anpassen“ breiter als der Bildschirm, dadurch war die Leiste unten abgeschnitten – behoben (eine Spalte, nichts wird breiter als der Bildschirm)"]
+NOTES = ["iPhone: Beim Anmelden vergrößerte Safari die ganze Seite (Eingabefelder kleiner als 16 px), dadurch war rechts alles abgeschnitten – Eingabefelder auf Touch-Geräten jetzt mindestens 16 px"]
 
 
 def keep(info):
