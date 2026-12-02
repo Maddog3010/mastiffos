@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Dateien kompakter: Zeilen 34 statt 48 Pixel hoch, kleinere Knöpfe, Häkchen und Dateisymbole",
-         "Mehr Dateien auf einen Blick, auch im Fenster auf dem iPad",
-         "Die Dichte „Groß“ unter Ansicht bleibt für Touch-Bedienung erhalten"]
+NOTES = ["Optik aus einem Guss, Schritt 1: einheitliche Bausteine für Abstände, Knöpfe, Felder, Karten, Farben und Schrift",
+         "Knöpfe und Eingabefelder überall gleich hoch (34 px, auf dem Handy 44 px); Karten, Hinweise und Dialoge einheitlich",
+         "Desktop in denselben Farbtönen wie die Seiten; Stylesheet neu geordnet, ohne nachträgliche Überschreibungen"]
 
 
 def keep(info):
