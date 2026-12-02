@@ -433,12 +433,26 @@ async function storagePage(token) {
 function poolDialog(p, reload) {
   const free = p.laufwerke.filter(d => d.zustand === "frei");
   const message = h("div", { class: "error", role: "alert" });
-  const modes = [["spiegel", "Spiegel (zwei Platten)", "Fällt eine Platte aus, bleibt alles erhalten. Nutzbar ist die kleinere Platte."], ["einzeln", "Einzelne Platte", "Kein Schutz vor Plattenausfall."]];
+  const MIN = { einzeln: 1, spiegel: 2, spiegel3: 3, raid10: 4, raid5: 3, raid6: 4 };
+  const modes = [
+    ["spiegel", "Spiegel (zwei Platten)", "Fällt eine Platte aus, bleibt alles erhalten. Nutzbar ist die kleinere Platte."],
+    ["spiegel3", "Dreifach-Spiegel (drei Platten)", "Alles liegt dreimal vor: Es dürfen zwei Platten ausfallen. Nutzbar ist die kleinste Platte."],
+    ["raid10", "RAID 10 (ab vier Platten)", "Schnell und sicher: gespiegelte Paare, die zusammengefasst werden. Fällt aus jedem Paar höchstens eine Platte aus, bleibt alles erhalten. Nutzbar ist die Hälfte."],
+    ["raid5", "RAID 5 (ab drei Platten)", "Eine Platte darf ausfallen, nutzbar ist alles außer einer Platte. Bei btrfs gilt RAID 5 als nicht so ausgereift wie ein Spiegel: Bei Stromausfall im Schreibvorgang kann ein Teil der Daten beschädigt werden. Nur mit Sicherung und am besten mit Notstrom (USV)."],
+    ["raid6", "RAID 6 (ab vier Platten)", "Zwei Platten dürfen ausfallen, nutzbar ist alles außer zwei Platten. Gleiche Einschränkung wie bei RAID 5. Nur mit Sicherung."],
+    ["einzeln", "Einzelne Platte", "Kein Schutz vor Plattenausfall."]];
   let mode = free.length >= 2 ? "spiegel" : "einzeln";
   const boxes = free.map(d => h("input", { type: "checkbox", value: d.name }));
-  const radios = modes.map(([value]) => h("input", { type: "radio", name: "modus", value, disabled: value === "spiegel" && free.length < 2, checked: value === mode }));
-  const preselect = () => boxes.forEach((b, i) => { b.checked = i < (mode === "spiegel" ? 2 : 1); });
+  const radios = modes.map(([value]) => h("input", { type: "radio", name: "modus", value, disabled: free.length < MIN[value], checked: value === mode }));
+  const usable = h("div", { class: "muted small" });
+  const calc = () => {
+    const sizes = free.filter((d, i) => boxes[i].checked).map(d => d.groesse).sort((x, y) => x - y), n = sizes.length;
+    const value = !n || n < MIN[mode] ? 0 : { einzeln: sizes[n - 1], spiegel: sizes[0], spiegel3: sizes[0], raid10: Math.floor(n / 2) * sizes[0], raid5: (n - 1) * sizes[0], raid6: (n - 2) * sizes[0] }[mode];
+    usable.textContent = value ? "Nutzbar: etwa " + size(value) + " (bei verschieden großen Platten zählt die kleinste)" : "Wähle mindestens " + MIN[mode] + " Laufwerke.";
+  };
+  const preselect = () => { boxes.forEach((b, i) => { b.checked = i < (mode === "einzeln" || mode === "spiegel" ? MIN[mode] : free.length); }); calc(); };
   radios.forEach(r => r.addEventListener("change", () => { mode = r.value; preselect(); }));
+  boxes.forEach(b => b.addEventListener("change", calc));
   preselect();
   const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", maxlength: 1024, required: true });
   const sure = h("input", { type: "checkbox" });
@@ -456,7 +470,7 @@ function poolDialog(p, reload) {
   } }, h("h2", {}, "Speicher-Pool einrichten"),
     h("p", { class: "muted" }, "Der Pool wird dein Datenlaufwerk. Alle Daten auf den gewählten Laufwerken werden gelöscht."),
     h("div", { class: "choices" }, modes.map(([value, label, hint], i) => h("label", { class: "choice-row" }, radios[i], h("span", {}, h("b", {}, label), h("br"), h("span", { class: "muted small" }, hint))))),
-    h("div", { class: "label" }, h("span", {}, "Laufwerke"), free.map((d, i) => h("label", { class: "choice-row" }, boxes[i], h("span", {}, h("b", {}, "/dev/" + d.name), " · " + size(d.groesse) + " · " + (d.modell || d.art))))),
+    h("div", { class: "label" }, h("span", {}, "Laufwerke"), usable, free.map((d, i) => h("label", { class: "choice-row" }, boxes[i], h("span", {}, h("b", {}, "/dev/" + d.name), " · " + size(d.groesse) + " · " + (d.modell || d.art))))),
     p.verschieben_moeglich ? h("label", { class: "choice-row" }, move, h("span", {}, h("b", {}, "Vorhandene Dateien auf den Pool kopieren"), h("br"), h("span", { class: "muted small" }, "Freigaben und Anmeldung sind währenddessen kurz nicht erreichbar. Klappt das Kopieren nicht, bleibt alles wie es war."))) : null,
     h("label", { class: "choice-row" }, sure, h("span", {}, "Ich weiß, dass alle Daten auf diesen Laufwerken gelöscht werden.")),
     h("label", { class: "label" }, h("span", {}, "Zur Bestätigung dein Passwort"), pw), message,
@@ -529,7 +543,7 @@ function poolCard(p, reload) {
   if (p.pool) {
     const pl = p.pool, [text, level] = state[pl.zustand] || ["Unbekannt", ""];
     const scrub = pl.pruefung || {};
-    body.push(kv("Zustand", text), kv("Betriebsart", pl.modus === "spiegel" ? "Spiegel" : "Einzelne Platte"),
+    body.push(kv("Zustand", text), kv("Betriebsart", { spiegel: "Spiegel", spiegel3: "Dreifach-Spiegel", raid10: "RAID 10", raid5: "RAID 5", raid6: "RAID 6" }[pl.modus] || "Einzelne Platte"),
       kv("Laufwerke", (pl.geraete || []).map(g => g.pfad + " (" + size(g.groesse) + ")" + (g.fehlt ? " – fehlt" : "")).join(", ") || "–"),
       kv("Letzte Prüfung", scrub.zustand === "laeuft" ? "läuft gerade" : scrub.zustand === "nie" ? "noch nie" : scrub.fehler ? scrub.fehler + " Fehler gefunden" : "ohne Fehler"));
     const bal = pl.ausgleich || {}, rep = pl.austausch || {};
@@ -539,10 +553,10 @@ function poolCard(p, reload) {
     if (rep.zustand === "laeuft") body.push(kv("Austausch", rep.prozent != null ? rep.prozent + " % kopiert" : "läuft"), stop("austausch", "Austausch abbrechen", "Das alte Laufwerk bleibt im Pool, das neue wird nicht benutzt. Du kannst den Austausch später neu starten."));
     if (rep.zustand === "abgebrochen") body.push(kv("Letzter Austausch", "abgebrochen" + (rep.prozent != null ? " bei " + rep.prozent + " %" : "")));
     if (p.altkopie) body.push(kv("Alte Kopie auf dem Systemlaufwerk", size(p.altkopie.bytes)), h("div", { class: "actions left" }, h("button", { class: "btn", disabled: !!(bal.laeuft || rep.zustand === "laeuft"), onclick: () => oldCopyDialog(p.altkopie, reload) }, "Alte Kopie löschen …")));
-    if (pl.fehlend) body.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Ein Laufwerk fehlt. Deine Daten sind noch da, aber nicht mehr doppelt gesichert. Sichere sie und ersetze das Laufwerk.")));
+    if (pl.fehlend) body.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Ein Laufwerk fehlt. Deine Daten sind noch da, aber nicht mehr voll gesichert. Sichere sie und ersetze das Laufwerk.")));
     else if (pl.zustand === "auffaellig") body.push(h("div", { class: "banner" }, icon("alert"), h("span", {}, "Der Pool meldet Fehler. Starte eine Prüfung und sieh dir die SMART-Werte der Platten an.")));
     body.push(h("div", { class: "actions left" }, h("button", { class: "btn", disabled: scrub.zustand === "laeuft", onclick: async () => { try { await api("/api/pool/pruefen", {}); toast("Prüfung angefordert."); setTimeout(reload, 4000); } catch (error) { report(error); } } }, "Prüfung starten"),
-      h("button", { class: "btn", disabled: !p.aendern_moeglich, title: p.aendern_grund || "", onclick: () => poolChangeDialog(p, reload, false) }, "Laufwerk hinzufügen …"),
+      h("button", { class: "btn", disabled: !p.aendern_moeglich || ["spiegel3", "raid10", "raid5", "raid6"].includes(pl.modus), title: p.aendern_grund || (["spiegel3", "raid10", "raid5", "raid6"].includes(pl.modus) ? "Bei diesem Verbund noch nicht möglich. Ersetzen geht." : ""), onclick: () => poolChangeDialog(p, reload, false) }, "Laufwerk hinzufügen …"),
       h("button", { class: "btn", disabled: !p.aendern_moeglich, title: p.aendern_grund || "", onclick: () => poolChangeDialog(p, reload, true) }, "Laufwerk ersetzen …")),
       p.aendern_grund ? h("p", { class: "muted small" }, p.aendern_grund) : null,
       h("p", { class: "muted small" }, "Speichergrenzen folgen in einer späteren Version."));

@@ -343,6 +343,79 @@ class MoveTests(unittest.TestCase):
         self.assertFalse(fake.ran("mkfs.btrfs"))
 
 
+def four_disks():
+    data = json.loads(json.dumps(LSBLK))
+    for name in ("sdf", "sdg"):
+        data["blockdevices"].append({"name": name, "path": "/dev/" + name, "size": "4000787030016", "type": "disk", "model": "ST4000",
+                                     "serial": name, "rm": False, "rota": True, "mountpoints": [None]})
+    return data
+
+
+class RaidTests(unittest.TestCase):
+    setUp = ApplyTests.setUp
+    put = ApplyTests.put
+    apply = ApplyTests.apply
+    result = ApplyTests.result
+    empty_data = ApplyTests.empty_data
+
+    def test_profile_names(self):
+        for text, mode in (("RAID1", "spiegel"), ("raid1c3", "spiegel3"), ("RAID10", "raid10"), ("RAID5", "raid5"),
+                           ("RAID6", "raid6"), ("single", "einzeln"), ("DUP", "einzeln"), (None, "einzeln")):
+            self.assertEqual(pool.mode_of(text), mode, text)
+
+    def test_capacity(self):
+        drives = [{"name": n, "groesse": s} for n, s in (("a", 4), ("b", 4), ("c", 6), ("d", 8))]
+        names = ["a", "b", "c", "d"]
+        self.assertEqual([pool.capacity(drives, names, m) for m in ("einzeln", "spiegel", "spiegel3", "raid10", "raid5", "raid6")],
+                         [8, 4, 4, 8, 12, 8])
+        self.assertEqual(pool.capacity(drives, [], "raid5"), 0)
+
+    def test_counts(self):
+        self.assertTrue(pool.count_ok("raid5", ["a", "b", "c"]))
+        self.assertFalse(pool.count_ok("raid5", ["a", "b"]))
+        self.assertFalse(pool.count_ok("raid6", ["a", "b", "c"]))
+        self.assertFalse(pool.count_ok("spiegel3", ["a", "b", "c", "d"]))
+        self.assertFalse(pool.count_ok("raid10", ["a", "a", "b", "c"]))
+        self.assertFalse(pool.count_ok("raid10", "abcd"))
+
+    def test_creates_each_mode(self):
+        self.empty_data()
+        expected = {"spiegel3": (["sdb", "sdc", "sdf"], ["-d", "raid1c3", "-m", "raid1c3"]),
+                    "raid10": (["sdb", "sdc", "sdf", "sdg"], ["-d", "raid10", "-m", "raid10"]),
+                    "raid5": (["sdb", "sdc", "sdf"], ["-d", "raid5", "-m", "raid1"]),
+                    "raid6": (["sdb", "sdc", "sdf", "sdg"], ["-d", "raid6", "-m", "raid1c3"])}
+        for mode, (names, args) in expected.items():
+            open(self.fstab, "w").close()
+            self.put({"art": "einrichten", "modus": mode, "geraete": names})
+            fake = Fake(lsblk=four_disks())
+            self.apply(fake)
+            self.assertTrue(self.result()["ok"], (mode, self.result()))
+            self.assertEqual(fake.ran("mkfs.btrfs")[0], ["mkfs.btrfs", "-f", "-L", pool.LABEL] + args + ["/dev/" + n for n in names])
+            self.assertIn(pool.MODE_TEXT[mode], self.result()["meldung"])
+
+    def test_wrong_count_changes_nothing(self):
+        self.empty_data()
+        for mode, names in (("raid5", ["sdb", "sdc"]), ("raid6", ["sdb", "sdc", "sdf"]), ("spiegel3", ["sdb", "sdc", "sdf", "sdg"])):
+            self.put({"art": "einrichten", "modus": mode, "geraete": names})
+            fake = Fake(lsblk=four_disks())
+            self.apply(fake)
+            self.assertFalse(self.result()["ok"])
+            self.assertFalse(fake.ran("mkfs.btrfs"))
+
+    def test_add_is_blocked_but_replace_is_not(self):
+        raid = DF.replace("RAID1", "RAID5")
+        status_args = dict(fs="btrfs", label=pool.LABEL, show=SHOW, df=raid)
+        self.put({"art": "hinzufuegen", "geraet": "sdf", "spiegeln": False})
+        fake = Fake(lsblk=four_disks(), **status_args)
+        self.apply(fake)
+        self.assertFalse(self.result()["ok"])
+        self.assertFalse([c for c in fake.calls if c[:3] == ["btrfs", "device", "add"]])
+        self.put({"art": "ersetzen", "devid": 2, "geraet": "sdf"})
+        fake = Fake(lsblk=four_disks(), **status_args)
+        self.apply(fake)
+        self.assertTrue(self.result()["ok"], self.result())
+
+
 class OldCopyTests(unittest.TestCase):
     setUp = ApplyTests.setUp
     put = ApplyTests.put

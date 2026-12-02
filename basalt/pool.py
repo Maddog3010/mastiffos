@@ -21,8 +21,30 @@ import time
 from .files import FileError
 
 LABEL = "MastiffOS-Daten"
-MODES = {"einzeln": 1, "spiegel": 2}
-MODE_TEXT = {"einzeln": "Einzelne Platte", "spiegel": "Spiegel (zwei Platten)"}
+# Betriebsart -> (kleinste, größte Zahl Laufwerke)
+MODES = {"einzeln": (1, 1), "spiegel": (2, 2), "spiegel3": (3, 3), "raid10": (4, 12), "raid5": (3, 12), "raid6": (4, 12)}
+MODE_TEXT = {"einzeln": "Einzelne Platte", "spiegel": "Spiegel (zwei Platten)", "spiegel3": "Dreifach-Spiegel (drei Platten)",
+             "raid10": "RAID 10 (ab vier Platten)", "raid5": "RAID 5 (ab drei Platten)", "raid6": "RAID 6 (ab vier Platten)"}
+# Betriebsart -> Profil für Daten und Metadaten (bei RAID 5/6 liegen die Metadaten gespiegelt, wie von btrfs empfohlen)
+PROFILES = {"einzeln": ("single", None), "spiegel": ("raid1", "raid1"), "spiegel3": ("raid1c3", "raid1c3"),
+            "raid10": ("raid10", "raid10"), "raid5": ("raid5", "raid1"), "raid6": ("raid6", "raid1c3")}
+# Verbünde, bei denen ein späteres Hinzufügen einer Platte noch nicht angeboten wird (Ersetzen geht immer)
+NO_ADD = ("spiegel3", "raid10", "raid5", "raid6")
+
+
+def mode_of(profile):
+    """Betriebsart aus dem btrfs-Profil der Daten („RAID1C3“, „RAID10“ …)."""
+    return {"RAID1": "spiegel", "RAID1C3": "spiegel3", "RAID10": "raid10", "RAID5": "raid5", "RAID6": "raid6"}.get((profile or "").upper(), "einzeln")
+
+
+def count_ok(mode, names):
+    low, high = MODES[mode]
+    return isinstance(names, list) and low <= len(set(names)) == len(names) <= high
+
+
+def count_text(mode):
+    low, high = MODES[mode]
+    return "genau %d" % low if low == high else "mindestens %d (höchstens %d)" % (low, high)
 DEVICE = re.compile(r"^[a-z][a-z0-9]{1,15}$")
 FRESH_SECONDS = 120
 STALE_SECONDS = 3600
@@ -112,8 +134,12 @@ def data_bytes(path):
 
 
 def capacity(drives, names, mode):
-    sizes = [d["groesse"] for d in drives if d["name"] in names]
-    return min(sizes) if mode == "spiegel" and sizes else sum(sizes[:1]) if sizes else 0
+    sizes = sorted(d["groesse"] for d in drives if d["name"] in names)
+    if not sizes:
+        return 0
+    smallest, count = sizes[0], len(sizes)
+    return {"einzeln": sizes[-1], "spiegel": smallest, "spiegel3": smallest, "raid10": count // 2 * smallest,
+            "raid5": (count - 1) * smallest, "raid6": (count - 2) * smallest}.get(mode, 0)
 
 
 def too_big(used, drives, names, mode):
@@ -219,8 +245,8 @@ class Pool:
             raise FileError(info["grund"], 409)
         if mode not in MODES:
             raise FileError("Unbekannte Betriebsart.")
-        if not isinstance(names, list) or len(set(names)) != MODES[mode] or not all(isinstance(n, str) for n in names):
-            raise FileError("Für „%s“ brauchst du genau %d Laufwerk(e)." % (MODE_TEXT[mode], MODES[mode]))
+        if not count_ok(mode, names) or not all(isinstance(n, str) for n in names):
+            raise FileError("Für „%s“ brauchst du %s Laufwerk(e)." % (MODE_TEXT[mode], count_text(mode)))
         free = {d["name"] for d in info["laufwerke"] if d["zustand"] == "frei"}
         if not set(names) <= free:
             raise FileError("Eines der Laufwerke ist nicht frei und leer.", 409)
@@ -242,6 +268,8 @@ class Pool:
 
     def request_add(self, name, mirror, run=subprocess.run):
         info = self._check_change(name, run)
+        if info["pool"].get("modus") in NO_ADD:
+            raise FileError("Bei diesem Verbund lässt sich noch keine Platte hinzufügen. Ersetzen geht.", 409)
         if mirror is True and info["pool"].get("modus") != "einzeln":
             raise FileError("Der Pool ist schon ein Spiegel.", 409)
         job = {"art": "hinzufuegen", "geraet": name, "spiegeln": mirror is True, "id": secrets.token_hex(4)}
@@ -420,7 +448,7 @@ def gather(cfg, run=subprocess.run, now=time.time):
                           pruefung=parse_scrub(sh(["btrfs", "scrub", "status", "-R", root])),
                           ausgleich=parse_balance(sh(["btrfs", "balance", "status", root])),
                           austausch=parse_replace(sh(["btrfs", "replace", "status", root])),
-                          modus="spiegel" if profile and profile.upper().startswith("RAID1") else "einzeln")
+                          modus=mode_of(profile))
             status["zustand"] = condition(status)
     os.makedirs(cfg["status_dir"], mode=0o755, exist_ok=True)
     path = os.path.join(cfg["status_dir"], "pool.json")
@@ -565,6 +593,8 @@ def _change(cfg, job, run, now, isblk):
     device = "/dev/" + name
     if job["art"] == "hinzufuegen":
         mirror = job.get("spiegeln") is True
+        if status.get("modus") in NO_ADD:
+            return _result(cfg, False, "Bei diesem Verbund lässt sich noch keine Platte hinzufügen, nichts verändert.", now)
         if mirror and status.get("modus") != "einzeln":
             return _result(cfg, False, "Der Pool ist schon ein Spiegel, nichts verändert.", now)
         added = run(["btrfs", "device", "add", "-f", device, root], capture_output=True, text=True, timeout=300)
@@ -592,7 +622,7 @@ def _change(cfg, job, run, now, isblk):
 def _create(cfg, job, run, now, isblk, fstab, owner):
     root = cfg["data_dir"]
     mode, names = job.get("modus"), job.get("geraete")
-    if mode not in MODES or not isinstance(names, list) or len(set(names)) != MODES[mode] \
+    if mode not in MODES or not count_ok(mode, names) \
             or not all(isinstance(n, str) and DEVICE.match(n) for n in names):
         return _result(cfg, False, "Ungültiger Auftrag, nichts verändert.", now)
     if gather(cfg, run, now).get("vorhanden"):
@@ -622,7 +652,7 @@ def _create(cfg, job, run, now, isblk, fstab, owner):
     except OSError:
         pass
     devices = ["/dev/" + n for n in names]
-    args = ["mkfs.btrfs", "-f", "-L", LABEL] + (["-d", "raid1", "-m", "raid1"] if mode == "spiegel" else ["-d", "single"]) + devices
+    args = ["mkfs.btrfs", "-f", "-L", LABEL] + (["-d", PROFILES[mode][0]] + (["-m", PROFILES[mode][1]] if PROFILES[mode][1] else [])) + devices
     made = run(args, capture_output=True, text=True, timeout=600)
     if getattr(made, "returncode", 1) != 0:
         return _result(cfg, False, "Das Formatieren ist fehlgeschlagen. Die Laufwerke wurden möglicherweise verändert.", now)

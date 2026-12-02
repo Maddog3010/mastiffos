@@ -54,7 +54,7 @@
 | ⏳ **Zeitreise** | Stündliche Schnappschüsse je Freigabe: alte Stände ansehen, laden, zurückholen (überschreibt nie) |
 | 🩺 **Gesundheit** | Plattenzustand (SMART) in einfacher Sprache, Prognose „Speicher voll in …“, Ring von 0 bis 100 |
 | 📱 **Geräte** | Koppeln per QR-Code, Vorbereitung für die iOS-App (nur lesen) |
-| 💽 **Speicher-Pool** | Freie Laufwerke als Einzelplatte oder Spiegel (btrfs) einrichten, später Laufwerke hinzufügen oder ersetzen, vorhandene Daten verschieben, Umbau abbrechen, alte Kopie löschen |
+| 💽 **Speicher-Pool** | Freie Laufwerke als Einzelplatte, Spiegel, Dreifach-Spiegel, RAID 10, RAID 5 oder RAID 6 (btrfs) einrichten, später Laufwerke hinzufügen oder ersetzen, vorhandene Daten verschieben, Umbau abbrechen, alte Kopie löschen |
 | 📏 **Speichergrenzen** | Obergrenze je Freigabe in GB; in der Weboberfläche und per WebDAV durchgesetzt, bei Samba nur angezeigt |
 | 🌐 **WebDAV, SFTP, NFS** | Weitere Wege zu den Dateien: WebDAV über HTTPS, SFTP nur mit SSH-Schlüssel und ohne Shell, NFS nur für eingetragene Adressen |
 | 🖥️ **Desktop** | Fenster, Startmenü, verschiebbare Symbole; Größe passt sich 4K-Bildschirmen an oder lässt sich im Meldungsfenster wählen |
@@ -445,6 +445,7 @@ Kachel **Größe** drücken (Auto, 100, 125, 150, 200 Prozent). Die Wahl gilt je
   und eigene Laufwerke nötig (unter Proxmox voraussichtlich eine VM).
 - Keine Gruppen, keine Rechte für Unterordner, Speichergrenzen nur je Freigabe (bei Samba nur Anzeige). Der Plattenzustand braucht `smartmontools` und echte Hardware (nicht im Container).
 - Netzwerkordner erscheinen nicht von selbst unter „Netzwerk“; Adresse eingeben.
+- RAID 5 und 6 gelten bei btrfs als weniger ausgereift (Schreiblücke bei Stromausfall): nur mit Sicherung und am besten mit USV. Bei Dreifach-Spiegel, RAID 10, 5 und 6 lässt sich später noch keine Platte hinzufügen, Ersetzen geht.
 - Pool, SFTP, NFS und WebDAV sind bisher nur mit Testprogrammen geprüft, nicht auf echter Hardware. 4K ist nur in Chromium gesehen, nicht in Safari.
 
 ## 🧭 Fahrplan
@@ -453,6 +454,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
 | **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
 | **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |
 | **0.25.0** ✅ | Ereignis-Stream: Meldungen kommen sofort per Server-Sent Events |

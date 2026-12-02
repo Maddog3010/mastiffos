@@ -20,7 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Dokumentation: Abschnitt zum Signierschlüssel (Ablageort, Sicherung auf USB-Stick, was bei Verlust zu tun ist)"]
+NOTES = ["Neu: RAID im Pool, Dreifach-Spiegel, RAID 10, RAID 5 und RAID 6 beim Einrichten (mit Anzeige des nutzbaren Platzes)",
+         "RAID 5 und 6 mit deutlichem Hinweis: bei btrfs weniger ausgereift, nur mit Sicherung",
+         "Platte ersetzen geht bei allen Verbünden, Platte hinzufügen noch nur bei Einzeln und Spiegel"]
 
 
 def keep(info):
