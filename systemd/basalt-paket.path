@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: Installation eines VPN-Pakets angefordert
+
+[Path]
+PathChanged=/var/lib/basalt/paket.json
+Unit=basalt-paket.service
+
+[Install]
+WantedBy=multi-user.target

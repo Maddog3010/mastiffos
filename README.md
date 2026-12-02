@@ -426,7 +426,7 @@ Alle Wege nutzen dieselben Rechte wie die Weboberfläche. Keiner ist für das In
 <summary><b>🔐 Von unterwegs über WireGuard</b></summary>
 
 1. Auf dem Router einen Namen für deine Heimadresse einrichten (DynDNS) und den **UDP-Port 51820** an das NAS weiterleiten.
-2. **Einstellungen → Zugang über WireGuard → Einschalten**, Adresse und Port eintragen (Passwort nötig). Das Paket `wireguard-tools` wird bei der Installation mitgebracht.
+2. **Einstellungen → Zugang über WireGuard → Einschalten**, Adresse und Port eintragen (Passwort nötig). Fehlt das Paket `wireguard-tools`, installierst du es mit **Jetzt installieren** auf derselben Karte.
 3. **Gerät hinzufügen**: Name eingeben, in der WireGuard-App „Tunnel hinzufügen → QR-Code“ scannen oder die Datei laden.
 4. Mit aktivem Tunnel öffnest du `https://10.77.0.1:8443`.
 
@@ -442,7 +442,7 @@ Alle Wege nutzen dieselben Rechte wie die Weboberfläche. Keiner ist für das In
 
 <br>
 
-1. Tailscale auf dem NAS installieren (tailscale.com/download) und mit `sudo tailscale up` anmelden. Auf dem Handy oder Laptop dasselbe Konto verwenden.
+1. Tailscale installieren: **Einstellungen → Zugang über Tailscale → Jetzt installieren** (Passwort nötig; das NAS lädt dazu das Installationsskript von tailscale.com). Danach auf dem NAS mit `sudo tailscale up` anmelden. Auf dem Handy oder Laptop dasselbe Konto verwenden.
 2. In MastiffOS: **Einstellungen → Zugang über Tailscale → Einschalten** (Passwort nötig). Standardmäßig ist der Zugang aus.
 3. Öffnen: `https://<Name>.<Tailnet>.ts.net:8443`, den Namen zeigt die Karte an. Die Tailscale-Adresse `100.x.x.x` geht auch.
 
@@ -490,6 +490,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 |:---:|---|
 | **0.29.0** ✅ | Zugang über Tailscale (Schalter, Status, Zertifikat mit Tailscale-Namen bei neuer Zertifizierungsstelle) |
 | **0.30.0** ✅ | Eigener VPN-Zugang über WireGuard (Geräteprofile mit QR-Code, nur NAS-Zugriff) |
+| **0.31.0** ✅ | WireGuard und Tailscale lassen sich per Knopf in der Oberfläche installieren |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
 | **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
 | **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |

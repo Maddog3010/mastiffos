@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: VPN-Paket installieren
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -X utf8 /opt/basaltos/bin/basalt-paket
+TimeoutStartSec=1800
