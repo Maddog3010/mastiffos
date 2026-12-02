@@ -533,3 +533,12 @@ nav.mbar a.mtab { min-height: 3.25rem; padding: var(--s1) 0; border-bottom: 0; }
   main > .row .found, main > .row .ready { padding: var(--s2) var(--s3); gap: var(--s1); }
   main > .row ul { margin: 2px 0 2px 1.125rem; }
 }
+
+/* Dateien (0.42): Symbol-Werkzeugleiste, Vorschau-Leiste, Ablegen-Hinweis */
+.qhint { padding: var(--s1) var(--s3); }
+.pvicon { display: grid; place-items: center; padding: var(--s3) 0; } .pvicon svg { max-width: 100%; }
+.xlist { position: relative; }
+.xlist.drop::after { content: attr(data-hint); position: absolute; left: 50%; bottom: var(--s4); transform: translateX(-50%); padding: var(--s2) var(--s4); border-radius: var(--r-pill); background: var(--fill); color: var(--on-fill); font-weight: 700; pointer-events: none; box-shadow: var(--shadow-pop); }
+.tile2.drop, .xrow.drop { position: relative; }
+@media (max-width: 1099px) { .xtool.menus .mb .lbl, .xtool.menus .mb .caret { display: none; } .xtool.menus .mb { width: var(--h-md); padding: 0; } }
+.empty .actions { justify-content: center; margin-top: var(--s3); }
