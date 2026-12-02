@@ -1,4 +1,4 @@
-import os, stat, subprocess, tarfile, tempfile, unittest
+import os, shutil, stat, subprocess, tarfile, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMG = os.path.join(ROOT, "image")
@@ -216,8 +216,10 @@ class Aktuell048(unittest.TestCase):
         release(self.rel, self.key)
         boot = os.path.join(self.tmp, "boot2"); os.makedirs(boot)
         open(os.path.join(boot, "cmdline.txt"), "w").write("console=serial0,115200 rootwait\n"); open(os.path.join(boot, "config.txt"), "w").write("")
-        r = sh(os.path.join(IMG, "pi-vorbereiten.sh"), boot, "--name", "nas1", env=self.env, check=False) if False else subprocess.run(
-            ["bash", os.path.join(IMG, "pi-vorbereiten.sh"), boot, "--name", "nas1", "--zeitzone", "Europe/Berlin"],
+        kopie = os.path.join(self.tmp, "imgkopie"); shutil.copytree(IMG, kopie, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copyfile(self.pub, os.path.join(kopie, "update.pub"))       # Testschlüssel statt echtem Schlüssel
+        r = subprocess.run(
+            ["bash", os.path.join(kopie, "pi-vorbereiten.sh"), boot, "--name", "nas1", "--zeitzone", "Europe/Berlin"],
             capture_output=True, text=True, env=dict(self.env, MASTIFFOS_QUELLE="file://" + self.rel))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         d = os.path.join(boot, "mastiffos")
