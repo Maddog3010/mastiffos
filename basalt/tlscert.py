@@ -243,13 +243,87 @@ def ensure(folder, hostname=None, ips=None, group=None, run=subprocess.run, now=
     return changed
 
 
-def write_status(folder, status_dir):
+TS_RENEW = 30 * 86400
+TS_FILES = ("tailscale.crt", "tailscale.key", "tailscale.name")
+TS_HOST = re.compile(r"[a-z0-9-]{1,63}\.[a-z0-9-]{1,63}\.ts\.net")
+
+
+def _ts_hint(text):
+    low = text.lower()
+    if "https" in low and ("not enabled" in low or "disabled" in low or "enable" in low):
+        return ("In deinem Tailnet sind HTTPS-Zertifikate noch aus. In der Tailscale-Verwaltung unter DNS "
+                "„MagicDNS“ und „HTTPS Certificates“ einschalten, dann hier erneut versuchen.")
+    if "magicdns" in low:
+        return "In der Tailscale-Verwaltung unter DNS zuerst „MagicDNS“ einschalten, dann hier erneut versuchen."
+    return "Tailscale konnte kein Zertifikat holen: " + " ".join(text.split())[:240]
+
+
+def remove_tailscale(folder):
+    for name in TS_FILES:
+        try:
+            os.remove(os.path.join(folder, name))
+        except OSError:
+            pass
+
+
+def ensure_tailscale(folder, name, group=None, run=subprocess.run):
+    """Holt über Tailscale ein öffentlich gültiges Zertifikat (Let's Encrypt) für den .ts.net-Namen.
+    -> (geändert, Fehlermeldung oder "")"""
+    if not name or not TS_HOST.fullmatch(name):
+        remove_tailscale(folder)
+        return False, ""
+    crt, key, label = (os.path.join(folder, n) for n in TS_FILES)
+    current = _read_san(crt, run) if os.path.isfile(crt) and os.path.isfile(key) else None
+    try:
+        with open(label, encoding="utf-8") as handle:
+            same = handle.read().strip() == name
+    except OSError:
+        same = False
+    if current and same and name in current[0] and not _expires_soon(crt, TS_RENEW, run):
+        return False, ""
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        new_crt, new_key = os.path.join(tmp, "crt"), os.path.join(tmp, "key")
+        try:
+            result = run(["tailscale", "cert", "--cert-file", new_crt, "--key-file", new_key, name],
+                         capture_output=True, text=True, timeout=180)
+        except (OSError, subprocess.SubprocessError) as error:
+            return False, _ts_hint(str(error))
+        if result.returncode != 0 or not os.path.isfile(new_crt) or not os.path.isfile(new_key):
+            return False, _ts_hint((result.stderr or "") + (result.stdout or ""))
+        san = _read_san(new_crt, run)
+        if not san or name not in san[0]:
+            return False, "Das Zertifikat von Tailscale passt nicht zum Namen " + name + "."
+        os.chmod(new_key, 0o640)
+        if group is not None:
+            try:
+                os.chown(new_key, 0, group)
+            except OSError:
+                pass
+        os.chmod(new_crt, 0o644)
+        os.replace(new_key, key)
+        os.replace(new_crt, crt)
+    with open(label + ".neu", "w", encoding="utf-8") as handle:
+        handle.write(name + "\n")
+    os.chmod(label + ".neu", 0o644)
+    os.replace(label + ".neu", label)
+    return True, ""
+
+
+def write_status(folder, status_dir, ts_message=None):
     """Angaben für die Oberfläche (kein Geheimnis)."""
     ca, crt = os.path.join(folder, "ca.crt"), os.path.join(folder, "server.crt")
     san = _read_san(crt) if os.path.isfile(crt) else None
     info = {"zeit": int(time.time()), "ca_fingerabdruck": _fingerprint(ca), "ca_ablauf": _end_date(ca),
             "server_ablauf": _end_date(crt),
             "namen": (san[0] + san[1]) if san else [], "tailscale_zertifikat": ca_allows_tailscale(ca)}
+    ts_crt = os.path.join(folder, "tailscale.crt")
+    try:
+        with open(os.path.join(folder, "tailscale.name"), encoding="utf-8") as handle:
+            ts_name = handle.read().strip()
+    except OSError:
+        ts_name = ""
+    info["tailscale_https"] = {"name": ts_name if os.path.isfile(ts_crt) and TS_HOST.fullmatch(ts_name) else "",
+                               "ablauf": _end_date(ts_crt) if os.path.isfile(ts_crt) else None, "meldung": ts_message or ""}
     os.makedirs(status_dir, mode=0o755, exist_ok=True)
     path = os.path.join(status_dir, "zertifikat.json")
     with open(path + ".neu", "w", encoding="utf-8") as handle:

@@ -201,6 +201,50 @@ function showLogin() {
 }
 
 // ---------- Rahmen ----------
+// Handy: keine Fenster, sondern eine App-Oberfläche mit Leiste unten. Umschaltbar, die Wahl merkt sich der Browser.
+const phone = !embedded && (() => {
+  let choice = null; try { choice = localStorage.getItem("basalt-ansicht"); } catch { /* egal */ }
+  if (choice === "desktop") return false;
+  if (choice === "mobil") return true;
+  return Math.min(screen.width, screen.height) < 600 || innerWidth < 600;
+})();
+let mTitle = null, moreBtn = null;
+const PAGE_TITLES = { uebersicht: "Übersicht", dateien: "Dateien", fotos: "Fotos", usb: "USB", zeitreise: "Zeitreise", speicher: "Speicher", benutzer: "Benutzer",
+  apps: "Apps", protokoll: "Protokoll", einstellungen: "Einstellungen", papierkorb: "Papierkorb", konto: "Mein Konto", suche: "Suche" };
+const setView = value => { try { localStorage.setItem("basalt-ansicht", value); } catch { /* egal */ } location.hash = ""; location.reload(); };
+function buildMobile() {
+  document.documentElement.classList.add("mobile");
+  const D = window.desktopApps;
+  const sym = (key, size) => D.sym(key, size);
+  deviceInfo = h("small", {}); deviceState = h("div", {});
+  searchBox = h("input", { type: "search", placeholder: "In Dateien suchen", "aria-label": "In Dateien suchen", autocomplete: "off" });
+  filePicker = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { upload([...filePicker.files], current); filePicker.value = ""; } });
+  main = h("main", {});
+  mTitle = h("b", { class: "mtitle" }, "MastiffOS");
+  const searchForm = h("form", { class: "msearch", role: "search", hidden: true, onsubmit: e => { e.preventDefault(); if (searchBox.value.trim()) { location.hash = "suche/" + encodeURIComponent(searchBox.value.trim()); searchBox.blur(); } } }, icon("search"), searchBox);
+  const top = h("header", { class: "mtop" }, h("img", { src: "/icon.png", width: 30, height: 30, alt: "" }), mTitle,
+    h("button", { class: "mic", type: "button", "aria-label": "Suchen", onclick: () => { searchForm.hidden = !searchForm.hidden; if (!searchForm.hidden) searchBox.focus(); } }, icon("search")),
+    h("a", { class: "mic", href: "#konto", "aria-label": "Mein Konto" }, icon("user")));
+  const tabs = isAdmin() ? ["uebersicht", "dateien", "fotos", "speicher"] : ["uebersicht", "dateien", "zeitreise", "konto"];
+  moreBtn = h("button", { class: "mtab", type: "button", onclick: moreSheet }, sym("menu", 22), h("span", {}, "Mehr"));
+  navLinks = h("nav", { class: "mbar", "aria-label": "Hauptmenü" }, tabs.map(k => h("a", { class: "mtab", href: "#" + k, "data-key": k }, sym(k, 22), h("span", {}, D.label(k)))), moreBtn);
+  app.replaceChildren(top, searchForm, subBar, main, navLinks, filePicker);
+}
+function moreSheet() {
+  const D = window.desktopApps;
+  const shown = new Set([...navLinks.querySelectorAll("a")].map(a => a.dataset.key));
+  const keys = ["zeitreise", "papierkorb", "usb", "apps", "benutzer", "protokoll", "einstellungen", "konto", "fotos", "speicher"].filter(k => D.allowed(k) && !shown.has(k));
+  const close = () => sheet.remove();
+  const tile = k => { const icon_ = h("span", { class: "mtile" }, D.sym(k, 24)); icon_.style.setProperty("--tile", D.APPS[k].tile);
+    return h("a", { class: "mapp", href: "#" + (D.APPS[k].hash || k), onclick: close }, icon_, h("span", {}, D.label(k))); };
+  const panel = h("div", { class: "mpanel", role: "dialog", "aria-label": "Weitere Bereiche" }, h("div", { class: "mgrab" }),
+    h("div", { class: "mapps" }, keys.map(tile)),
+    h("div", { class: "mlist" },
+      h("button", { class: "mrow", onclick: () => setView("desktop") }, D.sym("desktop", 20), "Desktop-Ansicht mit Fenstern"),
+      h("button", { class: "mrow", onclick: async () => { close(); await api("/api/logout", {}).catch(() => {}); showLogin(); } }, D.sym("abmelden", 20), "Abmelden")));
+  const sheet = h("div", { class: "msheet", onclick: e => { if (e.target === sheet) close(); } }, panel);
+  document.body.append(sheet);
+}
 let main, deviceInfo, deviceState, navLinks, searchBox, filePicker;
 let current = "";      // Ordner, in den hochgeladen wird
 const TABS = [["uebersicht", "Übersicht"], ["dateien", "Dateien"], ["fotos", "Fotos"], ["usb", "USB"], ["zeitreise", "Zeitreise"], ["speicher", "Speicher"], ["benutzer", "Benutzer"], ["apps", "Apps"], ["protokoll", "Protokoll"], ["einstellungen", "Einstellungen"]];
@@ -213,6 +257,7 @@ function buildEmbedded() {
 }
 function buildShell() {
   if (embedded) return buildEmbedded();
+  if (phone) return buildMobile();
   deviceInfo = h("small", {}, hostname);
   deviceState = h("div", { class: "state" });
   navLinks = h("nav", { "aria-label": "Hauptmenü" }, (isAdmin() ? TABS : USER_TABS).map(([key, label]) => key ? h("a", { href: "#" + key, "data-key": key }, label)
@@ -733,6 +778,19 @@ function watchInstall() {
     }
   }, 2000);
 }
+function tunHelp(info) {
+  if (info.tun !== false) return null;
+  const lxc = info.container === "lxc";
+  const commands = "echo \"lxc.cgroup2.devices.allow: c 10:200 rwm\" >> /etc/pve/lxc/ID.conf\necho \"lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file\" >> /etc/pve/lxc/ID.conf\npct reboot ID";
+  const box = h("pre", { class: "conf" }, commands);
+  const copy = () => navigator.clipboard.writeText(commands).then(() => toast("Befehle kopiert. „ID“ durch die Nummer des Containers ersetzen."), () => toast("Kopieren ging nicht. Bitte markieren und kopieren.", true));
+  return h("div", { class: "banner bad tunhelp" }, icon("alert"), h("div", {},
+    h("b", {}, "Diesem System fehlt die Netzwerk-Schnittstelle /dev/net/tun."),
+    h("p", {}, lxc ? "MastiffOS läuft in einem Container (zum Beispiel LXC unter Proxmox). Die Schnittstelle kann nur der Rechner darüber freigeben, nicht MastiffOS selbst."
+      : "Ohne sie startet Tailscale nicht. Läuft MastiffOS in einem Container oder einer virtuellen Maschine, muss der Gastgeber sie freigeben."),
+    h("p", {}, "In Proxmox: Container → Ressourcen → Hinzufügen → Device Passthrough → „/dev/net/tun“, dann den Container neu starten. Oder in der Shell des Proxmox-Rechners (nicht im Container), „ID“ durch die Nummer des Containers ersetzen:"),
+    box, h("div", { class: "actions left" }, navigator.clipboard ? h("button", { class: "btn", onclick: copy }, icon("copy", 16), "Befehle kopieren") : null)));
+}
 function loginRow(pk) {
   const busy = pk && pk.laeuft, mine = pk && pk.paket === "tailscale-anmeldung";
   const start = () => ask({ title: "Bei Tailscale anmelden?",
@@ -755,17 +813,26 @@ function tailscaleCard(t, pk) {
     value: "", type: "password", confirm: t.aktiv ? "Ausschalten" : "Einschalten",
     action: async passwort => { await api("/api/tailscale", { aktiv: !t.aktiv, passwort }); setTimeout(route, 300); } });
   const state = !t.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist auf diesem NAS nicht installiert. Installiere es mit dem Knopf unten und melde das NAS danach mit dem Knopf „Bei Tailscale anmelden“ an. Danach kannst du den Zugang hier einschalten."))
+    : !t.laeuft && t.tun === false ? null
     : !t.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist installiert, aber noch nicht angemeldet. Melde das NAS mit dem Knopf unten bei deinem Konto an."))
     : h("div", { class: "banner good" }, icon("check"), h("span", {}, "Tailscale läuft."));
-  const cert = t.aktiv && t.laeuft && t.zertifikat_ok === false
-    ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Dein Zertifikat stammt aus einer älteren Zertifizierungsstelle und kennt die Tailscale-Adresse nicht. Der Browser warnt dort einmal; die Verbindung ist durch Tailscale trotzdem verschlüsselt. Eine neue Zertifizierungsstelle entsteht, wenn sich der Rechnername ändert, du installierst sie dann auf deinen Geräten neu.")) : null;
+  const https = t.https || {};
+  const retry = async () => { await api("/api/tailscale/zertifikat", {}); toast("Das NAS fragt Tailscale erneut. Das dauert bis zu einer Minute."); setTimeout(route, 20000); };
+  const cert = !(t.aktiv && t.laeuft) ? null
+    : https.ok ? h("div", { class: "banner good" }, icon("check"), h("span", {}, "Gültiges Zertifikat von Tailscale (Let's Encrypt)" + (https.ablauf ? ", erneuert sich selbst, aktuell bis " + day(https.ablauf) : "") + ". Unter der Tailscale-Adresse warnt kein Browser."))
+    : h("div", { class: "banner" }, icon("alert"), h("div", {},
+        h("p", {}, https.meldung || "Für die Tailscale-Adresse holt das NAS ein öffentlich gültiges Zertifikat. Dafür in der Tailscale-Verwaltung unter DNS „MagicDNS“ und „HTTPS Certificates“ einschalten."),
+        h("p", { class: "small" }, "Bis dahin warnt der Browser dort einmal; die Verbindung ist durch Tailscale trotzdem verschlüsselt."),
+        h("div", { class: "actions left" }, h("a", { class: "btn", href: "https://login.tailscale.com/admin/dns", target: "_blank", rel: "noopener" }, "Tailscale-Verwaltung öffnen"),
+          h("button", { class: "btn", onclick: retry }, "Erneut versuchen"))));
   return card("w2", "Zugang über Tailscale", null, state, kv("Zugang", t.aktiv ? "an" : "aus"),
     t.laeuft && t.name ? kv("Name im Tailnet", t.name) : null,
     t.laeuft && t.adressen.length ? kv("Adressen", t.adressen.join(", ")) : null,
     t.aktiv && t.laeuft && t.name ? h("div", { class: "muted small" }, "Adresse zum Verbinden: https://" + t.name + ":8443") : null,
     cert,
     !t.installiert ? installRow("tailscale", pk, "Tailscale") : null,
-    t.installiert && !t.laeuft ? loginRow(pk) : null,
+    tunHelp(t),
+    t.installiert && !t.laeuft && t.tun !== false ? loginRow(pk) : null,
     t.installiert && (t.laeuft || t.aktiv) ? h("div", { class: "actions left" }, h("button", { class: "btn" + (t.aktiv ? "" : " primary"), onclick: toggle }, t.aktiv ? "Ausschalten" : "Einschalten")) : null,
     h("div", { class: "muted small" }, "Standardmäßig aus. Der Zugang gilt nur für Geräte in deinem eigenen Tailnet. Nicht mit „Tailscale Funnel“ ins offene Internet stellen. Auch WebDAV, SFTP, NFS und Samba sind dann über die Tailscale-Adresse erreichbar, soweit ihre Einstellungen es zulassen."));
 }
@@ -1335,7 +1402,7 @@ async function files(token, path) {
     const items = names().map(entryOf), bytes = selected.size === gesamt && allBytes !== null ? allBytes : items.reduce((s, e) => s + (e.groesse || 0), 0);
     selbar.hidden = true;
     listBox.className = "xlist dens-" + explorer.density + Object.keys(explorer.cols).filter(k => !explorer.cols[k]).map(k => " no-" + k).join("");
-    listBox.style.setProperty("--cols", "3rem minmax(0, 1fr)" + (explorer.cols.s ? " 5.625rem" : "") + (explorer.cols.k ? " 8.125rem" : "") + (explorer.cols.d ? " 9.375rem" : "") + " 2.5rem");
+    listBox.style.setProperty("--cols", "2.5rem minmax(0, 1fr)" + (explorer.cols.s ? " 5.625rem" : "") + (explorer.cols.k ? " 8.125rem" : "") + (explorer.cols.d ? " 9.375rem" : "") + " 2rem");
     fab.hidden = !(items.length && explorer.pointer === "touch");
     if (!fab.hidden) show(fab, h("b", {}, items.length + " gewählt"), h("button", { onclick: downloadSel }, icon("download", 16), "Laden"), h("button", { onclick: () => copyToClip("copy") }, icon("copy", 16), "Kopieren"),
       canEdit ? h("button", { onclick: () => choose("move") }, icon("move", 16), "Verschieben") : null, canEdit ? h("button", { class: "red", onclick: () => remove(paths()) }, icon("trash", 16), "Löschen") : null);
@@ -2362,6 +2429,12 @@ async function route() {
   const tab = { papierkorb: "dateien", suche: "dateien", freigaben: "dateien", gesundheit: "speicher", pruefung: "speicher", geraete: "apps" }[key] || key;
   paintSubBar(key);
   navLinks.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.dataset.key === tab));
+  if (phone && mTitle) {
+    mTitle.textContent = PAGE_TITLES[tab] || "MastiffOS";
+    if (moreBtn) moreBtn.classList.toggle("on", ![...navLinks.querySelectorAll("a")].some(a => a.dataset.key === tab));
+    document.querySelectorAll(".msheet").forEach(n => n.remove());
+    scrollTo(0, 0);
+  }
   try {
     if (!isAdmin() && !["dateien", "suche", "papierkorb", "konto", "zeitreise"].includes(key)) await home(token);
     else if (key === "dateien") await files(token, rest.filter(Boolean).map(decodeURIComponent).join("/"));
@@ -2392,11 +2465,11 @@ async function start() {
     httpsActive = session.https === true;
     if (!session.angemeldet) return showLogin();
     me = { name: session.benutzer, rolle: session.rolle };
-    if (!embedded) return desktopStart(session);
+    if (!embedded && !phone) return desktopStart(session);
     buildShell();
     api(isAdmin() ? "/api/status" : "/api/home").then(deviceBox).catch(() => {});
     route();
   } catch (error) { app.textContent = error.message; }
 }
-window.addEventListener("hashchange", () => { if (embedded) route(); });
+window.addEventListener("hashchange", () => { if (embedded || phone) route(); });
 start();

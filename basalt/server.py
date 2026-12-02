@@ -3,6 +3,7 @@ import base64
 import ipaddress
 import json
 import os
+import re
 import socket
 import ssl
 import sys
@@ -113,27 +114,60 @@ def _read_json(path):
 
 
 class Tls:
-    """Hält den TLS-Kontext. Ein erneuertes Zertifikat gilt für neue Verbindungen ohne Neustart."""
+    """Hält den TLS-Kontext. Ein erneuertes Zertifikat gilt für neue Verbindungen ohne Neustart.
+    Gibt es ein Zertifikat von Tailscale (Let's Encrypt), bekommt der .ts.net-Name dieses (SNI)."""
 
     def __init__(self, folder):
         self.cert = os.path.join(folder, "server.crt")
         self.key = os.path.join(folder, "server.key")
         self.ca = os.path.join(folder, "ca.crt")
+        self.ts_cert = os.path.join(folder, "tailscale.crt")
+        self.ts_key = os.path.join(folder, "tailscale.key")
+        self.ts_name = os.path.join(folder, "tailscale.name")
         self._context, self._stamp, self._lock = None, None, threading.Lock()
 
-    def context(self):
+    @staticmethod
+    def _stamp_of(*paths):
+        out = []
+        for path in paths:
+            try:
+                out.append(os.stat(path).st_mtime_ns)
+            except OSError:
+                out.append(None)
+        return tuple(out)
+
+    @staticmethod
+    def _make(cert, key):
+        fresh = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        fresh.minimum_version = ssl.TLSVersion.TLSv1_2
+        fresh.load_cert_chain(cert, key)
+        return fresh
+
+    def _tailscale_context(self):
         try:
-            stamp = (os.stat(self.cert).st_mtime_ns, os.stat(self.key).st_mtime_ns)
-        except OSError:
+            with open(self.ts_name, encoding="utf-8") as handle:
+                name = handle.read(200).strip().lower()
+            return name, self._make(self.ts_cert, self.ts_key)
+        except (ssl.SSLError, OSError, ValueError):
+            return None, None
+
+    def context(self):
+        main = self._stamp_of(self.cert, self.key)
+        if None in main:
             return self._context
+        stamp = main + self._stamp_of(self.ts_cert, self.ts_key, self.ts_name)
         with self._lock:
             if stamp != self._stamp:
                 try:
-                    fresh = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-                    fresh.minimum_version = ssl.TLSVersion.TLSv1_2
-                    fresh.load_cert_chain(self.cert, self.key)
+                    fresh = self._make(self.cert, self.key)
                 except (ssl.SSLError, OSError):
                     return self._context        # Zertifikat und Schlüssel noch nicht zusammenpassend: später erneut
+                name, other = self._tailscale_context()
+                if other is not None:
+                    def pick(sock, server_name, _ctx, name=name, other=other):
+                        if server_name and server_name.lower().rstrip(".") == name:
+                            sock.context = other
+                    fresh.sni_callback = pick
                 self._context, self._stamp = fresh, stamp
             return self._context
 
@@ -232,9 +266,23 @@ class App:
         name = self.tailscale.host_name()
         return list(self.cfg.get("hosts", ())) + ([name] if name else [])
 
+    def tun_info(self):
+        """Ohne /dev/net/tun startet Tailscale nicht (typisch: LXC-Container unter Proxmox)."""
+        try:
+            with open(self.cfg["container_file"], encoding="utf-8") as handle:
+                container = handle.read(40).strip()
+        except OSError:
+            container = ""
+        return {"tun": os.path.exists(self.cfg["tun_path"]), "container": container if re.fullmatch(r"[a-z0-9-]{1,30}", container) else ""}
+
     def tailscale_info(self):
         cert = _read_json(os.path.join(self.cfg["status_dir"], "zertifikat.json")) or {}
-        return self.tailscale.overview(cert.get("tailscale_zertifikat"))
+        https = cert.get("tailscale_https") if isinstance(cert.get("tailscale_https"), dict) else {}
+        info = dict(self.tailscale.overview(cert.get("tailscale_zertifikat")), **self.tun_info())
+        name = https.get("name") if isinstance(https.get("name"), str) else ""
+        info["https"] = {"ok": bool(name) and name == info.get("name"), "ablauf": https.get("ablauf") if isinstance(https.get("ablauf"), int) else None,
+                         "meldung": https.get("meldung")[:400] if isinstance(https.get("meldung"), str) else ""}
+        return info
 
     def health(self):
         """Gesundheitsring: sammelt die Tatsachen und lässt gesundheit.py rechnen."""
@@ -1249,6 +1297,13 @@ class Handler(BaseHTTPRequestHandler):
                     self.fail("Unbekannter Pfad.", 404)
             except WgError as error:
                 raise FileError(str(error), error.status)
+            return
+        if path == "/api/tailscale/zertifikat":
+            # Nur erneut anstoßen (z. B. nachdem HTTPS im Tailnet eingeschaltet wurde); geholt wird als root.
+            if not app.tailscale.enabled():
+                raise FileError("Schalte den Zugang über Tailscale zuerst ein.", 409)
+            app.tailscale.set_enabled(True, retry=True)
+            self.json(app.tailscale_info())
             return
         if path == "/api/tailscale":
             self._confirm(access, self._text(data, "passwort"))

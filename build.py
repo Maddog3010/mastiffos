@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Korrektur: Die Tailscale-Anmeldung wartet, bis der Tailscale-Dienst bereit ist („503 no backend“)",
-         "Ist er nach 30 Sekunden nicht bereit, wird er einmal neu gestartet; die Anmeldung wird bis zu viermal versucht",
-         "Klappt es trotzdem nicht, zeigt die Karte die letzten Zeilen aus dem Protokoll des Dienstes"]
+NOTES = ["Optik aus einem Guss, Schritt 1: einheitliche Bausteine für Abstände, Knöpfe, Felder, Karten, Farben und Schrift",
+         "Knöpfe und Eingabefelder überall gleich hoch (34 px, auf dem Handy 44 px); Karten, Hinweise und Dialoge einheitlich",
+         "Desktop in denselben Farbtönen wie die Seiten; Stylesheet neu geordnet, ohne nachträgliche Überschreibungen"]
 
 
 def keep(info):
