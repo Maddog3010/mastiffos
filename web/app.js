@@ -51,7 +51,7 @@ function show(node, ...children) {
 function icon(name, size = 20) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
-  for (const [k, v] of Object.entries({ class: "ic", width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  for (const [k, v] of Object.entries({ class: "ic", width: size * (window.UI_SCALE || 1), height: size * (window.UI_SCALE || 1), viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(k, v);
   const path = document.createElementNS(ns, "path");
   path.setAttribute("d", ICONS[name]);
   svg.append(path);
@@ -947,7 +947,7 @@ function pickFolder({ title, confirm, start }) {
       const toggle = async () => { opened = !opened; arrow.classList.toggle("open", opened); if (opened && !kids.childElementCount) for (const child of await folders(path)) kids.append(await node(join(path, child), child, depth + 1)); kids.hidden = !opened; };
       const arrow = h("button", { class: "arrow", type: "button", "aria-label": "Aufklappen", onclick: toggle }, icon("chevron", 14));
       wrap.append(h("div", { class: "pn", "data-p": path, style: null }, arrow, h("button", { class: "pname", type: "button", onclick: () => select(path) }, icon("folder", 16), name)), kids);
-      wrap.firstChild.style.paddingLeft = 6 + depth * 18 + "px";
+      wrap.firstChild.style.paddingLeft = (0.375 + depth * 1.125) + "rem";
       kids.hidden = true;
       if (start && (start === path || start.startsWith(path + "/"))) { await toggle(); }
       return wrap;
@@ -1203,7 +1203,7 @@ async function files(token, path) {
     const items = names().map(entryOf), bytes = selected.size === gesamt && allBytes !== null ? allBytes : items.reduce((s, e) => s + (e.groesse || 0), 0);
     selbar.hidden = true;
     listBox.className = "xlist dens-" + explorer.density + Object.keys(explorer.cols).filter(k => !explorer.cols[k]).map(k => " no-" + k).join("");
-    listBox.style.setProperty("--cols", "48px minmax(0, 1fr)" + (explorer.cols.s ? " 90px" : "") + (explorer.cols.k ? " 130px" : "") + (explorer.cols.d ? " 150px" : "") + " 40px");
+    listBox.style.setProperty("--cols", "3rem minmax(0, 1fr)" + (explorer.cols.s ? " 5.625rem" : "") + (explorer.cols.k ? " 8.125rem" : "") + (explorer.cols.d ? " 9.375rem" : "") + " 2.5rem");
     fab.hidden = !(items.length && explorer.pointer === "touch");
     if (!fab.hidden) show(fab, h("b", {}, items.length + " gewählt"), h("button", { onclick: downloadSel }, icon("download", 16), "Laden"), h("button", { onclick: () => copyToClip("copy") }, icon("copy", 16), "Kopieren"),
       canEdit ? h("button", { onclick: () => choose("move") }, icon("move", 16), "Verschieben") : null, canEdit ? h("button", { class: "red", onclick: () => remove(paths()) }, icon("trash", 16), "Löschen") : null);
@@ -1258,7 +1258,7 @@ async function files(token, path) {
       arrow.classList.toggle("open", opened); kids.hidden = !opened; } }, icon("chevron", 14));
     const label = h("a", { class: "tn" + (here ? " on" : ""), href: dirLink(nodePath) }, h("span", { class: "tf fc" + folderTone(nodePath) }, icon("folder", 16)), name);
     const line = h("div", { class: "tline" }, arrow, label);
-    line.style.paddingLeft = 4 + depth * 16 + "px";
+    line.style.paddingLeft = (0.25 + depth * 1) + "rem";
     dropTarget(line, nodePath, isAdmin() || (nodePath.split("/")[0] && true));
     wrap.append(line, kids);
     if (opened) await load(); else kids.hidden = true;

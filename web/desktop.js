@@ -32,7 +32,7 @@ const SHAPES = {
 };
 function sym(name, size = 20, cls = "ic") {
   const svg = document.createElementNS(NS, "svg");
-  for (const [k, v] of Object.entries({ class: cls, width: size, height: size, viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  for (const [k, v] of Object.entries({ class: cls, width: size * S, height: size * S, viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(k, v);
   const path = document.createElementNS(NS, "path");
   path.setAttribute("d", SHAPES[name] || SHAPES.apps);
   svg.append(path);
@@ -54,7 +54,8 @@ const APPS = {
   konto: { t: "Mein Konto", size: [720, 520], tile: "#3b6fd4" },
 };
 const ALIAS = { suche: "dateien", freigaben: "dateien", gesundheit: "speicher", pruefung: "speicher", geraete: "apps" };
-const MIN_W = 360, MIN_H = 240, BAR = 40;
+const S = window.UI_SCALE || 1;
+const MIN_W = 360 * S, MIN_H = 240 * S, BAR = 40 * S;
 const D = { wins: [], z: 10, active: null, seq: 0, root: null, work: null, menu: null, panel: null, status: null, events: [], timers: [], narrow: false };
 const mine = () => me.name || "x";
 const allowed = key => APPS[key] && (!APPS[key].admin || isAdmin());
@@ -108,7 +109,7 @@ function snap(win, zone) {
 }
 function unsnap(win) {
   if (win.state === "normal") return;
-  const p = win.prev || { x: 60, y: 40, w: 860, h: 560 };
+  const p = win.prev || { x: 60 * S, y: 40 * S, w: 860 * S, h: 560 * S };
   Object.assign(win, p, { state: "normal" }); layout(win);
 }
 function focus(win) {
@@ -192,10 +193,10 @@ function startResize(win, dir, ev) {
 }
 function make(key, hash, geometry) {
   const app = APPS[key], { w: sw, h: sh } = space();
-  const cascade = (D.seq++ % 8) * 28;
-  const g = Object.assign({ w: Math.min(app.size[0], sw - 40), h: Math.min(app.size[1], sh - 30), state: "normal", min: false }, geometry || {});
-  g.x = geometry && geometry.x !== undefined ? geometry.x : Math.max(0, Math.min(sw - g.w, 70 + cascade));
-  g.y = geometry && geometry.y !== undefined ? geometry.y : Math.max(0, Math.min(sh - g.h, 24 + cascade));
+  const cascade = (D.seq++ % 8) * 28 * S;
+  const g = Object.assign({ w: Math.min(app.size[0] * S, sw - 40 * S), h: Math.min(app.size[1] * S, sh - 30 * S), state: "normal", min: false }, geometry || {});
+  g.x = geometry && geometry.x !== undefined ? geometry.x : Math.max(0, Math.min(sw - g.w, 70 * S + cascade));
+  g.y = geometry && geometry.y !== undefined ? geometry.y : Math.max(0, Math.min(sh - g.h, 24 * S + cascade));
   const win = Object.assign({ id: ++D.seq, app: key, hash: hash || "#" + (app.hash || key), prev: null }, g);
   win.frame = h("iframe", { class: "wframe", src: "/?fenster=1" + win.hash, title: label(key) });
   win.titleEl = h("span", { class: "wtitle" }, label(key));
@@ -348,7 +349,7 @@ async function refresh() {
   paintBell();
 }
 // Desktop-Symbole: frei verschiebbar (rastet in ein Raster), pro Benutzer gemerkt. Zum Entfernen in die Leiste oben ziehen.
-const CELL = { w: 96, h: 108, pad: 8 };
+const CELL = { w: 96 * S, h: 108 * S, pad: 8 * S };
 const iconKey = () => "basalt-symbole-" + mine();
 function iconBounds() {
   const box = D.iconBox, w = box.clientWidth || innerWidth, ht = box.clientHeight || innerHeight - BAR;

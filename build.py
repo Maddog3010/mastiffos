@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Die alte Kopie auf dem Systemlaufwerk lässt sich nach dem Verschieben auf den Pool löschen",
-         "Gelöscht wird nur, wenn jede Datei der alten Kopie auch im Pool liegt, sonst bricht es ab",
-         "Mit Passwort und Bestätigung, ein Hinweis erscheint auf der Pool-Karte"]
+NOTES = ["Neu: Anpassung für 4K-Bildschirme, die Oberfläche wird bei sehr breiten Bildschirmen automatisch vergrößert",
+         "Text, Symbole, Fenster und Desktop-Symbole wachsen gemeinsam mit",
+         "Eigene Größe möglich über den Browser-Speicher-Eintrag basalt-skala (100 bis 300 Prozent)"]
 
 
 def keep(info):
