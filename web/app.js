@@ -766,7 +766,7 @@ function tailscaleCard(t, pk) {
     cert,
     !t.installiert ? installRow("tailscale", pk, "Tailscale") : null,
     t.installiert && !t.laeuft ? loginRow(pk) : null,
-    t.installiert ? h("div", { class: "actions left" }, h("button", { class: "btn" + (t.aktiv ? "" : " primary"), onclick: toggle }, t.aktiv ? "Ausschalten" : "Einschalten")) : null,
+    t.installiert && (t.laeuft || t.aktiv) ? h("div", { class: "actions left" }, h("button", { class: "btn" + (t.aktiv ? "" : " primary"), onclick: toggle }, t.aktiv ? "Ausschalten" : "Einschalten")) : null,
     h("div", { class: "muted small" }, "Standardmäßig aus. Der Zugang gilt nur für Geräte in deinem eigenen Tailnet. Nicht mit „Tailscale Funnel“ ins offene Internet stellen. Auch WebDAV, SFTP, NFS und Samba sind dann über die Tailscale-Adresse erreichbar, soweit ihre Einstellungen es zulassen."));
 }
 function wireguardCard(w, pk) {

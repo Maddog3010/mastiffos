@@ -128,7 +128,7 @@ def apt_percent(line, phase):
     return int(value / 2) if parts[0] == "dlstatus" else 50 + int(value / 2)
 
 
-def install(cfg, run=subprocess.run, now=time.time, fetch=None, stream=_stream):
+def install(cfg, run=subprocess.run, now=time.time, fetch=None, stream=_stream, sleep=time.sleep):
     """Läuft als root. fetch(url) -> Skripttext, stream(...) startet lange Befehle (für Tests austauschbar)."""
     request = clean_request(_read_json(os.path.join(cfg["state_dir"], "paket.json")))
     if request is None:
@@ -166,6 +166,13 @@ def install(cfg, run=subprocess.run, now=time.time, fetch=None, stream=_stream):
                 found = LOGIN_LINK.search(line)
                 if found:
                     report(0, "Warte auf deine Anmeldung im Browser", link=found.group(0))
+            # der Hintergrunddienst muss laufen, sonst meldet „tailscale up“, er sei nicht erreichbar
+            _run(run, ["systemctl", "enable", "--now", "tailscaled"], 60)
+            for _ in range(10):
+                if _run(run, ["systemctl", "is-active", "--quiet", "tailscaled"], 10).returncode == 0:
+                    sleep(2)   # kurz warten, bis der Dienst seine Schnittstelle geöffnet hat
+                    break
+                sleep(1)
             code, tail = stream(["tailscale", "up", "--timeout=10m"], env, 660, on_line)
         else:
             report(3, "Installationsskript wird geladen")
@@ -185,7 +192,8 @@ def install(cfg, run=subprocess.run, now=time.time, fetch=None, stream=_stream):
                     handle.write(script)
                 code, tail = stream(["sh", path], env, 900, on_line)
         ok = code == 0
-        message = "" if ok else "Die Installation ist fehlgeschlagen: " + " ".join(tail)[:300]
+        what = "Die Anmeldung" if request["paket"] == "tailscale-anmeldung" else "Die Installation"
+        message = "" if ok else what + " ist fehlgeschlagen: " + " ".join(tail)[:300]
     except PaketError as error:
         ok, message = False, str(error)
     except (OSError, subprocess.SubprocessError) as error:

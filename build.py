@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Tailscale lässt sich in den Einstellungen per Knopf anmelden („Bei Tailscale anmelden“)",
-         "Die Karte zeigt den Anmeldelink von Tailscale mit QR-Code; nach der Anmeldung aktualisiert sie sich selbst",
-         "Das Terminal („sudo tailscale up“) wird dafür nicht mehr gebraucht"]
+NOTES = ["Korrektur: Die Tailscale-Anmeldung startet den Tailscale-Dienst jetzt selbst („failed to connect to local tailscaled“)",
+         "Fehlermeldungen der Anmeldung heißen jetzt „Die Anmeldung ist fehlgeschlagen“",
+         "„Einschalten“ erscheint erst, wenn Tailscale angemeldet ist"]
 
 
 def keep(info):
