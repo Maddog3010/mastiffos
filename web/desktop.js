@@ -314,6 +314,9 @@ function optikPanel() {
       h("div", { class: "swatches", role: "radiogroup", "aria-label": "Akzentfarbe" }, O.AKZENTE.map(([key, text, color]) => {
         const b = h("button", { class: "sw" + (now.akzent === key ? " on" : ""), role: "radio", "aria-checked": String(now.akzent === key), title: text, "aria-label": text, onclick: () => { O.set(null, key); build(); } });
         b.style.setProperty("--sw", color); return b; })),
+      h("div", { class: "sgt" }, "Icons"),
+      h("div", { class: "seg3", role: "radiogroup", "aria-label": "Icon-Stil" }, O.ICONS.map(([key, text]) =>
+        h("button", { class: "seg3b" + (now.icons === key ? " on" : ""), role: "radio", "aria-checked": String(now.icons === key), onclick: () => { O.set(null, null, key); build(); } }, text))),
       h("div", { class: "muted small optikhint" }, "Die Statusfarben (OK, Achtung, Fehler) ändern sich nie."));
   };
   build(); return box;

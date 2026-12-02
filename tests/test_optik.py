@@ -96,3 +96,19 @@ class NoHardColorsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IconStile044(unittest.TestCase):
+    def test_optik_js_has_icon_styles(self):
+        js = read("optik.js")
+        for key in ("standard", "kraeftig", "voll", "basalt-icons", "dataset.icons"):
+            self.assertIn(key, js)
+
+    def test_css_defines_both_styles(self):
+        css = read("app.css")
+        self.assertIn('html[data-icons="kraeftig"]', css)
+        self.assertIn('html[data-icons="voll"]', css)
+
+    def test_panel_offers_icons(self):
+        js = read("desktop.js")
+        self.assertIn("O.ICONS", js)

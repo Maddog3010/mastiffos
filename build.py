@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["iPhone: Beim Anmelden vergrößerte Safari die ganze Seite (Eingabefelder kleiner als 16 px), dadurch war rechts alles abgeschnitten – Eingabefelder auf Touch-Geräten jetzt mindestens 16 px"]
+NOTES = ["Optik: zwei neue Icon-Stile zur Auswahl (Optik > Icons): Kräftig (dicke Linie, einfarbig) und Voll, farbig (gefüllte Symbole in der Bereichsfarbe, ohne Farbkästchen)"]
 
 
 def keep(info):
