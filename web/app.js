@@ -57,6 +57,7 @@ function icon(name, size = 20) {
   svg.append(path);
   return svg;
 }
+ICONS.eye = "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z";
 function logo() {
   return h("div", { class: "logo stacked" }, h("img", { src: "/logo.png", width: 176, height: 176, alt: "Logo Maddog3010" }),
     h("div", {}, h("b", {}, "Mastiff", h("span", {}, "OS")), h("small", {}, "NAS-System")));
@@ -187,13 +188,17 @@ function showLogin() {
   const user = h("input", { class: "field", autocomplete: "username", autocapitalize: "none", spellcheck: "false", maxlength: 64, "aria-label": "Benutzername", placeholder: "Benutzername" });
   const password = h("input", { class: "field", type: "password", autocomplete: "current-password", "aria-label": "Passwort", placeholder: "Passwort", required: true });
   const message = h("div", { class: "error", role: "alert" });
+  const caps = h("div", { class: "muted small capslock", hidden: true }, "Feststelltaste ist an.");
+  password.addEventListener("keydown", e => { caps.hidden = !(e.getModifierState && e.getModifierState("CapsLock")); });
+  password.addEventListener("keyup", e => { caps.hidden = !(e.getModifierState && e.getModifierState("CapsLock")); });
   app.replaceChildren(h("div", { class: "login" }, h("form", { class: "card", onsubmit: async event => {
     event.preventDefault(); message.textContent = "";
     try { await api("/api/login", { benutzer: user.value, passwort: password.value }); if (notice) { forget("basalt-update"); location.hash = "einstellungen"; } start(); }
     catch (error) { message.textContent = error.message; password.select(); }
   } }, logo(), h("div", { class: "muted" }, "Anmeldung an " + hostname),
     notice ? h("div", { class: "banner" }, "MastiffOS wurde neu gestartet. Bitte neu anmelden.") : null,
-    changed ? h("div", { class: "banner good" }, "Passwort geändert. Bitte neu anmelden.") : null, user, password, message,
+    changed ? h("div", { class: "banner good" }, "Passwort geändert. Bitte neu anmelden.") : null, user, h("div", { class: "pwrow" }, password, h("button", { class: "btn icon", type: "button", title: "Passwort anzeigen", "aria-label": "Passwort anzeigen", "aria-pressed": "false",
+      onclick: event => { const on = password.type === "password"; password.type = on ? "text" : "password"; event.currentTarget.setAttribute("aria-pressed", String(on)); event.currentTarget.classList.toggle("on", on); } }, icon("eye", 18))), caps, message,
     h("button", { class: "btn primary", type: "submit" }, "Anmelden"),
     h("div", { class: "muted small" }, "Benutzername leer lassen für den Hauptadministrator."),
     httpsActive ? h("a", { class: "small", href: "#", onclick: event => { event.preventDefault(); trustHelp(null); } }, "Browser meldet eine Zertifikatswarnung?") : null)));
@@ -2479,6 +2484,32 @@ async function wizard(status) {
   function message(text) { if (text === undefined) return errorBox; errorBox.textContent = text; return errorBox; }
   render();
 }
+// Platzhalter beim Laden (0.43): erscheinen erst nach 150 ms, damit schnelle Seiten nicht flackern
+const skeleton = key => {
+  const block = cls => h("div", { class: "sk " + (cls || "") });
+  if (key === "dateien") return h("div", { class: "skeleton", "aria-hidden": "true" }, h("div", { class: "sk sk-bar" }), Array.from({ length: 8 }, () => h("div", { class: "sk sk-row" })));
+  return h("div", { class: "skeleton dash", "aria-hidden": "true" }, Array.from({ length: 6 }, () => h("div", { class: "card" }, block("sk-title"), block(), block("sk-short"), block())));
+};
+let lastKey = "";
+// Handy: am Seitenanfang nach unten ziehen lädt die Seite neu
+function pullToRefresh() {
+  let startY = 0, pull = 0, active = false, bar = null;
+  const clear = () => { if (bar) { bar.remove(); bar = null; } pull = 0; active = false; };
+  document.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1 || scrollY > 0 || e.target.closest("dialog, .msheet, .overlay, input, textarea, select")) return;
+    startY = e.touches[0].clientY; active = true;
+  }, { passive: true });
+  document.addEventListener("touchmove", e => {
+    if (!active) return;
+    pull = Math.max(0, e.touches[0].clientY - startY);
+    if (scrollY > 0 || pull < 12) return;
+    if (!bar) { bar = h("div", { class: "ptr", role: "status" }); document.body.append(bar); }
+    bar.style.height = Math.min(pull / 2, 56) + "px";
+    bar.textContent = pull > 90 ? "Loslassen zum Aktualisieren" : "Zum Aktualisieren ziehen";
+  }, { passive: true });
+  document.addEventListener("touchend", () => { const go = active && pull > 90; clear(); if (go) route(); }, { passive: true });
+  document.addEventListener("touchcancel", clear, { passive: true });
+}
 async function route() {
   if (!main || !main.isConnected) return;
   const token = ++view; clearInterval(timer); current = "";
@@ -2495,6 +2526,7 @@ async function route() {
     document.querySelectorAll(".msheet").forEach(n => n.remove());
     scrollTo(0, 0);
   }
+  if (key !== lastKey) { lastKey = key; show(main, skeleton(key)); }
   try {
     if (!isAdmin() && !["dateien", "suche", "papierkorb", "konto", "zeitreise"].includes(key)) await home(token);
     else if (key === "dateien") await files(token, rest.filter(Boolean).map(decodeURIComponent).join("/"));
@@ -2532,4 +2564,5 @@ async function start() {
   } catch (error) { app.textContent = error.message; }
 }
 window.addEventListener("hashchange", () => { if (embedded || phone) route(); });
+if (phone) pullToRefresh();
 start();

@@ -542,3 +542,18 @@ nav.mbar a.mtab { min-height: 3.25rem; padding: var(--s1) 0; border-bottom: 0; }
 .tile2.drop, .xrow.drop { position: relative; }
 @media (max-width: 1099px) { .xtool.menus .mb .lbl, .xtool.menus .mb .caret { display: none; } .xtool.menus .mb { width: var(--h-md); padding: 0; } }
 .empty .actions { justify-content: center; margin-top: var(--s3); }
+
+/* Feinschliff (0.43): Platzhalter, Anmeldeseite, Ziehen zum Aktualisieren */
+@keyframes skin { to { opacity: 1; } } @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.skeleton { opacity: 0; animation: skin .2s ease-out .15s forwards; }
+.skeleton:not(.dash) { display: flex; flex-direction: column; gap: var(--s2); }
+.sk { height: 0.875rem; border-radius: var(--r-xs); background: linear-gradient(90deg, var(--track) 30%, var(--hover) 50%, var(--track) 70%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+.sk-title { width: 40%; height: 1.125rem; } .sk-short { width: 60%; } .sk-bar { height: 2.5rem; border-radius: var(--r-md); } .sk-row { height: 2.125rem; border-radius: var(--r-sm); }
+.skeleton .card { min-height: 9rem; }
+.pwrow { display: flex; gap: var(--s2); } .pwrow .field { flex: 1; min-width: 0; } .pwrow .btn.on { border-color: var(--accent); color: var(--accent); }
+.capslock { text-align: left; color: var(--warn); }
+.login .card { box-shadow: var(--shadow-card), 0 0 4rem var(--acc-bg); }
+.ptr { position: fixed; top: 0; left: 0; right: 0; z-index: 30; display: grid; place-items: center; overflow: hidden; background: var(--side); color: var(--muted); font-size: var(--fs-xs); border-bottom: 1px solid var(--line); }
+html.mobile body { overscroll-behavior-y: contain; }
+html.plain .win, html.plain .skeleton, html.plain .sk { animation: none; }
+html.plain .skeleton { opacity: 1; }

@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Dateien: Schnellzugriff links (angeheftete und zuletzt geöffnete Ordner)",
-         "Werkzeugleiste zeigt bei schmalen Fenstern nur Symbole; Vorschau-Leiste rechts lässt sich ein- und ausblenden und zeigt auch Ordner und Mehrfachauswahl",
-         "Leerer Ordner mit Knopf „Dateien hinzufügen“; beim Ziehen zeigt das Ziel, wie viele Dateien abgelegt werden"]
+NOTES = ["Fenster öffnen und schließen sanft (150 ms; aus bei „Einfache Optik“ und „reduzierte Bewegung“)",
+         "Platzhalter statt leerer Seite beim Laden; Anmeldeseite mit „Passwort anzeigen“ und Hinweis bei Feststelltaste",
+         "Handy: Ziehen zum Aktualisieren; als App auf den Home-Bildschirm legen (Symbole und Manifest)"]
 
 
 def keep(info):

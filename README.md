@@ -505,6 +505,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | **0.40.0** ✅ | Ruhigere Meldungen: Status-Punkte mit Wort (Tailscale, WireGuard, Dateiprüfung, Speicher), Hinweis-Streifen in der Übersicht, Meldungs-Center an der Glocke mit „Warum?“, Lösungsknopf, „Erledigt“ und „Später“ |
 | **0.41.0** ✅ | Übersicht mit Widgets: „Anpassen“ zum Verschieben, Breite ändern, Entfernen und Hinzufügen; neue Widgets „Freier Speicher“ und „Schnellzugriff“; Layout pro Konto |
 | **0.42.0** ✅ | Dateien: Schnellzugriff (Favoriten + zuletzt geöffnet), Werkzeugleiste mit Symbolen bei schmalen Fenstern, ein-/ausblendbare Vorschau-Leiste, leerer Ordner mit Knopf, Ablegen mit Zähler |
+| **0.43.0** ✅ | Feinschliff: sanftes Öffnen/Schließen der Fenster, Platzhalter beim Laden, Anmeldeseite (Passwort anzeigen, Feststelltaste), Handy: Ziehen zum Aktualisieren, Home-Bildschirm-App (Manifest, Symbole) |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
 | **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
 | **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |
