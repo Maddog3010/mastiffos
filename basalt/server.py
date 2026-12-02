@@ -3,6 +3,7 @@ import base64
 import ipaddress
 import json
 import os
+import re
 import socket
 import ssl
 import sys
@@ -232,9 +233,18 @@ class App:
         name = self.tailscale.host_name()
         return list(self.cfg.get("hosts", ())) + ([name] if name else [])
 
+    def tun_info(self):
+        """Ohne /dev/net/tun startet Tailscale nicht (typisch: LXC-Container unter Proxmox)."""
+        try:
+            with open(self.cfg["container_file"], encoding="utf-8") as handle:
+                container = handle.read(40).strip()
+        except OSError:
+            container = ""
+        return {"tun": os.path.exists(self.cfg["tun_path"]), "container": container if re.fullmatch(r"[a-z0-9-]{1,30}", container) else ""}
+
     def tailscale_info(self):
         cert = _read_json(os.path.join(self.cfg["status_dir"], "zertifikat.json")) or {}
-        return self.tailscale.overview(cert.get("tailscale_zertifikat"))
+        return dict(self.tailscale.overview(cert.get("tailscale_zertifikat")), **self.tun_info())
 
     def health(self):
         """Gesundheitsring: sammelt die Tatsachen und lässt gesundheit.py rechnen."""

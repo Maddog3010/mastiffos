@@ -179,6 +179,8 @@ def install(cfg, run=subprocess.run, now=time.time, fetch=None, stream=_stream, 
                 found = LOGIN_LINK.search(line)
                 if found:
                     report(0, "Warte auf deine Anmeldung im Browser", link=found.group(0))
+            if not os.path.exists(cfg.get("tun_path", "/dev/net/tun")):
+                raise PaketError("Diesem System fehlt /dev/net/tun. Läuft MastiffOS in einem Proxmox-Container, muss Proxmox es freigeben (Hinweis auf der Karte).")
             # Der Hintergrunddienst muss laufen und sein „Backend“ fertig haben, sonst meldet
             # „tailscale up“: failed to connect / 503 no backend.
             report(0, "Tailscale-Dienst wird gestartet")

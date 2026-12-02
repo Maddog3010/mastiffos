@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Korrektur: Die Tailscale-Anmeldung wartet, bis der Tailscale-Dienst bereit ist („503 no backend“)",
-         "Ist er nach 30 Sekunden nicht bereit, wird er einmal neu gestartet; die Anmeldung wird bis zu viermal versucht",
-         "Klappt es trotzdem nicht, zeigt die Karte die letzten Zeilen aus dem Protokoll des Dienstes"]
+NOTES = ["Neu: Die Tailscale-Karte erkennt, wenn /dev/net/tun fehlt (typisch im LXC-Container unter Proxmox)",
+         "Sie zeigt dann die Freigabe für Proxmox (Oberfläche oder Befehle zum Kopieren) statt einer unklaren Fehlermeldung",
+         "Die Anmeldung bricht in diesem Fall sofort mit einem klaren Hinweis ab"]
 
 
 def keep(info):

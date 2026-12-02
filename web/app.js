@@ -733,6 +733,19 @@ function watchInstall() {
     }
   }, 2000);
 }
+function tunHelp(info) {
+  if (info.tun !== false) return null;
+  const lxc = info.container === "lxc";
+  const commands = "echo \"lxc.cgroup2.devices.allow: c 10:200 rwm\" >> /etc/pve/lxc/ID.conf\necho \"lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file\" >> /etc/pve/lxc/ID.conf\npct reboot ID";
+  const box = h("pre", { class: "conf" }, commands);
+  const copy = () => navigator.clipboard.writeText(commands).then(() => toast("Befehle kopiert. „ID“ durch die Nummer des Containers ersetzen."), () => toast("Kopieren ging nicht. Bitte markieren und kopieren.", true));
+  return h("div", { class: "banner bad tunhelp" }, icon("alert"), h("div", {},
+    h("b", {}, "Diesem System fehlt die Netzwerk-Schnittstelle /dev/net/tun."),
+    h("p", {}, lxc ? "MastiffOS läuft in einem Container (zum Beispiel LXC unter Proxmox). Die Schnittstelle kann nur der Rechner darüber freigeben, nicht MastiffOS selbst."
+      : "Ohne sie startet Tailscale nicht. Läuft MastiffOS in einem Container oder einer virtuellen Maschine, muss der Gastgeber sie freigeben."),
+    h("p", {}, "In Proxmox: Container → Ressourcen → Hinzufügen → Device Passthrough → „/dev/net/tun“, dann den Container neu starten. Oder in der Shell des Proxmox-Rechners (nicht im Container), „ID“ durch die Nummer des Containers ersetzen:"),
+    box, h("div", { class: "actions left" }, navigator.clipboard ? h("button", { class: "btn", onclick: copy }, icon("copy", 16), "Befehle kopieren") : null)));
+}
 function loginRow(pk) {
   const busy = pk && pk.laeuft, mine = pk && pk.paket === "tailscale-anmeldung";
   const start = () => ask({ title: "Bei Tailscale anmelden?",
@@ -755,6 +768,7 @@ function tailscaleCard(t, pk) {
     value: "", type: "password", confirm: t.aktiv ? "Ausschalten" : "Einschalten",
     action: async passwort => { await api("/api/tailscale", { aktiv: !t.aktiv, passwort }); setTimeout(route, 300); } });
   const state = !t.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist auf diesem NAS nicht installiert. Installiere es mit dem Knopf unten und melde das NAS danach mit dem Knopf „Bei Tailscale anmelden“ an. Danach kannst du den Zugang hier einschalten."))
+    : !t.laeuft && t.tun === false ? null
     : !t.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist installiert, aber noch nicht angemeldet. Melde das NAS mit dem Knopf unten bei deinem Konto an."))
     : h("div", { class: "banner good" }, icon("check"), h("span", {}, "Tailscale läuft."));
   const cert = t.aktiv && t.laeuft && t.zertifikat_ok === false
@@ -765,7 +779,8 @@ function tailscaleCard(t, pk) {
     t.aktiv && t.laeuft && t.name ? h("div", { class: "muted small" }, "Adresse zum Verbinden: https://" + t.name + ":8443") : null,
     cert,
     !t.installiert ? installRow("tailscale", pk, "Tailscale") : null,
-    t.installiert && !t.laeuft ? loginRow(pk) : null,
+    tunHelp(t),
+    t.installiert && !t.laeuft && t.tun !== false ? loginRow(pk) : null,
     t.installiert && (t.laeuft || t.aktiv) ? h("div", { class: "actions left" }, h("button", { class: "btn" + (t.aktiv ? "" : " primary"), onclick: toggle }, t.aktiv ? "Ausschalten" : "Einschalten")) : null,
     h("div", { class: "muted small" }, "Standardmäßig aus. Der Zugang gilt nur für Geräte in deinem eigenen Tailnet. Nicht mit „Tailscale Funnel“ ins offene Internet stellen. Auch WebDAV, SFTP, NFS und Samba sind dann über die Tailscale-Adresse erreichbar, soweit ihre Einstellungen es zulassen."));
 }

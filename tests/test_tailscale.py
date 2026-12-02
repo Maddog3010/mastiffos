@@ -143,3 +143,25 @@ class CertTests(unittest.TestCase):
         self.assertNotIn("evil.example.com", dns)
         self.assertNotIn("8.8.8.8", ips)
         self.assertIn("100.101.102.103", ips)
+
+
+class TunTests(unittest.TestCase):
+    setUp = test_admin.AdminTests.setUp
+    call = test_admin.AdminTests.call
+    login = test_admin.AdminTests.login
+
+    def test_missing_tun_and_container(self):
+        self.login()
+        info = self.call("GET", "/api/tailscale")[1]
+        self.assertEqual((info["tun"], info["container"]), (False, ""))
+        with open(self.app.cfg["container_file"], "w") as handle:
+            handle.write("lxc\n")
+        open(self.app.cfg["tun_path"], "w").close()
+        info = self.call("GET", "/api/tailscale")[1]
+        self.assertEqual((info["tun"], info["container"]), (True, "lxc"))
+
+    def test_hostile_container_name_dropped(self):
+        self.login()
+        with open(self.app.cfg["container_file"], "w") as handle:
+            handle.write("<script>")
+        self.assertEqual(self.call("GET", "/api/tailscale")[1]["container"], "")

@@ -184,6 +184,15 @@ class LoginTests(unittest.TestCase):
     def setUp(self):
         _, self.cfg = sandbox(self)
         self.p = paket.Pakete(self.cfg)
+        open(self.cfg["tun_path"], "w").close()
+
+    def test_missing_tun_fails_fast(self):
+        os.remove(self.cfg["tun_path"])
+        self.p.request("tailscale-anmeldung")
+        stream = fake_stream()
+        paket.install(self.cfg, fake(), stream=stream, sleep=lambda s: None)
+        self.assertEqual(stream.calls, [])
+        self.assertIn("/dev/net/tun", self.p.status()["meldung"])
 
     def test_login_link_is_reported_and_validated(self):
         self.p.request("tailscale-anmeldung")
