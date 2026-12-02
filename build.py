@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Installer-Stick: ISO und Beschreibung werden mit dem Release-Schlüssel unterschrieben und mitveröffentlicht; das NAS prüft die Unterschrift vor dem Schreiben"]
+NOTES = ["Öffentlicher Update-Schlüssel ist hinterlegt: Karten, VMs und Installer-Stick prüfen die Signatur"]
 
 
 def keep(info):
