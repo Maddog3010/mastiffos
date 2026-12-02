@@ -35,10 +35,10 @@ def tables():
     light = dict(dark)
     light.update(variables(re.search(r'html\[data-thema="hell"\] \{(.*?)\n\}', css, re.S).group(1)))
     accents = {"rot": {}}
-    for name in ("blau", "gruen", "violett", "orange"):
+    for name in ("blau", "gruen", "violett", "orange", "tuerkis"):
         accents[name] = variables(re.search(r'html\[data-akzent="%s"\] \{([^}]*)\}' % name, css).group(1))
     light_accents = {}
-    for name in ("rot", "blau", "gruen", "violett", "orange"):
+    for name in ("rot", "blau", "gruen", "violett", "orange", "tuerkis"):
         light_accents[name] = variables(re.search(r'html\[data-thema="hell"\]\[data-akzent="%s"\] \{([^}]*)\}' % name, css).group(1))
     return dark, light, accents, light_accents
 
@@ -66,9 +66,9 @@ class ContrastTests(unittest.TestCase):
 
     def test_five_accents_and_three_modes_exist(self):
         script = read("optik.js")
-        for key in ("rot", "blau", "gruen", "violett", "orange", "system", "hell", "dunkel"):
+        for key in ("rot", "blau", "gruen", "violett", "orange", "tuerkis", "system", "hell", "dunkel"):
             self.assertIn('"%s"' % key, script)
-        for hexa in ("#d0161e", "#3b6fd4", "#1f8f6a", "#8a4fd0", "#d98200"):
+        for hexa in ("#d0161e", "#3b6fd4", "#1f8f6a", "#8a4fd0", "#d98200", "#2dd4bf"):
             self.assertIn(hexa, script)
 
 
@@ -88,14 +88,11 @@ class NoHardColorsTests(unittest.TestCase):
 
     def test_status_colors_not_overridden_by_accent(self):
         css = read("app.css")
-        for name in ("blau", "gruen", "violett", "orange"):
+        for name in ("blau", "gruen", "violett", "orange", "tuerkis"):
             block = re.search(r'html\[data-akzent="%s"\] \{([^}]*)\}' % name, css).group(1)
             for status in ("--ok", "--warn", "--bad", "--info"):
                 self.assertNotIn(status + ":", block)
 
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class IconStile044(unittest.TestCase):
@@ -112,3 +109,52 @@ class IconStile044(unittest.TestCase):
     def test_panel_offers_icons(self):
         js = read("desktop.js")
         self.assertIn("O.ICONS", js)
+
+
+class StilStromWaerme045(unittest.TestCase):
+    def blocks(self):
+        css = read("app.css")
+        dark = dict(variables(re.search(r':root \{(.*?)\n\}', css, re.S).group(1)))
+        dark.update(variables(re.search(r'html\[data-stil="sw"\] \{(.*?)\n\}', css, re.S).group(1)))
+        light = dict(dark)
+        light.update(variables(re.search(r'html\[data-thema="hell"\] \{(.*?)\n\}', css, re.S).group(1)))
+        light.update(variables(re.search(r'html\[data-stil="sw"\]\[data-thema="hell"\] \{(.*?)\n\}', css, re.S).group(1)))
+        return css, dark, light
+
+    def test_contrast_every_accent_in_both_modes(self):
+        css, dark, light = self.blocks()
+        ContrastTests().check(dark, "sw-dunkel", "dunkel", {})
+        _d, _l, accents, light_accents = tables()
+        for name, extra in accents.items():
+            ContrastTests().check(dark, name, "sw-dunkel", extra)
+        for name, extra in light_accents.items():
+            ContrastTests().check(light, name, "sw-hell", extra)
+
+    def test_order_dark_block_before_light_block(self):
+        css = read("app.css")
+        self.assertLess(css.index('html[data-stil="sw"] {'), css.index('html[data-thema="hell"] {'))
+        self.assertGreater(css.index('html[data-stil="sw"][data-thema="hell"] {'), css.index('html[data-thema="hell"] {'))
+
+    def test_optik_has_style_switch_and_defaults(self):
+        js = read("optik.js")
+        for key in ("basalt-stil", "dataset.stil", '"sw"', '"mastiff"', "STILE", '"illu"'):
+            self.assertIn(key, js)
+        self.assertIn("O.STILE", read("desktop.js"))
+
+    def test_illustrations_cover_all_apps(self):
+        art = read("illu.js")
+        apps = re.findall(r"^  (\w+): \{ t: ", read("desktop.js"), re.M)
+        self.assertGreaterEqual(len(apps), 10)
+        for key in apps:
+            self.assertRegex(art, r"\n  %s: \"" % key, key)
+        self.assertIn('"data-sym": name', read("desktop.js"))
+
+    def test_font_is_shipped_and_small(self):
+        size = os.path.getsize(os.path.join(WEB, "roboto.woff"))
+        self.assertTrue(10_000 < size < 150_000, size)
+        self.assertTrue(os.path.exists(os.path.join(WEB, "roboto-OFL.txt")))
+        self.assertIn('url("/roboto.woff")', read("app.css"))
+
+
+if __name__ == "__main__":
+    unittest.main()

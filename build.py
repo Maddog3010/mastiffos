@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Optik: zwei neue Icon-Stile zur Auswahl (Optik > Icons): Kräftig (dicke Linie, einfarbig) und Voll, farbig (gefüllte Symbole in der Bereichsfarbe, ohne Farbkästchen)"]
+NOTES = ["Neuer Stil \"Strom & Wärme\" (Optik > Stil): Türkis, runde Fenster und Karten, Schrift Roboto, farbige Illustrationen für die Bereiche (Optik > Icons > Illustr.)"]
 
 
 def keep(info):

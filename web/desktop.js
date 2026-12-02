@@ -32,7 +32,7 @@ const SHAPES = {
 };
 function sym(name, size = 20, cls = "ic") {
   const svg = document.createElementNS(NS, "svg");
-  for (const [k, v] of Object.entries({ class: cls, width: size * S, height: size * S, viewBox: "0 0 24 24", "aria-hidden": "true" })) svg.setAttribute(k, v);
+  for (const [k, v] of Object.entries({ class: cls, width: size * S, height: size * S, viewBox: "0 0 24 24", "aria-hidden": "true", "data-sym": name })) svg.setAttribute(k, v);
   const path = document.createElementNS(NS, "path");
   path.setAttribute("d", SHAPES[name] || SHAPES.apps);
   svg.append(path);
@@ -314,8 +314,11 @@ function optikPanel() {
       h("div", { class: "swatches", role: "radiogroup", "aria-label": "Akzentfarbe" }, O.AKZENTE.map(([key, text, color]) => {
         const b = h("button", { class: "sw" + (now.akzent === key ? " on" : ""), role: "radio", "aria-checked": String(now.akzent === key), title: text, "aria-label": text, onclick: () => { O.set(null, key); build(); } });
         b.style.setProperty("--sw", color); return b; })),
+      h("div", { class: "sgt" }, "Stil"),
+      h("div", { class: "seg3", role: "radiogroup", "aria-label": "Stil" }, O.STILE.map(([key, text]) =>
+        h("button", { class: "seg3b" + (now.stil === key ? " on" : ""), role: "radio", "aria-checked": String(now.stil === key), onclick: () => { O.set(null, null, null, key); build(); } }, text))),
       h("div", { class: "sgt" }, "Icons"),
-      h("div", { class: "seg3", role: "radiogroup", "aria-label": "Icon-Stil" }, O.ICONS.map(([key, text]) =>
+      h("div", { class: "seg3 seg4", role: "radiogroup", "aria-label": "Icon-Stil" }, O.ICONS.map(([key, text]) =>
         h("button", { class: "seg3b" + (now.icons === key ? " on" : ""), role: "radio", "aria-checked": String(now.icons === key), onclick: () => { O.set(null, null, key); build(); } }, text))),
       h("div", { class: "muted small optikhint" }, "Die Statusfarben (OK, Achtung, Fehler) ändern sich nie."));
   };

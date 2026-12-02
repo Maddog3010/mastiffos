@@ -33,6 +33,19 @@
   --shadow-card: 0 0.625rem 1.875rem #0006, inset 0 1px 0 var(--on-fill)fff10; --shadow-pop: 0 0.875rem 2.5rem #000b;
 }
 
+/* ---------- 1c. Stil "Strom & Wärme" (0.45): Farben, Rundung und Schrift wie in der Integration. optik.js setzt data-stil="sw".
+   Die Akzentfarbe kommt weiter aus data-akzent (Standard im Stil: Türkis). Reihenfolge ist wichtig: Dunkel vor Hell. ---------- */
+html[data-stil="sw"] {
+  --bg: #0f1419; --side: #1a2129; --card: #1a2129; --card-bg: #1a2129; --inner: #141a21; --raise: #222b35; --hover: #232d38; --press: #2a3440; --track: #2a3440; --line: #2a3440; --line2: #36424f;
+  --text: #e6edf3; --muted: #9aa7b4; --second: #c9d3dc; --gray: #94a3b8;
+  --ok: #34d399; --warn: #f59e0b; --bad: #f87171; --info: #60a5fa; --coral: #fb923c;
+  --ok-bg: #0f2a24; --ok-line: #1f6b5a; --ok-text: #a7f3d0; --warn-bg: #2a2210; --warn-line: #6b5226; --warn-text: #fde68a; --bad-bg: #2d1618; --bad-line: #8f2a30;
+  --field: #141a21; --field2: #222b35; --panel: #1a2129; --panel2: #222b35; --pop: #222b35; --pop2: #1a2129; --fine: #222b35; --line3: #4a5866; --sw-off: #2a3440; --ck: #55636f;
+  --glass: rgba(26, 33, 41, .96); --glass2: rgba(26, 33, 41, .98); --hl: rgba(255, 255, 255, .1); --hl2: rgba(255, 255, 255, .16);
+  --c-green: #34d399; --c-amber: #f59e0b; --c-violet: #a78bfa; --c-pink: #f472b6; --c-orange: #fb923c; --c-blue: #60a5fa;
+  --r-xs: 0.5rem; --r-sm: 0.625rem; --r-md: 0.75rem; --r-lg: 1.125rem; --shadow-card: none; --shadow-pop: 0 0.875rem 2.5rem #000a;
+}
+
 /* ---------- 1b. Optik (0.39): Hell-Variante und Akzentfarben. optik.js setzt data-thema und data-akzent am <html>-Element.
    Der Standard oben ist Dunkel + Mastiff-Rot. Statusfarben sind pro Variante fest und erreichen mindestens 4,5:1. ---------- */
 html[data-thema="hell"] {
@@ -50,6 +63,16 @@ html[data-thema="hell"] {
   --shadow-card: 0 0.5rem 1.5rem #1a1c2214, inset 0 1px 0 #ffffff; --shadow-pop: 0 0.75rem 2rem #1a1c2230;
   --accent: #c4121a; --fill: #c4121a;
 }
+html[data-stil="sw"][data-thema="hell"] {
+  --bg: #f1f4f7; --side: #ffffff; --card: #ffffff; --card-bg: #ffffff; --inner: #f1f4f7; --raise: #eef2f6; --hover: #e8edf2; --press: #dde4ea; --track: #dfe5eb; --line: #dbe2e9; --line2: #c7d0d9;
+  --text: #17212b; --muted: #5b6b7a; --second: #33414f; --gray: #5f6f7f;
+  --ok: #0b7a5a; --warn: #8f5700; --bad: #b3261e; --info: #1d5bc2; --coral: #b1431d;
+  --ok-bg: #e0f5ee; --ok-line: #8fd1b8; --ok-text: #0b5a43; --warn-bg: #fff3dc; --warn-line: #e3b76a; --warn-text: #6b4100; --bad-bg: #fde8e8; --bad-line: #e49a9a;
+  --field: #eef2f6; --field2: #e6ebf0; --panel: #ffffff; --panel2: #f1f4f7; --pop: #ffffff; --pop2: #ffffff; --fine: #e8edf2; --line3: #aab5c0; --sw-off: #b7c1cb; --ck: #8a97a4;
+  --glass: rgba(255, 255, 255, .95); --glass2: rgba(255, 255, 255, .98); --hl: rgba(0, 0, 0, .06); --hl2: rgba(0, 0, 0, .1);
+  --c-green: #0b8a63; --c-amber: #a86b00; --c-violet: #6b3fc9; --c-pink: #c2306f; --c-orange: #b8550f; --c-blue: #2563c9; --shadow-card: 0 1px 2px #17212b0d;
+}
+
 /* Akzentfarben: --accent ist Schrift und Linien (auf dem Hintergrund lesbar), --fill ist die Fläche unter weißer Schrift */
 html[data-akzent="blau"] { --accent: #7aa5f5; --fill: #3b6fd4; }
 html[data-akzent="gruen"] { --accent: #35c08f; --fill: #1a7f5e; }
@@ -60,7 +83,12 @@ html[data-thema="hell"][data-akzent="gruen"] { --accent: #12694c; --fill: #15795
 html[data-thema="hell"][data-akzent="violett"] { --accent: #7138b8; --fill: #7a40c2; }
 html[data-thema="hell"][data-akzent="orange"] { --accent: #944f00; --fill: #a65f00; }
 html[data-thema="hell"][data-akzent="rot"] { --accent: #c4121a; --fill: #c4121a; }
+html[data-akzent="tuerkis"] { --accent: #2dd4bf; --fill: #2dd4bf; --on-fill: #042f2e; }
+html[data-thema="hell"][data-akzent="tuerkis"] { --accent: #0b7a70; --fill: #0b7a70; --on-fill: #ffffff; }
 html[data-thema="hell"] body, html[data-thema="hell"] .login { color-scheme: light; }
+
+/* Roboto (Schrift im Stil "Strom & Wärme"): als Datei mitgeliefert, Lizenz siehe roboto-OFL.txt */
+@font-face { font-family: "Roboto"; src: url("/roboto.woff") format("woff"); font-weight: 400 700; font-style: normal; font-display: swap; }
 
 /* ---------- 2. Grundlagen ---------- */
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -575,3 +603,18 @@ html[data-icons="voll"] .sico:not(.plain), html[data-icons="voll"] .mtile { back
 html[data-icons="voll"] .sico:not(.plain) svg, html[data-icons="voll"] .mtile svg { fill: currentColor; fill-opacity: .88; stroke-width: 1.3; }
 html[data-icons="voll"] .stile .sico svg { fill: none; fill-opacity: 1; stroke-width: 1.7; }
 html[data-icons="kraeftig"] .stile .sico { color: #ffffff; }
+
+/* ---------- 0.45 Stil "Strom & Wärme": Form. Farben stehen oben in 1c. ---------- */
+html[data-stil="sw"] body, html[data-stil="sw"] button, html[data-stil="sw"] input, html[data-stil="sw"] select, html[data-stil="sw"] textarea { font-family: Roboto, "Segoe UI", system-ui, sans-serif; }
+html[data-stil="sw"] .card { padding: 1rem; }
+html[data-stil="sw"] .btn, html[data-stil="sw"] .btn.primary { border-radius: var(--r-pill); box-shadow: none; }
+html[data-stil="sw"] .btn.primary { background: var(--fill); border-color: var(--fill); color: var(--on-fill); }
+html[data-stil="sw"] .hintbox { border-style: dashed; border-color: var(--accent); border-radius: 0.875rem; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+html[data-stil="sw"] .hintbox.warn { border-color: var(--warn-line); background: color-mix(in srgb, var(--warn) 8%, transparent); }
+html[data-stil="sw"] .dash { gap: 0.875rem; }
+html[data-stil="sw"] .dash > .card:first-child { --text: #ecfeff; --muted: #cfeaf0; --line: rgba(255, 255, 255, .18); border: 0; color: #ecfeff;
+  background: radial-gradient(120% 140% at 85% 0%, color-mix(in srgb, var(--accent) 70%, #000000) 0%, transparent 55%), linear-gradient(135deg, color-mix(in srgb, var(--accent) 34%, #0b2c43), #0b2c43); }
+html[data-stil="sw"][data-thema="hell"] .dash > .card:first-child { background: radial-gradient(120% 140% at 85% 0%, color-mix(in srgb, var(--accent) 60%, #5eead4) 0%, transparent 55%), linear-gradient(135deg, #0e7490, #0b2c43); }
+/* Illustrationen (Optik > Icons > Illustr.): keine Fläche hinter dem Symbol */
+html[data-icons="illu"] .sico:not(.plain), html[data-icons="illu"] .mtile { background: none; box-shadow: none; }
+html[data-icons="illu"] svg.ill { display: block; }
