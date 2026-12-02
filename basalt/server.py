@@ -723,7 +723,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/tailscale":
             self.json(app.tailscale_info())
         elif path == "/api/paket":
-            self.json(app.pakete.status())
+            self.json(self._paket_status())
         elif path == "/api/wireguard":
             self.json(app.wireguard.overview())
         elif path == "/api/netz":
@@ -1227,7 +1227,7 @@ class Handler(BaseHTTPRequestHandler):
             except PaketError as error:
                 raise FileError(str(error), error.status)
             self.audit("Installation angefordert: %s" % data["paket"], "warnung", user=access.name)
-            self.json(app.pakete.status())
+            self.json(self._paket_status())
             return
         if path.startswith("/api/wireguard"):
             self._confirm(access, self._text(data, "passwort"))
@@ -1383,6 +1383,12 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"ok": True})
             return
         raise FileError("Nicht gefunden.", 404)
+
+    def _paket_status(self):
+        info = self.app.pakete.status()
+        if info["link"]:
+            info["qr"] = ["".join("1" if cell else "0" for cell in row) for row in qr.encode(info["link"])]
+        return info
 
     def _confirm(self, access, password):
         """Heikle Schritte verlangen noch einmal das eigene Passwort."""

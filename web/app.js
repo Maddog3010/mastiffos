@@ -710,7 +710,7 @@ function installRow(paket, pk, label) {
   if (busy) watchInstall();
   return [progress,
     !busy && mine && pk.ok === false && pk.meldung ? h("div", { class: "banner bad" }, icon("alert"), h("span", {}, pk.meldung)) : null,
-    h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: !!busy, onclick: start }, busy ? "Installiert …" : "Jetzt installieren"))];
+    h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: !!busy, onclick: start }, busy ? (mine ? "Installiert …" : "Bitte warten …") : "Jetzt installieren"))];
 }
 let installWatch = null;
 function watchInstall() {
@@ -719,17 +719,34 @@ function watchInstall() {
   installWatch = setInterval(async () => {
     const state = await api("/api/paket").catch(() => null);
     rounds++;
+    if (state && state.laeuft && state.link && !document.querySelector(".loginbox")) { route(); return; }
     if (state && state.laeuft) {
       seen = true;
       document.querySelectorAll(".instprog").forEach(box => {
-        box.querySelector("progress").value = state.prozent;
-        box.querySelector(".instpct").textContent = state.prozent + " %";
-        box.querySelector(".inststep").textContent = state.schritt || "";
+        const bar = box.querySelector("progress[value]"), pct = box.querySelector(".instpct"), step = box.querySelector(".inststep");
+        if (bar) bar.value = state.prozent;
+        if (pct) pct.textContent = state.prozent + " %";
+        if (step) step.textContent = state.schritt || "";
       });
     } else if (state && (seen || rounds > 3) || rounds > 600) {
       clearInterval(installWatch); installWatch = null; route();
     }
   }, 2000);
+}
+function loginRow(pk) {
+  const busy = pk && pk.laeuft, mine = pk && pk.paket === "tailscale-anmeldung";
+  const start = () => ask({ title: "Bei Tailscale anmelden?",
+    text: "Das NAS erzeugt einen Anmeldelink. Du öffnest ihn auf irgendeinem Gerät, meldest dich bei Tailscale an und bestätigst das NAS. Zur Bestätigung dein Passwort:",
+    value: "", type: "password", confirm: "Anmeldung starten",
+    action: async passwort => { await api("/api/paket", { paket: "tailscale-anmeldung", passwort }); setTimeout(route, 1500); } });
+  if (busy) watchInstall();
+  if (busy && mine) return [h("div", { class: "run instprog" }, h("div", { class: "jobhead" }, h("span", { class: "inststep" }, pk.schritt || "Wird gestartet")),
+      pk.link ? h("div", { class: "loginbox" }, h("a", { class: "btn primary", href: pk.link, target: "_blank", rel: "noopener" }, "Anmeldeseite öffnen"),
+        pk.qr ? drawQr(pk.qr) : null, h("div", { class: "fp" }, pk.link)) : h("progress", { "aria-label": "Warten" }),
+      h("div", { class: "muted small" }, "Nach der Anmeldung bei Tailscale aktualisiert sich diese Karte von selbst (bis zu 10 Minuten Zeit).")),
+    h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: true }, "Anmeldung läuft …"))];
+  return [mine && pk.ok === false && pk.meldung ? h("div", { class: "banner bad" }, icon("alert"), h("span", {}, pk.meldung)) : null,
+    h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: !!busy, onclick: start }, "Bei Tailscale anmelden"))];
 }
 function tailscaleCard(t, pk) {
   const toggle = () => ask({ title: t.aktiv ? "Tailscale-Zugang ausschalten?" : "Tailscale-Zugang einschalten?",
@@ -737,8 +754,8 @@ function tailscaleCard(t, pk) {
       : "Alle Geräte in deinem Tailnet können danach die Anmeldeseite erreichen, auch von unterwegs. Prüfe in Tailscale, wer in deinem Tailnet ist. Zur Bestätigung dein Passwort:",
     value: "", type: "password", confirm: t.aktiv ? "Ausschalten" : "Einschalten",
     action: async passwort => { await api("/api/tailscale", { aktiv: !t.aktiv, passwort }); setTimeout(route, 300); } });
-  const state = !t.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist auf diesem NAS nicht installiert. Installiere es mit dem Knopf unten und melde das NAS danach mit „sudo tailscale up“ an. Danach kannst du den Zugang hier einschalten."))
-    : !t.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist installiert, aber nicht angemeldet oder nicht gestartet („sudo tailscale up“)."))
+  const state = !t.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist auf diesem NAS nicht installiert. Installiere es mit dem Knopf unten und melde das NAS danach mit dem Knopf „Bei Tailscale anmelden“ an. Danach kannst du den Zugang hier einschalten."))
+    : !t.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist installiert, aber noch nicht angemeldet. Melde das NAS mit dem Knopf unten bei deinem Konto an."))
     : h("div", { class: "banner good" }, icon("check"), h("span", {}, "Tailscale läuft."));
   const cert = t.aktiv && t.laeuft && t.zertifikat_ok === false
     ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Dein Zertifikat stammt aus einer älteren Zertifizierungsstelle und kennt die Tailscale-Adresse nicht. Der Browser warnt dort einmal; die Verbindung ist durch Tailscale trotzdem verschlüsselt. Eine neue Zertifizierungsstelle entsteht, wenn sich der Rechnername ändert, du installierst sie dann auf deinen Geräten neu.")) : null;
@@ -748,6 +765,7 @@ function tailscaleCard(t, pk) {
     t.aktiv && t.laeuft && t.name ? h("div", { class: "muted small" }, "Adresse zum Verbinden: https://" + t.name + ":8443") : null,
     cert,
     !t.installiert ? installRow("tailscale", pk, "Tailscale") : null,
+    t.installiert && !t.laeuft ? loginRow(pk) : null,
     t.installiert ? h("div", { class: "actions left" }, h("button", { class: "btn" + (t.aktiv ? "" : " primary"), onclick: toggle }, t.aktiv ? "Ausschalten" : "Einschalten")) : null,
     h("div", { class: "muted small" }, "Standardmäßig aus. Der Zugang gilt nur für Geräte in deinem eigenen Tailnet. Nicht mit „Tailscale Funnel“ ins offene Internet stellen. Auch WebDAV, SFTP, NFS und Samba sind dann über die Tailscale-Adresse erreichbar, soweit ihre Einstellungen es zulassen."));
 }

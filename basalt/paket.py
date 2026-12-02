@@ -13,7 +13,9 @@ import time
 PAKETE = {
     "wireguard": "WireGuard (Paket wireguard-tools)",
     "tailscale": "Tailscale (Paketquelle von tailscale.com)",
+    "tailscale-anmeldung": "Tailscale: dieses NAS im Tailnet anmelden",
 }
+LOGIN_LINK = re.compile(r"https://login\.tailscale\.com/[A-Za-z0-9/_-]{1,100}")
 TAILSCALE_SCRIPT = "https://tailscale.com/install.sh"
 PICKUP = 120   # so lange wartet die Oberfläche auf den Start durch den root-Dienst
 STALE = 1800   # eine „läuft“-Meldung, die so alt ist, gilt als abgebrochen
@@ -68,11 +70,12 @@ class Pakete:
             except OSError:
                 young = False
             if young:   # angefordert, der root-Dienst hat noch nicht begonnen
-                return {"paket": waiting["paket"], "laeuft": True, "ok": None, "meldung": "", "prozent": 0, "schritt": "Wird gestartet"}
+                return {"paket": waiting["paket"], "laeuft": True, "ok": None, "meldung": "", "prozent": 0, "schritt": "Wird gestartet", "link": ""}
         return {"paket": pkg, "laeuft": running, "ok": data.get("ok") is True if pkg and not running else None,
                 "meldung": data.get("meldung") if isinstance(data.get("meldung"), str) else "",
                 "prozent": percent if isinstance(percent, int) and not isinstance(percent, bool) and 0 <= percent <= 100 else 0,
-                "schritt": data.get("schritt") if isinstance(data.get("schritt"), str) else ""}
+                "schritt": data.get("schritt") if isinstance(data.get("schritt"), str) else "",
+                "link": data["link"] if running and isinstance(data.get("link"), str) and LOGIN_LINK.fullmatch(data["link"]) else ""}
 
     def request(self, paket, now=time.time):
         if not isinstance(paket, str) or paket not in PAKETE:
@@ -156,6 +159,14 @@ def install(cfg, run=subprocess.run, now=time.time, fetch=None, stream=_stream):
                 if percent is not None:
                     report(max(5, percent), "Paket wird heruntergeladen" if line.startswith("dlstatus") else "Paket wird eingerichtet")
             code, tail = stream(["apt-get", "-o", "APT::Status-Fd=1", "install", "-y", "--no-install-recommends", "wireguard-tools"], env, 900, on_line)
+        elif request["paket"] == "tailscale-anmeldung":
+            report(0, "Anmeldung wird vorbereitet")
+
+            def on_line(line):
+                found = LOGIN_LINK.search(line)
+                if found:
+                    report(0, "Warte auf deine Anmeldung im Browser", link=found.group(0))
+            code, tail = stream(["tailscale", "up", "--timeout=10m"], env, 660, on_line)
         else:
             report(3, "Installationsskript wird geladen")
             script = (fetch or _fetch)(TAILSCALE_SCRIPT)
