@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Installiert ein angefordertes VPN-Paket (läuft als root, nur feste Namen)."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+from basalt import config, paket  # noqa: E402
+
+paket.install(config.load())

@@ -611,7 +611,7 @@ function waitForUpdate(version, previous) {
   const poll = setInterval(check, 1500);
 }
 async function settings(token) {
-  const [u, status, sec, mail, netz, ts, wg] = await Promise.all([api("/api/updates"), api("/api/status"), api("/api/security"), api("/api/mail"), api("/api/netz").catch(() => null), api("/api/tailscale").catch(() => null), api("/api/wireguard").catch(() => null)]);
+  const [u, status, sec, mail, netz, ts, wg, pk] = await Promise.all([api("/api/updates"), api("/api/status"), api("/api/security"), api("/api/mail"), api("/api/netz").catch(() => null), api("/api/tailscale").catch(() => null), api("/api/wireguard").catch(() => null), api("/api/paket").catch(() => null)]);
   if (token !== view) return;
   deviceBox(status);
   // kein accept-Filter: auf iPad und iPhone wäre die .sh-Datei sonst ausgegraut; der Server prüft die Signatur
@@ -677,7 +677,7 @@ async function settings(token) {
       h("a", { class: "small", href: "#konto" }, "Eigenes Passwort ändern"),
       h("div", { class: "muted small" }, "Passwort des Hauptadministrators vergessen: auf dem Server „basalt-passwort“ ausführen."))),
     h("div", { class: "row quad" }, securityCard(sec), backupCard(), powerCard(status), mailCard(mail)),
-    ts || wg ? h("div", { class: "row" }, ts ? tailscaleCard(ts) : null, wg ? wireguardCard(wg) : null) : null);
+    ts || wg ? h("div", { class: "row" }, ts ? tailscaleCard(ts, pk) : null, wg ? wireguardCard(wg, pk) : null) : null);
   if (u.laeuft) waitForUpdate(u.bereit ? u.bereit.version : "neue Version", null);
 }
 
@@ -696,13 +696,35 @@ function trustHelp(fingerprint) {
       step("Firefox", "Einstellungen → Datenschutz & Sicherheit → Zertifikate anzeigen → Zertifizierungsstellen → Importieren.")),
     h("p", { class: "muted small" }, "Das Zertifikat darf nur für diesen Rechner und private Adressen im Heimnetz unterschreiben. Den geheimen Schlüssel dazu verlässt das Gerät nie."));
 }
-function tailscaleCard(t) {
+function installRow(paket, pk, label) {
+  const busy = pk && pk.laeuft;
+  const mine = pk && pk.paket === paket;
+  const start = () => ask({ title: label + " installieren?",
+    text: paket === "tailscale" ? "Das NAS lädt das Installationsskript von tailscale.com, richtet die Paketquelle ein und installiert Tailscale. Das dauert etwa eine Minute. Zur Bestätigung dein Passwort:"
+      : "Das NAS installiert das Paket „wireguard-tools“ aus der Paketquelle deines Systems. Das dauert etwa eine Minute. Zur Bestätigung dein Passwort:",
+    value: "", type: "password", confirm: "Installieren",
+    action: async passwort => { await api("/api/paket", { paket, passwort }); watchInstall(); } });
+  return [busy ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Es wird gerade installiert (" + (mine ? "dieses Paket" : "ein anderes Paket") + "). Das dauert einen Moment."))
+      : mine && pk.ok === false && pk.meldung ? h("div", { class: "banner bad" }, icon("alert"), h("span", {}, pk.meldung)) : null,
+    h("div", { class: "actions left" }, h("button", { class: "btn primary", disabled: !!busy, onclick: start }, "Jetzt installieren"))];
+}
+let installWatch;
+function watchInstall() {
+  clearInterval(installWatch);
+  let rounds = 0;
+  installWatch = setInterval(async () => {
+    const state = await api("/api/paket").catch(() => null);
+    if (++rounds > 200 || (state && !state.laeuft && rounds > 2)) { clearInterval(installWatch); route(); }
+  }, 3000);
+  setTimeout(route, 500);
+}
+function tailscaleCard(t, pk) {
   const toggle = () => ask({ title: t.aktiv ? "Tailscale-Zugang ausschalten?" : "Tailscale-Zugang einschalten?",
     text: t.aktiv ? "Geräte in deinem Tailnet kommen dann nicht mehr auf die Oberfläche. Zur Bestätigung dein Passwort:"
       : "Alle Geräte in deinem Tailnet können danach die Anmeldeseite erreichen, auch von unterwegs. Prüfe in Tailscale, wer in deinem Tailnet ist. Zur Bestätigung dein Passwort:",
     value: "", type: "password", confirm: t.aktiv ? "Ausschalten" : "Einschalten",
     action: async passwort => { await api("/api/tailscale", { aktiv: !t.aktiv, passwort }); setTimeout(route, 300); } });
-  const state = !t.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist auf diesem NAS nicht installiert. Installiere es von tailscale.com/download und melde das NAS mit „sudo tailscale up“ an. Danach kannst du den Zugang hier einschalten."))
+  const state = !t.installiert ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist auf diesem NAS nicht installiert. Installiere es mit dem Knopf unten und melde das NAS danach mit „sudo tailscale up“ an. Danach kannst du den Zugang hier einschalten."))
     : !t.laeuft ? h("div", { class: "banner" }, icon("alert"), h("span", {}, "Tailscale ist installiert, aber nicht angemeldet oder nicht gestartet („sudo tailscale up“)."))
     : h("div", { class: "banner good" }, icon("check"), h("span", {}, "Tailscale läuft."));
   const cert = t.aktiv && t.laeuft && t.zertifikat_ok === false
@@ -712,10 +734,11 @@ function tailscaleCard(t) {
     t.laeuft && t.adressen.length ? kv("Adressen", t.adressen.join(", ")) : null,
     t.aktiv && t.laeuft && t.name ? h("div", { class: "muted small" }, "Adresse zum Verbinden: https://" + t.name + ":8443") : null,
     cert,
-    h("div", { class: "actions left" }, h("button", { class: "btn" + (t.aktiv ? "" : " primary"), onclick: toggle }, t.aktiv ? "Ausschalten" : "Einschalten")),
+    !t.installiert ? installRow("tailscale", pk, "Tailscale") : null,
+    t.installiert ? h("div", { class: "actions left" }, h("button", { class: "btn" + (t.aktiv ? "" : " primary"), onclick: toggle }, t.aktiv ? "Ausschalten" : "Einschalten")) : null,
     h("div", { class: "muted small" }, "Standardmäßig aus. Der Zugang gilt nur für Geräte in deinem eigenen Tailnet. Nicht mit „Tailscale Funnel“ ins offene Internet stellen. Auch WebDAV, SFTP, NFS und Samba sind dann über die Tailscale-Adresse erreichbar, soweit ihre Einstellungen es zulassen."));
 }
-function wireguardCard(w) {
+function wireguardCard(w, pk) {
   const pw = { value: "", type: "password" };
   const settings = (aktiv, adresse, port) => async passwort => { await api("/api/wireguard/einstellung", { aktiv, adresse, port, passwort }); setTimeout(route, 300); };
   const enable = () => askForm({ title: "WireGuard einschalten", confirm: "Einschalten",
@@ -742,8 +765,9 @@ function wireguardCard(w) {
     w.aktiv ? kv("Von außen erreichbar unter", w.adresse + ":" + w.port + " (UDP)") : null,
     w.aktiv && w.laeuft ? h("div", { class: "muted small" }, "Im VPN öffnest du: https://" + w.server_adresse + ":8443") : null,
     list,
-    h("div", { class: "actions left" }, h("button", { class: "btn" + (w.aktiv ? "" : " primary"), onclick: w.aktiv ? disable : enable }, w.aktiv ? "Ausschalten" : "Einschalten"),
-      w.aktiv ? h("button", { class: "btn primary", disabled: !w.bereit, onclick: addDevice }, "Gerät hinzufügen") : null),
+    !w.installiert ? installRow("wireguard", pk, "WireGuard") : null,
+    w.installiert ? h("div", { class: "actions left" }, h("button", { class: "btn" + (w.aktiv ? "" : " primary"), onclick: w.aktiv ? disable : enable }, w.aktiv ? "Ausschalten" : "Einschalten"),
+      w.aktiv ? h("button", { class: "btn primary", disabled: !w.bereit, onclick: addDevice }, "Gerät hinzufügen") : null) : null,
     h("div", { class: "muted small" }, "Standardmäßig aus. Die Geräte erreichen nur dieses NAS, kein weiteres Gerät im Heimnetz. Der Zertifikatsname passt zur VPN-Adresse nicht; die Verbindung ist durch WireGuard trotzdem verschlüsselt."));
 }
 function deviceDialog(d) {
