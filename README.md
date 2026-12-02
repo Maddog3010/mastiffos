@@ -493,6 +493,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 | **0.31.0** ✅ | WireGuard und Tailscale lassen sich per Knopf in der Oberfläche installieren |
 | **0.32.0** ✅ | Fortschrittsbalken mit Prozent bei der Installation (WireGuard genau, Tailscale geschätzt) |
 | **0.33.0** ✅ | Tailscale-Anmeldung per Knopf (Anmeldelink mit QR-Code, kein Terminal mehr nötig) |
+| **0.33.1** ✅ | Korrektur: Tailscale-Dienst wird vor der Anmeldung gestartet |
 | **0.28.0** ✅ | RAID-Betriebsarten im Pool: Dreifach-Spiegel, RAID 10, RAID 5, RAID 6 |
 | **0.27.0** ✅ | Dokumentation: Signierschlüssel sichern und ersetzen |
 | **0.26.0** ✅ | Dokumentation: Funktionsliste und Anleitungen für WebDAV, SFTP, NFS und 4K |

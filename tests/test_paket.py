@@ -196,14 +196,27 @@ class LoginTests(unittest.TestCase):
         paket._write = spy
         try:
             stream = fake_stream(["", "To authenticate, visit:", "\thttps://login.tailscale.com/a/1a2b3c4d5e", "boese https://evil.example/a/1"])
-            paket.install(self.cfg, fake(), stream=stream)
+            run = fake()
+            paket.install(self.cfg, run, stream=stream, sleep=lambda s: None)
         finally:
             paket._write = original
         self.assertEqual(stream.calls[0][0], ["tailscale", "up", "--timeout=10m"])
+        self.assertIn(["systemctl", "enable", "--now", "tailscaled"], [c[0] for c in run.calls])
         links = [d["link"] for d in seen if d.get("link")]
         self.assertEqual(links, ["https://login.tailscale.com/a/1a2b3c4d5e"])
         self.assertTrue(self.p.status()["ok"])
         self.assertEqual(self.p.status()["link"], "")   # nach dem Ende kein Link mehr
+
+    def test_login_failure_says_anmeldung(self):
+        self.p.request("tailscale-anmeldung")
+        paket.install(self.cfg, fake(), stream=fake_stream(rc=1), sleep=lambda s: None)
+        self.assertTrue(self.p.status()["meldung"].startswith("Die Anmeldung ist fehlgeschlagen"))
+
+    def test_waits_for_daemon(self):
+        self.p.request("tailscale-anmeldung")
+        waited = []
+        paket.install(self.cfg, fake(rc=2), stream=fake_stream(), sleep=waited.append)
+        self.assertEqual(waited, [1] * 10)   # Dienst kommt nicht hoch: nach 10 s trotzdem versuchen und Fehler melden
 
     def test_status_drops_foreign_links(self):
         for link in ("https://evil.example/a/x", "http://login.tailscale.com/a/x", "https://login.tailscale.com/a/x?y=1", "javascript:alert(1)", 5):
