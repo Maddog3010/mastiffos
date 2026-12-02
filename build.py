@@ -20,9 +20,8 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Anpassung für 4K-Bildschirme, die Oberfläche wird bei sehr breiten Bildschirmen automatisch vergrößert",
-         "Text, Symbole, Fenster und Desktop-Symbole wachsen gemeinsam mit",
-         "Eigene Größe möglich über den Browser-Speicher-Eintrag basalt-skala (100 bis 300 Prozent)"]
+NOTES = ["Neu: Die Oberflächengröße lässt sich im Meldungsfenster umschalten (Auto, 100, 125, 150, 200 Prozent)",
+         "Die Wahl bleibt im Browser gespeichert und gilt auch für alle Fenster"]
 
 
 def keep(info):

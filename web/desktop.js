@@ -297,6 +297,12 @@ function paintResults(q) {
   box.replaceChildren(h("div", { class: "sgt" }, "Apps"), hits.length ? hits.map(k => { const b = h("button", { class: "srow", "data-go": "#" + (APPS[k].hash || k), onclick: () => openHash("#" + (APPS[k].hash || k)) }, h("span", { class: "sico sm" }, sym(k, 18)), label(k)); b.firstChild.style.setProperty("--tile", APPS[k].tile); return b; }) : h("div", { class: "muted small pad" }, "Keine App gefunden."),
     h("div", { class: "sgt" }, "Dateien"), h("button", { class: "srow", "data-go": "#suche/" + encodeURIComponent(q.trim()), onclick: () => openHash("#suche/" + encodeURIComponent(q.trim())) }, h("span", { class: "sico sm plain" }, sym("suche", 18)), "In Dateien suchen: „" + q.trim() + "“"));
 }
+const SCALES = ["", "100", "125", "150", "200"];
+function nextScale() {
+  const now = store.get("basalt-skala", ""), next = SCALES[(SCALES.indexOf(now) + 1) % SCALES.length];
+  try { if (next) localStorage.setItem("basalt-skala", next); else localStorage.removeItem("basalt-skala"); } catch { /* egal */ }
+  location.reload();
+}
 function openActions() {
   const wasOpen = !!D.root.querySelector(".actionc");
   closeMenus();
@@ -313,6 +319,7 @@ function openActions() {
     h("div", { class: "acq" }, quick("optik", "Einfache Optik", plain, () => { store.set("basalt-einfach", plain ? "0" : "1"); applyPlain(); }),
       quick("vollbild", "Vollbild", !!document.fullscreenElement, () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }),
       quick("desktop", "Desktop zeigen", false, () => { closeMenus(); D.wins.forEach(w => { if (!w.min) minimize(w); }); }),
+      quick("vollbild", "Größe: " + (store.get("basalt-skala", "") ? store.get("basalt-skala") + " %" : "Auto"), false, nextScale),
       quick("abmelden", "Abmelden", false, logout)));
   D.root.append(panel);
   store.set("basalt-meldungen-" + mine(), now); paintBell(true);
