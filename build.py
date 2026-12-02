@@ -20,9 +20,9 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Neu: Laufende Laufwerk-Austausche und Spiegelaufbauten lassen sich auf der Pool-Karte abbrechen",
-         "Beim Abbruch bleibt das alte Laufwerk im Pool, bereits Kopiertes geht nicht verloren",
-         "Ein abgebrochener Austausch wird als solcher angezeigt"]
+NOTES = ["Neu: Die alte Kopie auf dem Systemlaufwerk lässt sich nach dem Verschieben auf den Pool löschen",
+         "Gelöscht wird nur, wenn jede Datei der alten Kopie auch im Pool liegt, sonst bricht es ab",
+         "Mit Passwort und Bestätigung, ein Hinweis erscheint auf der Pool-Karte"]
 
 
 def keep(info):

@@ -1,6 +1,7 @@
 """Speicher-Pool (btrfs): Erkennung, Auftrag, Ausführung mit vorgetäuschten Befehlen."""
 import json
 import os
+import shutil
 import subprocess
 import time
 import unittest
@@ -47,7 +48,8 @@ def cp(out="", code=0):
 
 class Fake:
     """Täuscht Befehle vor und merkt sich die Aufrufe."""
-    def __init__(self, lsblk=LSBLK, mkfs=0, mount=0, fs="ext4", label="", show=SHOW, scrub="", df=DF, balance="", replace="", fail=()):
+    def __init__(self, lsblk=LSBLK, mkfs=0, mount=0, fs="ext4", label="", show=SHOW, scrub="", df=DF, balance="", replace="", fail=(), rsync_out=""):
+        self.rsync_out = rsync_out
         self.lsblk, self.mkfs, self.mount, self.fs, self.label, self.show, self.scrub = lsblk, mkfs, mount, fs, label, show, scrub
         self.df, self.balance, self.replace, self.fail = df, balance, replace, fail
         self.calls = []
@@ -76,7 +78,7 @@ class Fake:
         if args[:2] == ["btrfs", "device"] and args[2] == "add" or args[:2] == ["btrfs", "replace"] and args[2] == "start":
             return cp("", 1 if args[2] in self.fail else 0)
         if name == "rsync":
-            return cp("", 1 if "rsync" in self.fail else 0)
+            return cp(self.rsync_out if "-rn" in args else "", 1 if "rsync" in self.fail else 0)
         if name == "mkfs.btrfs":
             return cp("", self.mkfs)
         if name == "blkid":
@@ -299,6 +301,8 @@ class MoveTests(unittest.TestCase):
         stops = [c[2] for c in fake.calls if c[:2] == ["systemctl", "stop"]]
         self.assertIn("smbd", stops)
         self.assertIn("kopiert", self.result()["meldung"])
+        with open(os.path.join(self.cfg["status_dir"], "pool-alt.json")) as handle:
+            self.assertEqual(json.load(handle)["bytes"], 1000)
         self.assertTrue(os.path.exists(os.path.join(self.cfg["data_dir"], "wichtig.txt")))
 
     def test_failed_copy_keeps_everything(self):
@@ -337,6 +341,114 @@ class MoveTests(unittest.TestCase):
             self.apply(fake)
         self.assertFalse(self.result()["ok"])
         self.assertFalse(fake.ran("mkfs.btrfs"))
+
+
+class OldCopyTests(unittest.TestCase):
+    setUp = ApplyTests.setUp
+    put = ApplyTests.put
+    apply = ApplyTests.apply
+    result = ApplyTests.result
+
+    def setUp(self):
+        ApplyTests.setUp(self)
+        self.data = self.cfg["data_dir"]
+        self.parent = os.path.dirname(self.data)
+        self.rel = os.path.basename(self.data)
+        os.makedirs(os.path.join(self.data, "Fotos"), exist_ok=True)
+        with open(os.path.join(self.data, "Fotos", "a.jpg"), "w") as handle:
+            handle.write("x" * 500)
+        self.temp = os.path.join(self.cfg["state_dir"], "pool-alt")
+        self.flag = os.path.join(self.cfg["status_dir"], "pool-alt.json")
+        os.makedirs(self.cfg["status_dir"], exist_ok=True)
+        with open(self.flag, "w") as handle:
+            json.dump({"bytes": 500}, handle)
+
+    def go(self, fake, pool_mounted=True, same_device=False):
+        """Das Einbinden des Systemlaufwerks wird durch Kopieren des Datenordners nachgestellt."""
+        def devof(path):
+            return 1 if same_device else (1 if path.startswith(self.temp) else 2)
+        self.put({"art": "altkopie"})
+        fake_fs = Fake(fs="btrfs", label=pool.LABEL, show=SHOW, df=DF, rsync_out=fake.rsync_out, mount=fake.mount, fail=fake.fail)
+        fake_fs.calls = fake.calls
+        def run(args, **kw):
+            if args[:2] == ["mount", "--bind"] and fake.mount == 0:
+                shutil.copytree(os.path.join(self.parent, self.rel), os.path.join(self.temp, self.rel))
+            if args[0] == "umount":
+                shutil.rmtree(self.temp, ignore_errors=True)
+            return fake_fs(args, **kw)
+        mounts = lambda p: (p in (self.data, self.parent)) if pool_mounted else p == self.parent
+        with mock.patch("os.path.ismount", side_effect=mounts), mock.patch.object(pool, "_devof", side_effect=devof):
+            self.apply(run)
+
+    def test_deletes_when_everything_is_in_pool(self):
+        fake = Fake()
+        self.go(fake)
+        self.assertTrue(self.result()["ok"], self.result())
+        self.assertFalse(os.path.exists(self.flag))
+        self.assertTrue(fake.ran("umount"))
+        self.assertTrue(os.path.exists(os.path.join(self.data, "Fotos", "a.jpg")))   # Pool-Seite bleibt unberührt
+
+    def test_refuses_when_pool_misses_files(self):
+        fake = Fake(rsync_out=">f+++++++++ Fotos/b.jpg\n")
+        self.go(fake)
+        self.assertFalse(self.result()["ok"])
+        self.assertIn("1 Datei", self.result()["meldung"])
+        self.assertTrue(os.path.exists(self.flag))
+        self.assertTrue(fake.ran("umount"))
+
+    def test_refuses_when_same_device(self):
+        fake = Fake()
+        self.go(fake, same_device=True)
+        self.assertFalse(self.result()["ok"])
+        self.assertIn("Pool selbst", self.result()["meldung"])
+
+    def test_refuses_without_flag_or_mount(self):
+        os.remove(self.flag)
+        fake = Fake()
+        self.go(fake)
+        self.assertFalse(self.result()["ok"])
+        self.assertFalse(fake.ran("mount"))
+        with open(self.flag, "w") as handle:
+            json.dump({"bytes": 1}, handle)
+        fake = Fake()
+        self.go(fake, pool_mounted=False)
+        self.assertFalse(self.result()["ok"])
+        self.assertFalse(fake.ran("rsync"))
+
+    def test_failed_compare_deletes_nothing(self):
+        fake = Fake(fail=("rsync",))
+        self.go(fake)
+        self.assertFalse(self.result()["ok"])
+        self.assertTrue(os.path.exists(self.flag))
+
+
+class OldCopyApiTests(unittest.TestCase):
+    setUp = test_admin.AdminTests.setUp
+    call = test_admin.AdminTests.call
+    login = test_admin.AdminTests.login
+    add_user = test_admin.AdminTests.add_user
+
+    def test_flow(self):
+        self.login()
+        patch = mock.patch("basalt.system.machine", return_value={"art": "rechner", "name": "PC"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        app = self.app
+        run = Fake(fs="btrfs", label=pool.LABEL, show=SHOW, df=DF)
+        pool.gather(self.cfg, run)
+        original = app.pool.overview
+        app.pool.overview = lambda run_=subprocess.run: original(run)
+        body = {"verstanden": True, "passwort": PASSWORD}
+        self.assertEqual(self.call("POST", "/api/pool/altkopie-loeschen", body)[0].status, 409)   # keine alte Kopie
+        with open(app.pool.old_file, "w") as handle:
+            json.dump({"bytes": 12345}, handle)
+        self.assertEqual(self.call("GET", "/api/pool")[1]["altkopie"], {"bytes": 12345})
+        self.assertEqual(self.call("POST", "/api/pool/altkopie-loeschen", dict(body, passwort="falsch!!!!"))[0].status, 403)
+        self.assertEqual(self.call("POST", "/api/pool/altkopie-loeschen", dict(body, verstanden=False))[0].status, 400)
+        self.assertFalse(os.path.exists(app.pool.file))
+        self.assertEqual(self.call("POST", "/api/pool/altkopie-loeschen", body)[0].status, 200)
+        with open(app.pool.file) as handle:
+            self.assertEqual(json.load(handle)["art"], "altkopie")
 
 
 class ChangeParseTests(unittest.TestCase):

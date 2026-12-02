@@ -400,6 +400,7 @@ Geplant, noch nicht enthalten – Änderungen sind möglich.
 
 | Version | Inhalt |
 |:---:|---|
+| **0.22.0** ✅ | Pool: alte Kopie nach dem Verschieben löschen (mit Vergleich vorab) |
 | **0.21.0** ✅ | Pool: laufenden Austausch / Spiegelaufbau abbrechen |
 | **0.20.0** ✅ | NFS-Export je Freigabe (nur eingetragene IPs, standardmäßig lesend) |
 | **0.19.0** ✅ | SFTP: eigener abgeschotteter sshd, nur Schlüssel, Käfig pro Benutzer mit eingehängten Freigaben |

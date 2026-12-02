@@ -465,6 +465,29 @@ function poolDialog(p, reload) {
   document.body.append(dialog);
   dialog.showModal();
 }
+function oldCopyDialog(old, reload) {
+  const message = h("div", { class: "error", role: "alert" });
+  const sure = h("input", { type: "checkbox" });
+  const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", maxlength: 1024, required: true });
+  const ok = h("button", { class: "btn danger", type: "submit" }, "Alte Kopie löschen");
+  const dialog = h("dialog", { "aria-label": "Alte Kopie löschen" });
+  dialog.append(h("form", { onsubmit: async event => {
+    event.preventDefault(); message.textContent = ""; ok.disabled = true;
+    try {
+      await api("/api/pool/altkopie-loeschen", { verstanden: sure.checked, passwort: pw.value });
+      dialog.close();
+      info("Alte Kopie wird gelöscht", h("p", {}, "Das kann bei vielen Daten etwas dauern. Das Ergebnis siehst du hier auf der Karte."));
+      setTimeout(reload, 6000); setTimeout(reload, 20000);
+    } catch (error) { message.textContent = error.message; ok.disabled = false; }
+  } }, h("h2", {}, "Alte Kopie löschen"),
+    h("p", { class: "muted" }, "Auf dem Systemlaufwerk liegt noch die alte Kopie deiner Dateien (" + size(old.bytes) + "). Sie wird nur gelöscht, wenn jede ihrer Dateien auch im Pool vorhanden ist. Das Löschen lässt sich nicht rückgängig machen."),
+    h("label", { class: "choice-row" }, sure, h("span", {}, "Ich habe geprüft, dass meine Dateien im Pool vollständig sind.")),
+    h("label", { class: "label" }, h("span", {}, "Zur Bestätigung dein Passwort"), pw), message,
+    h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"), ok)));
+  dialog.addEventListener("close", () => dialog.remove());
+  document.body.append(dialog);
+  dialog.showModal();
+}
 function poolChangeDialog(p, reload, replace) {
   const free = p.laufwerke.filter(d => d.zustand === "frei");
   const members = (p.pool.geraete || []).filter(g => g.devid != null);
@@ -515,6 +538,7 @@ function poolCard(p, reload) {
     if (bal.laeuft) body.push(kv("Spiegel wird aufgebaut", bal.text || "läuft"), stop("ausgleich", "Spiegelaufbau abbrechen", "Bereits gespiegelte Daten bleiben. Der Pool bleibt benutzbar, ist aber nicht überall doppelt gesichert."));
     if (rep.zustand === "laeuft") body.push(kv("Austausch", rep.prozent != null ? rep.prozent + " % kopiert" : "läuft"), stop("austausch", "Austausch abbrechen", "Das alte Laufwerk bleibt im Pool, das neue wird nicht benutzt. Du kannst den Austausch später neu starten."));
     if (rep.zustand === "abgebrochen") body.push(kv("Letzter Austausch", "abgebrochen" + (rep.prozent != null ? " bei " + rep.prozent + " %" : "")));
+    if (p.altkopie) body.push(kv("Alte Kopie auf dem Systemlaufwerk", size(p.altkopie.bytes)), h("div", { class: "actions left" }, h("button", { class: "btn", disabled: !!(bal.laeuft || rep.zustand === "laeuft"), onclick: () => oldCopyDialog(p.altkopie, reload) }, "Alte Kopie löschen …")));
     if (pl.fehlend) body.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, "Ein Laufwerk fehlt. Deine Daten sind noch da, aber nicht mehr doppelt gesichert. Sichere sie und ersetze das Laufwerk.")));
     else if (pl.zustand === "auffaellig") body.push(h("div", { class: "banner" }, icon("alert"), h("span", {}, "Der Pool meldet Fehler. Starte eine Prüfung und sieh dir die SMART-Werte der Platten an.")));
     body.push(h("div", { class: "actions left" }, h("button", { class: "btn", disabled: scrub.zustand === "laeuft", onclick: async () => { try { await api("/api/pool/pruefen", {}); toast("Prüfung angefordert."); setTimeout(reload, 4000); } catch (error) { report(error); } } }, "Prüfung starten"),

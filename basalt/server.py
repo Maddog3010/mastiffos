@@ -1146,6 +1146,14 @@ class Handler(BaseHTTPRequestHandler):
                 self.audit("Pool: Laufwerk %d wird durch %s ersetzt" % (job["devid"], job["geraet"]), "warnung", user=access.name)
             self.json({"ok": True})
             return
+        if path == "/api/pool/altkopie-loeschen":
+            self._confirm(access, self._text(data, "passwort"))
+            if data.get("verstanden") is not True:
+                raise FileError("Bitte bestätige, dass deine Dateien im Pool vollständig sind.")
+            app.pool.request_old_delete()
+            self.audit("Pool: alte Kopie auf dem Systemlaufwerk wird gelöscht", "warnung", user=access.name)
+            self.json({"ok": True})
+            return
         if path == "/api/pool/abbrechen":
             job = app.pool.request_cancel(data.get("was"))
             self.audit("Pool: %s wird abgebrochen" % ("Austausch" if job["was"] == "austausch" else "Spiegelaufbau"), "warnung", user=access.name)

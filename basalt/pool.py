@@ -12,6 +12,7 @@ einzelnen Platte einen Spiegel zu machen) und ersetzen. Speichergrenzen kommen s
 import json
 import os
 import re
+import shutil
 import secrets
 import stat
 import subprocess
@@ -120,6 +121,23 @@ def too_big(used, drives, names, mode):
     return used * 1.1 + (1 << 30) > capacity(drives, names, mode)
 
 
+def _write_flag(path, data):
+    os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def _old_copy(path):
+    """{"bytes": Zahl} wenn nach dem Verschieben noch eine alte Kopie gemerkt ist, sonst None."""
+    data = _read_json(path)
+    if isinstance(data, dict) and isinstance(data.get("bytes"), int) and not isinstance(data.get("bytes"), bool) and data["bytes"] >= 0:
+        return {"bytes": data["bytes"]}
+    return None
+
+
 def data_dir_empty(path):
     """Leer heißt: keine Dateien. Der Merker und leere Freigabe-Ordner sind erlaubt."""
     try:
@@ -138,6 +156,7 @@ class Pool:
         self.dir = os.path.join(cfg["state_dir"], "pool-auftrag")
         self.file = os.path.join(self.dir, "auftrag.json")
         self.status_file = os.path.join(cfg["status_dir"], "pool.json")
+        self.old_file = os.path.join(cfg["status_dir"], "pool-alt.json")
         self.result_file = os.path.join(cfg["status_dir"], "pool-ergebnis.json")
 
     def overview(self, run=subprocess.run):
@@ -180,7 +199,7 @@ class Pool:
         return {"container": container, "laufwerke": drives, "pool": status if pool_exists else None,
                 "aendern_moeglich": change is None, "aendern_grund": change,
                 "einrichten_moeglich": reason is None, "grund": reason, "verschieben_moeglich": movable, "letzte": last if isinstance(last, dict) else None,
-                "auftrag_offen": os.path.exists(self.file)}
+                "auftrag_offen": os.path.exists(self.file), "altkopie": _old_copy(self.old_file) if pool_exists else None}
 
     def state(self):
         """Nur der gespeicherte Zustand (ohne lsblk), für den Gesundheitsring."""
@@ -239,6 +258,19 @@ class Pool:
         if not old["fehlt"] and new["groesse"] < old["groesse"]:
             raise FileError("Das neue Laufwerk ist kleiner als das, das es ersetzen soll.", 409)
         job = {"art": "ersetzen", "devid": devid, "geraet": name, "id": secrets.token_hex(4)}
+        self._write(job)
+        return job
+
+    def request_old_delete(self):
+        """Die nach dem Verschieben verdeckt gebliebene alte Kopie auf dem Systemlaufwerk löschen."""
+        status = _read_json(self.status_file)
+        if not status or not status.get("vorhanden"):
+            raise FileError("Es gibt keinen Pool.", 409)
+        if busy(status):
+            raise FileError("Es läuft gerade ein Umbau. Warte, bis er fertig ist.", 409)
+        if not _old_copy(self.old_file):
+            raise FileError("Es gibt keine alte Kopie zum Löschen.", 409)
+        job = {"art": "altkopie", "id": secrets.token_hex(4)}
         self._write(job)
         return job
 
@@ -470,7 +502,7 @@ def apply(cfg, run=subprocess.run, now=time.time, isblk=None, fstab="/etc/fstab"
     if job is None:
         gather(cfg, run, now)
         return None, "Zustand aktualisiert."
-    if not isinstance(job, dict) or job.get("art") not in ("einrichten", "pruefen", "hinzufuegen", "ersetzen", "abbrechen"):
+    if not isinstance(job, dict) or job.get("art") not in ("einrichten", "pruefen", "hinzufuegen", "ersetzen", "abbrechen", "altkopie"):
         return None, "Unbekannter Auftrag wurde verworfen."
     root = cfg["data_dir"]
     if job["art"] == "pruefen":
@@ -480,6 +512,8 @@ def apply(cfg, run=subprocess.run, now=time.time, isblk=None, fstab="/etc/fstab"
         run(["btrfs", "scrub", "start", root], check=False, timeout=60)
         gather(cfg, run, now)
         return job, _result(cfg, True, "Prüfung gestartet.", now)
+    if job["art"] == "altkopie":
+        return job, _remove_old(cfg, run, now)
     if job["art"] == "abbrechen":
         return job, _cancel(cfg, job, run, now)
     if job["art"] in ("hinzufuegen", "ersetzen"):
@@ -579,7 +613,8 @@ def _create(cfg, job, run, now, isblk, fstab, owner):
                 raise OSError
         except OSError:
             return _result(cfg, False, "/dev/%s ist kein Laufwerk, nichts verändert." % name, now)
-    if move and too_big(data_bytes(root), classify(_run_lsblk(run)), names, mode):
+    used = data_bytes(root) if move else 0
+    if move and too_big(used, classify(_run_lsblk(run)), names, mode):
         return _result(cfg, False, "Die vorhandenen Daten passen nicht auf die gewählten Laufwerke, nichts verändert.", now)
     keep = []
     try:
@@ -624,11 +659,79 @@ def _create(cfg, job, run, now, isblk, fstab, owner):
     run(["systemctl", "restart", "--no-block", "basalt.service"], check=False, timeout=30)
     text = "Pool eingerichtet (%s)." % MODE_TEXT[mode]
     if move:
-        text += " Deine Dateien wurden kopiert. Die alte Kopie liegt verdeckt auf dem Systemlaufwerk und gibt dort noch Platz frei, sobald du sie löschst."
+        _write_flag(os.path.join(cfg["status_dir"], "pool-alt.json"), {"bytes": used, "zeit": int(now())})
+        text += " Deine Dateien wurden kopiert. Die alte Kopie liegt verdeckt auf dem Systemlaufwerk. Du kannst sie auf der Pool-Karte löschen, wenn alles stimmt."
     return _result(cfg, True, text, now)
 
 
 SERVICES = ["smbd", "basalt.service"]
+
+
+def _mount_point(path):
+    path = os.path.abspath(path)
+    while not os.path.ismount(path):
+        path = os.path.dirname(path)
+    return path
+
+
+def _devof(path):
+    return os.stat(path).st_dev
+
+
+def _remove_old(cfg, run, now):
+    """Löscht die alte, vom Pool verdeckte Kopie. Dazu wird das Systemlaufwerk ohne Untereinhängungen noch einmal
+    eingebunden. Vorher wird geprüft: dort ist wirklich ein anderes Dateisystem als der Pool, und jede Datei der
+    alten Kopie gibt es im Pool. Sonst wird nichts gelöscht."""
+    root = cfg["data_dir"]
+    flag = os.path.join(cfg["status_dir"], "pool-alt.json")
+    if not _old_copy(flag):
+        return _result(cfg, False, "Es gibt keine alte Kopie zum Löschen.", now)
+    status = gather(cfg, run, now)
+    if not status.get("vorhanden") or not os.path.ismount(root) or busy(status):
+        return _result(cfg, False, "Der Pool ist gerade nicht bereit, nichts gelöscht.", now)
+    parent = _mount_point(os.path.dirname(root))
+    relative = os.path.relpath(root, parent)
+    temp = os.path.join(cfg["state_dir"], "pool-alt")
+    os.makedirs(temp, mode=0o700, exist_ok=True)
+    if os.path.ismount(temp):
+        return _result(cfg, False, "Ein früherer Löschversuch hängt noch. Starte das NAS neu und versuche es erneut.", now)
+    mounted = run(["mount", "--bind", parent, temp], capture_output=True, text=True, timeout=60)
+    if getattr(mounted, "returncode", 1) != 0:
+        return _result(cfg, False, "Das Systemlaufwerk ließ sich nicht einbinden, nichts gelöscht.", now)
+    try:
+        old = os.path.join(temp, relative)
+        if not os.path.isdir(old) or os.path.islink(old):
+            return _result(cfg, False, "Die alte Kopie wurde nicht gefunden, nichts gelöscht.", now)
+        if _devof(old) == _devof(root):
+            return _result(cfg, False, "Die alte Kopie liegt auf dem Pool selbst. Aus Sicherheitsgründen nichts gelöscht.", now)
+        check = run(["rsync", "-rn", "--ignore-existing", "--itemize-changes", old.rstrip("/") + "/", root.rstrip("/") + "/"],
+                    capture_output=True, text=True, timeout=3600)
+        lines = [l for l in (getattr(check, "stdout", "") or "").splitlines() if l.strip()]
+        if getattr(check, "returncode", 1) != 0:
+            return _result(cfg, False, "Der Vergleich mit dem Pool ist fehlgeschlagen, nichts gelöscht.", now)
+        if lines:
+            return _result(cfg, False, "%d Datei(en) der alten Kopie gibt es nicht im Pool. Aus Sicherheitsgründen nichts gelöscht." % len(lines), now)
+        freed = data_bytes(old)
+        for name in os.listdir(old):
+            item = os.path.join(old, name)
+            try:
+                if os.path.islink(item) or not os.path.isdir(item):
+                    os.unlink(item)
+                elif _devof(item) == _devof(old):
+                    shutil.rmtree(item)
+            except OSError:
+                return _result(cfg, False, "Das Löschen wurde unterbrochen. Es kann etwas übrig geblieben sein; du kannst es erneut versuchen.", now)
+    finally:
+        run(["umount", temp], check=False, capture_output=True, timeout=60)
+        try:
+            os.rmdir(temp)
+        except OSError:
+            pass
+    try:
+        os.unlink(flag)
+    except OSError:
+        pass
+    return _result(cfg, True, "Alte Kopie gelöscht (%.1f GB frei geworden)." % (freed / 1e9), now)
 
 
 def _copy_over(cfg, run, uuid, root):
