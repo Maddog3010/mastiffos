@@ -28,6 +28,7 @@ from .einrichtung import Einrichtung
 from .netz import Netz
 from .pool import Pool
 from .power import Power
+from .stickbau import Stick
 from .usb import Usb
 from .fotos import Fotos
 from .vorschau import Vorschau
@@ -218,6 +219,7 @@ class App:
         self.verlauf = prognose.Verlauf(os.path.join(cfg["state_dir"], "speicherverlauf.json"))
         self.geraete = Geraete(cfg["state_dir"])
         self.usb = Usb(cfg, self.store)
+        self.stick = Stick(cfg)
         self.fotos = Fotos(cfg, self.store)
         self.vorschau = Vorschau(cfg, self.store)
         self.dav = Dav(self)
@@ -828,6 +830,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send_file(thumb or app.store.resolve(rel), True)
         elif path == "/api/usb":
             self.json(app.usb.overview())
+        elif path == "/api/stick":
+            self.json(app.stick.overview())
         elif path == "/api/usb/ordner":
             self.json(app.usb.browse(query.get("geraet", ""), query.get("pfad", ""), query.get("ziel") if "ziel" in query else None))
         elif path == "/api/geraete":
@@ -1073,7 +1077,7 @@ class Handler(BaseHTTPRequestHandler):
                        user=access.name)
             self.json({"ok": True})
             return
-        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/netz/", "/api/tailscale", "/api/wireguard", "/api/paket", "/api/pool/", "/api/einrichtung/", "/api/geraete/", "/api/usb/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
+        if path.startswith(("/api/backup/", "/api/mail/", "/api/power", "/api/netz/", "/api/tailscale", "/api/wireguard", "/api/paket", "/api/pool/", "/api/einrichtung/", "/api/geraete/", "/api/usb/", "/api/stick/", "/api/fotos/", "/api/icloud/", "/api/suche/")):
             self._admin_actions(access, path, data)
             return
         if path in ("/api/move", "/api/copy", "/api/delete-many"):
@@ -1385,6 +1389,12 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("Kopplungscode für ein neues Gerät erzeugt", user=access.name)
             self.json({"code": "%s-%s" % (code[:5], code[5:]), "ablauf": expires, "adresse": uri,
                        "qr": ["".join("1" if cell else "0" for cell in row) for row in matrix]})
+            return
+        if path == "/api/stick/start":
+            self._confirm(access, self._text(data, "passwort"))
+            app.stick.start(self._text(data, "geraet"), self._text(data, "bestaetigung"))
+            self.audit("Installer-Stick wird auf %s geschrieben" % self._text(data, "geraet"), "warnung", user=access.name)
+            self.json({"ok": True})
             return
         if path in ("/api/usb/einbinden", "/api/usb/loesen", "/api/usb/auswerfen"):
             word = path.rsplit("/", 1)[1]

@@ -63,3 +63,12 @@ MastiffOS selbst wird von GitHub geholt (Größe und SHA-256 aus `neueste.json`)
 Sicherheit: Das Preseed beantwortet nur Sprache, Tastatur, Zeitzone, Rechnername und Paketauswahl. **Laufwerk, Partitionierung, Benutzer und Passwort sind nie vorbelegt**; der Installer fragt und verlangt vor dem Löschen eine Bestätigung (per Test abgesichert). Nach der Installation holt der erste Start die neueste signierte Version von GitHub (Rückfall: mitgelieferte Version auf dem Stick).
 
 **Nicht getestet:** das Bauen der ISO (xorriso fehlt in meiner Umgebung), Start per BIOS und UEFI, die Debian-Installation selbst, `late_command` auf echter Hardware. Das Preseed-Verfahren (Datei im initrd, `-boot_image any replay`) ist das dokumentierte Standardverfahren, aber hier nicht ausgeführt. Der md5sum-Eintrag im Image ist nach dem Umbau veraltet.
+
+## Installer-Stick aus dem NAS (Stufe 4, ab 0.51.0)
+
+Weboberfläche → **USB** → Karte „Installer-Stick erzeugen“ (nur Administratoren). Stick anstecken, „Neu suchen“, Stick wählen, Kennung (z. B. `sdb`) eintippen, Passwort eingeben.
+Der Webdienst lädt `installer.json` und `mastiffos-installer.iso` aus dem Update-Release (`update_url`), prüft Größe und SHA-256 und legt die Datei ab. Der root-Dienst `basalt-stick` (systemd-Pfad wie bei `basalt-usb`) rechnet die Prüfsumme selbst nach, schreibt den **ganzen** Stick und liest ihn zurück.
+Gesperrt sind: Datenträger ohne USB, Datenträger mit Einhängepunkt außerhalb von `usb_dir` (Systemplatte, Datenlaufwerk), über 2 TB. Die ISO muss vorher mit `image/stick-bauen.sh` gebaut und ans Release gehängt sein (Stufe 3).
+Grenze: ein kompromittierter Webdienst könnte einen angesteckten, ungenutzten USB-Stick überschreiben (nicht die Systemplatte). Im Proxmox-Container muss der Stick erst durchgereicht werden.
+
+**Nicht an echter Hardware getestet:** Schreiben auf einen echten Stick, der systemd-Pfad, die Oberfläche im Browser (nur Syntaxprüfung).

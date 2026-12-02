@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Installation: Installer-Stick für PC und Mini-PC (x86): Debian-Installer mit MastiffOS, Laufwerk wird nie vorbelegt; Flasher schreibt ihn auf einen Stick"]
+NOTES = ["Installation: Installer-Stick für PC direkt aus dem laufenden NAS erzeugen (USB-Seite, nur Administratoren, mit Kennung und Passwort)"]
 
 
 def keep(info):
