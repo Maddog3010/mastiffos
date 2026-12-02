@@ -115,6 +115,19 @@ def _stream(args, env, timeout, on_line):
     return process.wait(), tail
 
 
+BACKEND_HINT = re.compile(r"no backend|failed to connect to local tailscaled", re.I)
+
+
+def wait_backend(run, sleep, seconds):
+    """Wartet, bis „tailscale status“ den Dienst erreicht (auch „nicht angemeldet“ zählt als erreicht)."""
+    for _ in range(seconds):
+        result = _run(run, ["tailscale", "status", "--json"], 10)
+        if result.returncode == 0 and '"BackendState"' in (result.stdout or ""):
+            return True
+        sleep(1)
+    return False
+
+
 def apt_percent(line, phase):
     """Zeile der apt-Fortschrittsanzeige (APT::Status-Fd) -> Prozent 0-100 oder None.
     Herunterladen zählt bis 50 %, Einrichten ab 50 %."""
@@ -166,14 +179,27 @@ def install(cfg, run=subprocess.run, now=time.time, fetch=None, stream=_stream, 
                 found = LOGIN_LINK.search(line)
                 if found:
                     report(0, "Warte auf deine Anmeldung im Browser", link=found.group(0))
-            # der Hintergrunddienst muss laufen, sonst meldet „tailscale up“, er sei nicht erreichbar
+            # Der Hintergrunddienst muss laufen und sein „Backend“ fertig haben, sonst meldet
+            # „tailscale up“: failed to connect / 503 no backend.
+            report(0, "Tailscale-Dienst wird gestartet")
             _run(run, ["systemctl", "enable", "--now", "tailscaled"], 60)
-            for _ in range(10):
-                if _run(run, ["systemctl", "is-active", "--quiet", "tailscaled"], 10).returncode == 0:
-                    sleep(2)   # kurz warten, bis der Dienst seine Schnittstelle geöffnet hat
+            ready = wait_backend(run, sleep, 30)
+            if not ready:
+                report(0, "Tailscale-Dienst wird neu gestartet")
+                _run(run, ["systemctl", "restart", "tailscaled"], 60)
+                ready = wait_backend(run, sleep, 30)
+            code, tail = 1, []
+            for attempt in range(4):
+                report(0, "Anmeldung wird vorbereitet")
+                code, tail = stream(["tailscale", "up", "--timeout=10m"], env, 660, on_line)
+                if code == 0 or not any(BACKEND_HINT.search(line) for line in tail):
                     break
-                sleep(1)
-            code, tail = stream(["tailscale", "up", "--timeout=10m"], env, 660, on_line)
+                sleep(5)
+                wait_backend(run, sleep, 20)
+            if code != 0 and any(BACKEND_HINT.search(line) for line in tail):
+                journal = _run(run, ["journalctl", "-u", "tailscaled", "-n", "3", "--no-pager", "-o", "cat"], 20)
+                tail = ["Der Tailscale-Dienst wird nicht fertig."] + [l for l in (journal.stdout or "").splitlines() if l.strip()][-2:] \
+                    + ["Prüfen: sudo journalctl -u tailscaled"]
         else:
             report(3, "Installationsskript wird geladen")
             script = (fetch or _fetch)(TAILSCALE_SCRIPT)
@@ -193,7 +219,7 @@ def install(cfg, run=subprocess.run, now=time.time, fetch=None, stream=_stream, 
                 code, tail = stream(["sh", path], env, 900, on_line)
         ok = code == 0
         what = "Die Anmeldung" if request["paket"] == "tailscale-anmeldung" else "Die Installation"
-        message = "" if ok else what + " ist fehlgeschlagen: " + " ".join(tail)[:300]
+        message = "" if ok else what + " ist fehlgeschlagen: " + " ".join(tail)[:400]
     except PaketError as error:
         ok, message = False, str(error)
     except (OSError, subprocess.SubprocessError) as error:
