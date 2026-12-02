@@ -240,6 +240,7 @@ function moreSheet() {
   const panel = h("div", { class: "mpanel", role: "dialog", "aria-label": "Weitere Bereiche" }, h("div", { class: "mgrab" }),
     h("div", { class: "mapps" }, keys.map(tile)),
     h("div", { class: "mlist" },
+      h("div", { class: "mopt" }, D.optikPanel()),
       h("button", { class: "mrow", onclick: () => setView("desktop") }, D.sym("desktop", 20), "Desktop-Ansicht mit Fenstern"),
       h("button", { class: "mrow", onclick: async () => { close(); await api("/api/logout", {}).catch(() => {}); showLogin(); } }, D.sym("abmelden", 20), "Abmelden")));
   const sheet = h("div", { class: "msheet", onclick: e => { if (e.target === sheet) close(); } }, panel);
@@ -306,9 +307,9 @@ function chart(canvas, history) {
   const w = canvas.width = canvas.clientWidth * devicePixelRatio, ht = canvas.height = Math.max(40, canvas.clientHeight) * devicePixelRatio;
   const c = canvas.getContext("2d");
   const top = Math.max(100000, ...history.flat()) * 1.15;
-  c.strokeStyle = "#2a2a32";
+  c.strokeStyle = themeColor("--line");
   for (const y of [1, ht / 2, ht - 1]) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y); c.stroke(); }
-  [["#ff434b", 0], ["#d9d9e0", 1]].forEach(([color, index]) => {
+  [[themeColor("--accent"), 0], [themeColor("--second"), 1]].forEach(([color, index]) => {
     c.beginPath(); c.strokeStyle = color; c.lineWidth = 2 * devicePixelRatio;
     history.forEach((value, i) => {
       const x = w - (history.length - 1 - i) * w / 59, y = ht - 2 - value[index] / top * (ht - 4);
@@ -346,9 +347,9 @@ function renderOverview(s, health) {
     const bar = h("div", { class: "bar", role: "img", "aria-label": size(d.belegt) + " belegt" });
     let counted = 0;
     folders.forEach(([, bytes], i) => { const part = h("div", { class: "f" + i }); part.style.width = bytes / d.gesamt * 100 + "%"; counted += bytes; bar.append(part); });
-    const rest = h("div", {}); rest.style.background = "#55555f"; rest.style.width = Math.max(0, d.belegt - counted) / d.gesamt * 100 + "%"; bar.append(rest);
+    const rest = h("div", {}); rest.style.background = "var(--ck)"; rest.style.width = Math.max(0, d.belegt - counted) / d.gesamt * 100 + "%"; bar.append(rest);
     const tiles = folders.map(([name, bytes], i) => h("a", { class: "tile", href: dirLink(name) }, h("div", { class: "sq c" + i }, icon(CATEGORY[name] || "folder", 18)), h("div", {}, h("span", {}, name), h("b", {}, size(bytes)))));
-    storage = card("span2", "Speicher", link("#speicher", "Details"), h("div", { class: "storehead" }, donut(d.belegt / d.gesamt * 100, "dn", "#ff6a5e", "#d0161e"), h("div", {}, h("span", { class: "big" }, size(d.frei)), h("span", { class: "muted" }, "  frei von " + size(d.gesamt)))),
+    storage = card("span2", "Speicher", link("#speicher", "Details"), h("div", { class: "storehead" }, donut(d.belegt / d.gesamt * 100, "dn", "var(--accent)", "var(--fill)"), h("div", {}, h("span", { class: "big" }, size(d.frei)), h("span", { class: "muted" }, "  frei von " + size(d.gesamt)))),
       bar, h("div", { class: "tiles" }, tiles), h("div", { class: "muted small" }, s.inhalt.unvollstaendig ? "Zählung unvollständig." : "Ordnergrößen werden alle paar Minuten gezählt."),
       s.prognose && s.prognose.zustand === "ok" ? h("div", { class: "small" }, "Voraussichtlich voll in " + count(s.prognose.tage, "Tag", "Tagen") + ".") : null);
   } else storage = card("span2", "Speicher", null, h("div", { class: "empty" }, "Datenlaufwerk nicht verfügbar."));
@@ -1045,9 +1046,11 @@ const TYPES = [["video", /\.(mp4|m4v|mkv|mov|avi|webm|3gp)$/i, "film"], ["bild",
   ["archiv", /\.(zip|rar|7z|tar|gz|tgz|bz2)$/i, "archive"], ["text", /\.(txt|md|pdf|docx?|xlsx?|pptx?|odt|csv|rtf)$/i, "book"]];
 const typeOf = e => e.ordner ? "ordner" : (TYPES.find(t => t[1].test(e.name)) || ["datei", null, "file"])[0];
 const NS = "http://www.w3.org/2000/svg";
-function svg(tag, attrs, ...kids) { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v); n.append(...kids.filter(Boolean)); return n; }
+function svg(tag, attrs, ...kids) { const n = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs || {})) { if (typeof v === "string" && v.startsWith("var(")) n.style.setProperty(k, v); else n.setAttribute(k, v); } n.append(...kids.filter(Boolean)); return n; }
+// Farbe aus der aktuellen Optik (für Zeichnungen auf <canvas>, die kein CSS kennen)
+const themeColor = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
 const gradient = (id, a, b) => svg("defs", {}, svg("linearGradient", { id, x1: "0", y1: "0", x2: "0", y2: "1" }, svg("stop", { offset: "0", "stop-color": a }), svg("stop", { offset: "1", "stop-color": b })));
-const SHEET = { text: "#4a7fd6", archiv: "#e8743b", datei: "#5a5a68", audio: "#e0508f", video: "#6c5ce7", bild: "#2fb87a" };
+const SHEET = { text: "#3f6fc4", archiv: "#c4561f", datei: "#5a5a68", audio: "#c93a79", video: "#6c5ce7", bild: "#1d8a5f" };
 function folderArt(w = 30) {
   const o = svg("svg", { width: w, height: Math.round(w * .87), viewBox: "0 0 30 26", "aria-hidden": "true", class: "art" }, gradient("fg", "#ffd57a", "#e0a93b"),
     svg("path", { d: "M1 6a3 3 0 0 1 3-3h7l3 3h12a3 3 0 0 1 3 3v13a3 3 0 0 1-3 3H4a3 3 0 0 1-3-3z", fill: "url(#fg)" }), svg("path", { d: "M1 10h28", stroke: "#ffffff66", "stroke-width": "1" }));
@@ -1055,7 +1058,7 @@ function folderArt(w = 30) {
 }
 function sheetArt(label, color) {
   return svg("svg", { width: 26, height: 30, viewBox: "0 0 26 30", "aria-hidden": "true", class: "art" },
-    svg("path", { d: "M3 1h13l8 8v18a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z", fill: "#2a2a33", stroke: "#4a4a58" }), svg("path", { d: "M16 1v8h8", fill: "#3a3a46" }),
+    svg("path", { d: "M3 1h13l8 8v18a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2z", fill: "var(--field2)", stroke: "var(--line3)" }), svg("path", { d: "M16 1v8h8", fill: "var(--press)" }),
     svg("rect", { x: 1, y: 17, width: 24, height: 9, rx: 2, fill: color }), (() => { const t = svg("text", { x: 13, y: 24.2, "text-anchor": "middle", fill: "#fff", "font-size": label.length > 3 ? 5.2 : 6.5, "font-weight": 800 }); t.textContent = label; return t; })());
 }
 function fileIcon(entry, thumb, path) {
@@ -1070,9 +1073,9 @@ function fileIcon(entry, thumb, path) {
   return h("div", { class: "sq sheet" }, sheetArt(ext || "DAT", SHEET[kind] || SHEET.datei));
 }
 function emptyArt(kind) {
-  const base = [svg("ellipse", { cx: 75, cy: 100, rx: 50, ry: 7, fill: "#000a" })];
-  const shapes = kind === "foto" ? [svg("rect", { x: 30, y: 24, width: 90, height: 60, rx: 10, fill: "#26262e", stroke: "#4a4a58", "stroke-width": 2 }), svg("circle", { cx: 55, cy: 46, r: 8, fill: "#ffb04d" }), svg("path", { d: "M34 80l26-24 18 16 14-12 24 20z", fill: "#4fd6a0" })]
-    : kind === "usb" ? [svg("rect", { x: 40, y: 30, width: 70, height: 52, rx: 8, fill: "#26262e", stroke: "#4a4a58", "stroke-width": 2 }), svg("rect", { x: 50, y: 42, width: 40, height: 6, rx: 3, fill: "#4a4a58" }), svg("circle", { cx: 98, cy: 45, r: 3, fill: "#4fd6a0" }), svg("path", { d: "M62 82v8h26v-8", stroke: "#4a4a58", "stroke-width": 3, fill: "none" })]
+  const base = [svg("ellipse", { cx: 75, cy: 100, rx: 50, ry: 7, fill: "var(--line)" })];
+  const shapes = kind === "foto" ? [svg("rect", { x: 30, y: 24, width: 90, height: 60, rx: 10, fill: "var(--field2)", stroke: "var(--line3)", "stroke-width": 2 }), svg("circle", { cx: 55, cy: 46, r: 8, fill: "#ffb04d" }), svg("path", { d: "M34 80l26-24 18 16 14-12 24 20z", fill: "#4fd6a0" })]
+    : kind === "usb" ? [svg("rect", { x: 40, y: 30, width: 70, height: 52, rx: 8, fill: "var(--field2)", stroke: "var(--line3)", "stroke-width": 2 }), svg("rect", { x: 50, y: 42, width: 40, height: 6, rx: 3, fill: "var(--line3)" }), svg("circle", { cx: 98, cy: 45, r: 3, fill: "#4fd6a0" }), svg("path", { d: "M62 82v8h26v-8", stroke: "var(--line3)", "stroke-width": 3, fill: "none" })]
     : [gradient("ef", "#ffd57a", "#e0a93b"), svg("path", { d: "M20 28a6 6 0 0 1 6-6h28l8 9h54a6 6 0 0 1 6 6v50a6 6 0 0 1-6 6H26a6 6 0 0 1-6-6z", fill: "url(#ef)" }), svg("path", { d: "M20 44h110", stroke: "#ffffff66" }), svg("circle", { cx: 75, cy: 68, r: 14, fill: "none", stroke: "#0006", "stroke-width": 3, "stroke-dasharray": "5 5" })];
   return svg("svg", { width: 150, height: 110, viewBox: "0 0 150 110", class: "emptyart", "aria-hidden": "true" }, ...base, ...shapes);
 }
@@ -1080,9 +1083,9 @@ const emptyBox = (kind, ...text) => h("div", { class: "empty" }, emptyArt(kind),
 // Ring mit Farbverlauf (Anteil in Prozent)
 function donut(percent, id, a, b) {
   const r = 44, c = 2 * Math.PI * r, d = c * Math.max(0, Math.min(100, percent)) / 100;
-  const t = svg("text", { x: 55, y: 61, "text-anchor": "middle", fill: "#fff", "font-size": 21, "font-weight": 800 }); t.textContent = Math.round(percent) + " %";
+  const t = svg("text", { x: 55, y: 61, "text-anchor": "middle", fill: "var(--text)", "font-size": 21, "font-weight": 800 }); t.textContent = Math.round(percent) + " %";
   return svg("svg", { width: 110, height: 110, viewBox: "0 0 110 110", role: "img", "aria-label": Math.round(percent) + " Prozent belegt", class: "donut" }, gradient(id, a, b),
-    svg("circle", { cx: 55, cy: 55, r, fill: "none", stroke: "#25252d", "stroke-width": 12 }),
+    svg("circle", { cx: 55, cy: 55, r, fill: "none", stroke: "var(--track)", "stroke-width": 12 }),
     svg("circle", { cx: 55, cy: 55, r, fill: "none", stroke: "url(#" + id + ")", "stroke-width": 12, "stroke-linecap": "round", "stroke-dasharray": d.toFixed(1) + " " + c.toFixed(1), transform: "rotate(-90 55 55)" }), t);
 }
 // ---------- Dateien: Explorer ----------
