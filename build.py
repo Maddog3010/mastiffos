@@ -20,9 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Dateien: Schnellzugriff links (angeheftete und zuletzt geöffnete Ordner)",
-         "Werkzeugleiste zeigt bei schmalen Fenstern nur Symbole; Vorschau-Leiste rechts lässt sich ein- und ausblenden und zeigt auch Ordner und Mehrfachauswahl",
-         "Leerer Ordner mit Knopf „Dateien hinzufügen“; beim Ziehen zeigt das Ziel, wie viele Dateien abgelegt werden"]
+NOTES = ["Handy: Die Übersicht war nach „Anpassen“ breiter als der Bildschirm, dadurch war die Leiste unten abgeschnitten – behoben (eine Spalte, nichts wird breiter als der Bildschirm)"]
 
 
 def keep(info):

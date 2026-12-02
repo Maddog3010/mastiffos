@@ -127,8 +127,11 @@ function minimize(win) {
   if (D.active === win) { D.active = null; const next = topWindow(); if (next) focus(next); else for (const w of D.wins) w.el.classList.remove("active"); }
   save();
 }
+// Sanftes Öffnen und Schließen (150 ms); aus bei „Einfache Optik“ und bei „reduzierte Bewegung“
+const animated = () => !document.documentElement.classList.contains("plain") && !matchMedia("(prefers-reduced-motion: reduce)").matches;
 function closeWin(win) {
-  win.el.remove(); win.task.remove();
+  if (animated()) { win.el.classList.add("closing"); win.el.style.pointerEvents = "none"; const el = win.el; setTimeout(() => el.remove(), 160); } else win.el.remove();
+  win.task.remove();
   D.wins = D.wins.filter(w => w !== win);
   if (D.active === win) { D.active = null; const next = topWindow(); if (next) focus(next); }
   save();
@@ -207,7 +210,7 @@ function make(key, hash, geometry) {
   bar.addEventListener("pointerdown", e => startMove(win, e));
   const handles = ["n", "s", "e", "w", "ne", "nw", "se", "sw"].map(d => { const n = h("div", { class: "rz rz-" + d }); n.addEventListener("pointerdown", e => startResize(win, d, e)); return n; });
   const cover = h("div", { class: "wcover", onpointerdown: () => focus(win) });
-  win.el = h("div", { class: "win", role: "dialog", "aria-label": label(key) }, bar, win.frame, cover, handles);
+  win.el = h("div", { class: "win" + (animated() ? " opening" : ""), role: "dialog", "aria-label": label(key) }, bar, win.frame, cover, handles);
   win.el.addEventListener("keydown", e => { if (e.key === "Escape" && e.target === win.el) closeWin(win); });
   win.task = h("button", { class: "tbtn", onclick: () => { if (win.min) focus(win); else if (D.active === win) minimize(win); else focus(win); }, onauxclick: e => { if (e.button === 1) closeWin(win); } },
     sym(key, 18), h("span", { class: "tl" }, label(key)));
