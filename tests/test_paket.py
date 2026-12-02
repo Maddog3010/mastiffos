@@ -178,3 +178,51 @@ class ApiTests(unittest.TestCase):
         self.login("anna", "passwort-anna")
         self.assertEqual(self.call("GET", "/api/paket")[0].status, 403)
         self.assertEqual(self.call("POST", "/api/paket", {"paket": "wireguard", "passwort": "passwort-anna"})[0].status, 403)
+
+
+class LoginTests(unittest.TestCase):
+    def setUp(self):
+        _, self.cfg = sandbox(self)
+        self.p = paket.Pakete(self.cfg)
+
+    def test_login_link_is_reported_and_validated(self):
+        self.p.request("tailscale-anmeldung")
+        seen = []
+        original = paket._write
+
+        def spy(path, data):
+            seen.append(dict(data))
+            original(path, data)
+        paket._write = spy
+        try:
+            stream = fake_stream(["", "To authenticate, visit:", "\thttps://login.tailscale.com/a/1a2b3c4d5e", "boese https://evil.example/a/1"])
+            paket.install(self.cfg, fake(), stream=stream)
+        finally:
+            paket._write = original
+        self.assertEqual(stream.calls[0][0], ["tailscale", "up", "--timeout=10m"])
+        links = [d["link"] for d in seen if d.get("link")]
+        self.assertEqual(links, ["https://login.tailscale.com/a/1a2b3c4d5e"])
+        self.assertTrue(self.p.status()["ok"])
+        self.assertEqual(self.p.status()["link"], "")   # nach dem Ende kein Link mehr
+
+    def test_status_drops_foreign_links(self):
+        for link in ("https://evil.example/a/x", "http://login.tailscale.com/a/x", "https://login.tailscale.com/a/x?y=1", "javascript:alert(1)", 5):
+            with open(self.p.status_file, "w") as handle:
+                json.dump({"paket": "tailscale-anmeldung", "id": "x", "laeuft": True, "zeit": int(__import__("time").time()), "link": link}, handle)
+            self.assertEqual(self.p.status()["link"], "", link)
+
+
+class LoginApiTests(unittest.TestCase):
+    setUp = test_admin.AdminTests.setUp
+    call = test_admin.AdminTests.call
+    login = test_admin.AdminTests.login
+
+    def test_qr(self):
+        import time
+        self.login()
+        with open(self.app.pakete.status_file, "w") as handle:
+            json.dump({"paket": "tailscale-anmeldung", "id": "x", "laeuft": True, "zeit": int(time.time()), "link": "https://login.tailscale.com/a/abc123"}, handle)
+        info = self.call("GET", "/api/paket")[1]
+        self.assertEqual(info["link"], "https://login.tailscale.com/a/abc123")
+        self.assertTrue(info["qr"] and set("".join(info["qr"])) <= {"0", "1"})
+        self.assertEqual(self.call("POST", "/api/paket", {"paket": "tailscale-anmeldung", "passwort": "x" * 10})[0].status, 403)
