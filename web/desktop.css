@@ -129,3 +129,21 @@ html.embedded dialog { max-height: calc(100vh - 1.5rem); overflow-y: auto; }
 @keyframes winin { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
 @keyframes winout { to { opacity: 0; transform: scale(.97); } }
 .win.opening { animation: winin .15s ease-out; } .win.closing { animation: winout .15s ease-in forwards; }
+
+/* 0.45 Stil "Strom & Wärme": runde Fenster */
+.seg4 { display: grid; grid-template-columns: repeat(4, 1fr); } .seg4 .seg3b { font-size: 0.75rem; padding: 0 0.25rem; }
+html[data-stil="sw"] .win { border-radius: 1.25rem; overflow: hidden; border-color: var(--line); box-shadow: 0 0.75rem 2.5rem rgba(0, 0, 0, .45); }
+html[data-stil="sw"] .win.active { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow: 0 1rem 3.25rem rgba(0, 0, 0, .6), 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
+html[data-stil="sw"] .win.max { border-radius: 0; }
+html[data-stil="sw"] .wbar { height: 2.75rem; padding-left: 0.875rem; background: var(--panel); border-bottom: 1px solid var(--line); }
+html[data-stil="sw"] .win.active .wbar { background: var(--panel); }
+html[data-stil="sw"] .wbtns { align-items: center; gap: 0.25rem; padding-right: 0.5rem; }
+html[data-stil="sw"] .wbtn { width: 2rem; height: 2rem; border-radius: 50%; }
+html[data-stil="sw"] .wbtn.x:hover { background: var(--bad); color: #ffffff; }
+html[data-stil="sw"] .wtitle { font-weight: 600; font-size: 0.875rem; }
+html[data-stil="sw"] .taskbar { border-bottom: 0; }
+html[data-stil="sw"] .tbtn { border-radius: 0.75rem; margin: 0.375rem 0.125rem; }
+html[data-stil="sw"] .tbtn::after { display: none; }
+html[data-stil="sw"] .tbtn.on { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+html[data-stil="sw"] .start, html[data-stil="sw"] .actionc { border-radius: 1.25rem; }
+html[data-stil="sw"][data-thema="hell"] .win { box-shadow: 0 0.75rem 2.25rem rgba(23, 33, 43, .2); }

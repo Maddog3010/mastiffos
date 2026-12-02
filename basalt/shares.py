@@ -71,7 +71,7 @@ def sanitize(data):
                        "nfs": _clients(item.get("nfs")),
                        "nfs_schreiben": item.get("nfs_schreiben") is True,
                        "rechte": {u: r for u, r in list(rights.items())[:users.MAX_USERS]
-                                  if users.valid_name(u) and u != users.MAIN and r in RIGHTS}})
+                                  if (users.valid_name(u[1:] if u.startswith(users.PREFIX) else u) and u != users.MAIN) and r in RIGHTS}})
     rev = data.get("rev") if isinstance(data, dict) else 0
     return {"rev": rev if isinstance(rev, int) else 0, "freigaben": result}
 
@@ -199,6 +199,21 @@ class Shares:
                 share["rechte"][user] = right
             else:
                 share["rechte"].pop(user, None)
+            self._save(data)
+
+    def rights_of(self, user):
+        """{Freigabe: Recht} eines Benutzers."""
+        return {s["name"]: s["rechte"][user] for s in self.load()["freigaben"] if user in s["rechte"]}
+
+    def copy_rights(self, source, target):
+        """Alle Rechte von source auf target übertragen (bisherige Rechte von target werden ersetzt)."""
+        with self._lock:
+            data = self.load()
+            for share in data["freigaben"]:
+                if source in share["rechte"]:
+                    share["rechte"][target] = share["rechte"][source]
+                else:
+                    share["rechte"].pop(target, None)
             self._save(data)
 
     def forget_user(self, user):

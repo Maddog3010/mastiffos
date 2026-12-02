@@ -61,6 +61,8 @@ class Store:
         self.root = os.path.abspath(root)
         self._lock = threading.Lock()
         self._active_parts = set()
+        self.actor = threading.local()         # wer gerade handelt (für das Kontingent); der Server setzt name
+        self._owned = (0, {})
 
     # ---- Grundlagen -------------------------------------------------
     def available(self):
@@ -179,16 +181,84 @@ class Store:
             self.__dict__.setdefault("_used", {})[share] = (now, total)
         return total
 
+    OWNER_ATTR = "user.mastiff.von"
+
+    def user_limit(self, name):
+        """Kontingent eines Benutzers in Bytes (0 = keins). Der Server setzt hier eine Funktion ein."""
+        return 0
+
+    def tag(self, path):
+        """Merkt sich, wer eine Datei angelegt hat (Dateiattribut). Ohne Unterstützung des Dateisystems bleibt es beim Besitzer."""
+        who = getattr(self.actor, "name", None)
+        if who and hasattr(os, "setxattr"):
+            try:
+                os.setxattr(path, self.OWNER_ATTR, who.encode(), follow_symlinks=False)
+            except OSError:
+                pass
+
+    def owned_bytes(self, fresh=False):
+        """{Benutzer: Bytes} über alle Freigaben. Besitzer = Dateiattribut, sonst das Linux-Konto. Kurz zwischengespeichert."""
+        now = time.time()
+        with self._lock:
+            stamp, known = self._owned
+            if known and not fresh and now - stamp < self.QUOTA_TTL:
+                return dict(known)
+        import pwd
+        names, totals = {}, {}
+        for share in sorted(os.listdir(self.root)) if os.path.isdir(self.root) else []:
+            base = os.path.join(self.root, share)
+            if share.startswith(".") or not os.path.isdir(base) or os.path.islink(base):
+                continue
+            for folder, dirs, files in os.walk(base):
+                dirs[:] = [d for d in dirs if not d.startswith(".")]
+                for name in files:
+                    if name.startswith(".upload-"):
+                        continue
+                    path = os.path.join(folder, name)
+                    try:
+                        info = os.lstat(path)
+                    except OSError:
+                        continue
+                    who = None
+                    if hasattr(os, "getxattr"):
+                        try:
+                            who = os.getxattr(path, self.OWNER_ATTR, follow_symlinks=False).decode()
+                        except OSError:
+                            who = None
+                    if not who:
+                        if info.st_uid not in names:
+                            try:
+                                names[info.st_uid] = pwd.getpwuid(info.st_uid).pw_name
+                            except KeyError:
+                                names[info.st_uid] = None
+                        who = names[info.st_uid]
+                    if who:
+                        totals[who] = totals.get(who, 0) + info.st_size
+        with self._lock:
+            self._owned = (now, totals)
+        return dict(totals)
+
+    def user_bytes(self, name):
+        return self.owned_bytes().get(name, 0)
+
     def quota_check(self, rel, extra):
         """Passt „extra“ Bytes noch in die Freigabe, in die rel zeigt?"""
         share = rel.strip("/").split("/")[0] if rel else ""
         limit = self.limit_of(share) if share else 0
         if limit and self.share_bytes(share) + max(0, extra) > limit:
             raise FileError("Die Freigabe „%s“ hat ihre Speichergrenze erreicht." % share, 507)
+        who = getattr(self.actor, "name", None)
+        mine = self.user_limit(who) if who else 0
+        if mine and self.user_bytes(who) + max(0, extra) > mine:
+            raise FileError("Dein Speicherkontingent ist aufgebraucht.", 507)
 
     def quota_add(self, rel, extra):
         share = rel.strip("/").split("/")[0] if rel else ""
+        who = getattr(self.actor, "name", None)
         with self._lock:
+            if who and self._owned[0]:
+                stamp, known = self._owned
+                self._owned = (stamp, dict(known, **{who: known.get(who, 0) + max(0, extra)}))
             known = self.__dict__.setdefault("_used", {}).get(share)
             if known:
                 self._used[share] = (known[0], known[1] + max(0, extra))
@@ -271,6 +341,7 @@ class Store:
                     with self._lock:
                         final = self._free_name(folder, name)
                         os.rename(part, os.path.join(folder, final))
+                    self.tag(os.path.join(folder, final))
                     self.quota_add(rel, total)
                     return {"fertig": True, "name": final, "groesse": total}
                 return {"fertig": False, "groesse": size}
@@ -315,6 +386,7 @@ class Store:
             with self._lock:
                 final = self._free_name(folder, name)
                 os.rename(temp, os.path.join(folder, final))
+            self.tag(os.path.join(folder, final))
             self.quota_add(rel, length)
             return final
         except PermissionError:

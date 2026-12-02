@@ -1,12 +1,14 @@
 """Wer darf was. Jede Anfrage eines normalen Benutzers läuft durch diese Klasse."""
 from .files import FileError
-from .users import ADMIN
+from .users import ADMIN, Users
 
 
 class Access:
     def __init__(self, user, shares):
         self.name = user["name"]
         self.admin = user["rolle"] == ADMIN
+        self.must_change = user.get("aendern") is True
+        self.groups = list(user.get("gruppen") or [])
         self.shares = shares                   # Liste aus Shares.load()
 
     def share_level(self, name):
@@ -15,7 +17,7 @@ class Access:
             return "schreiben"
         for share in self.shares:
             if share["name"] == name:
-                right = share["rechte"].get(self.name)
+                right = Users.effective(share["rechte"], {"name": self.name, "gruppen": self.groups})
                 if not share["aktiv"] or not right:
                     return None
                 return "lesen" if share["nur_lesen"] else right

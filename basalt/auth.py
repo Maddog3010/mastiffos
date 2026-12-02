@@ -86,7 +86,13 @@ class Auth:
                 self._sessions = {k: v for k, v in self._sessions.items() if v[0] > now}
                 token = secrets.token_urlsafe(32)
                 self._sessions[token] = (now + SESSION_SECONDS, name, user["stand"])
-                return token
+            touch = getattr(self.users, "touch", None)
+            if touch:
+                try:
+                    touch(name)
+                except Exception:               # Anzeige, darf die Anmeldung nie verhindern
+                    pass
+            return token
 
     def check(self, token):
         """{"name", "rolle"} der Sitzung oder None. Änderungen am Konto melden ab."""
@@ -97,7 +103,7 @@ class Auth:
         user = self.users.get(entry[1])
         if not user or not user["aktiv"] or user["stand"] != entry[2]:
             return None
-        return {"name": user["name"], "rolle": user["rolle"]}
+        return {"name": user["name"], "rolle": user["rolle"], "gruppen": user.get("gruppen", []), "aendern": user.get("aendern") is True}
 
     def logout(self, token):
         with self._lock:

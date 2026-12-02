@@ -156,5 +156,5 @@ def sync(cfg, command=subprocess.run, system=System):
                 result["konten"][name] = "ok"
             except (OSError, subprocess.SubprocessError):
                 result["konten"][name] = "fehler"
-        result["benutzer"].append({"name": name, "rolle": item["rolle"], "aktiv": item["aktiv"]})
+        result["benutzer"].append({"name": name, "rolle": item["rolle"], "aktiv": item["aktiv"], "gruppen": item.get("gruppen", [])})
     return result

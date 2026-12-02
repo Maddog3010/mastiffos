@@ -98,6 +98,7 @@ class Dav:
         if len(self._known) < 256:
             self._known[key] = (now + CACHE_SECONDS, token)
         user = self.app.auth.check(token)
+        self.app.store.actor.name = user["name"] if user else None
         return self._access(user) if user else None
 
     def _access(self, user):

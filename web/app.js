@@ -1723,11 +1723,24 @@ function rightsText(share, users) {
   const parts = [];
   if (count("schreiben")) parts.push(count("schreiben") + " schreiben");
   if (count("lesen")) parts.push(count("lesen") + " lesen");
+  const grp = Object.keys(share.rechte).filter(k => k.startsWith("@")).length;
+  if (grp) parts.push(grp + (grp === 1 ? " Gruppe" : " Gruppen"));
   return parts.length ? "Admins, " + parts.join(", ") : "nur Admins";
 }
-function rightsDialog(share, users) {
+function rightsDialog(share, users, groups) {
   const normal = users.filter(u => u.rolle === "benutzer");
   const message = h("div", { class: "error", role: "alert" });
+  const groupRows = (groups || []).map(g => {
+    let saved = share.rechte["@" + g.name] || "";
+    const select = h("select", { class: "field", "aria-label": "Recht für Gruppe " + g.name }, Object.entries(RIGHT).map(([value, label]) => h("option", { value }, label)));
+    select.value = saved;
+    select.addEventListener("change", async () => {
+      message.className = "muted small"; message.textContent = "Wird gespeichert …";
+      try { await api("/api/gruppen/rechte", { freigabe: share.name, name: g.name, recht: select.value }); saved = select.value; message.textContent = "Gespeichert."; }
+      catch (error) { select.value = saved; message.className = "error"; message.textContent = error.message; }
+    });
+    return h("label", { class: "right" }, h("span", {}, "Gruppe ", h("b", {}, g.name), h("em", {}, " (" + g.mitglieder.length + ")")), select);
+  });
   const rows = normal.map(u => {
     let saved = share.rechte[u.name] || "";
     const select = h("select", { class: "field", "aria-label": "Recht für " + u.name }, Object.entries(RIGHT).map(([value, label]) => h("option", { value }, label)));
@@ -1743,7 +1756,7 @@ function rightsDialog(share, users) {
   dialog.append(h("div", { class: "form" }, h("h2", {}, "Wer darf auf „" + share.name + "“?"),
     h("p", { class: "muted small" }, "Administratoren haben immer Zugriff. Änderungen gelten sofort; offene Netzwerkverbindungen zu dieser Freigabe werden dabei getrennt."),
     share.nur_lesen ? h("div", { class: "banner" }, "Die Freigabe steht auf „nur lesen“. Normale Benutzer können deshalb nichts ändern.") : null,
-    rows.length ? rows : h("div", { class: "muted" }, "Es gibt noch keine normalen Benutzer. Lege sie auf der Seite „Benutzer“ an."),
+    groupRows, rows.length ? rows : h("div", { class: "muted" }, "Es gibt noch keine normalen Benutzer. Lege sie auf der Seite „Benutzer“ an."),
     message, h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => dialog.close() }, "Fertig"))));
   dialog.addEventListener("close", () => { dialog.remove(); route(); });
   document.body.append(dialog);
@@ -1760,7 +1773,7 @@ async function shares(token) {
   const change = async body => { try { await api("/api/shares/update", body); route(); } catch (error) { report(error); } };
   const rows = data.freigaben.map(f => h("tr", {}, h("td", {}, h("div", { class: "name" }, h("a", { href: dirLink(f.name) }, f.name))),
     h("td", { class: "optional" }, h("code", {}, "\\\\" + host + "\\" + f.name), h("br"), h("code", {}, "smb://" + host + "/" + encodeURIComponent(f.name))),
-    h("td", {}, h("button", { class: "btn", "aria-label": "Rechte für " + f.name, onclick: () => rightsDialog(f, accounts.benutzer) }, icon("user", 16), rightsText(f, accounts.benutzer))),
+    h("td", {}, h("button", { class: "btn", "aria-label": "Rechte für " + f.name, onclick: () => rightsDialog(f, accounts.benutzer, accounts.gruppen) }, icon("user", 16), rightsText(f, accounts.benutzer))),
     h("td", {}, toggle(f.name + " aktiv", f.aktiv, () => change({ name: f.name, aktiv: !f.aktiv }))),
     h("td", {}, toggle(f.name + " nur lesen", f.nur_lesen, () => change({ name: f.name, nur_lesen: !f.nur_lesen }))),
     h("td", {}, shareState(f, data)),
@@ -1785,6 +1798,8 @@ function netState(user, data) {
 const passwordFields = label => [{ key: "passwort", label: label || "Passwort (mindestens 8 Zeichen)", type: "password" },
   { key: "wieder", of: "passwort", label: "Passwort wiederholen", type: "password" }];
 const ownPassword = shown => ({ key: "bestaetigung", label: "Dein eigenes Passwort zur Bestätigung", type: "password", auto: "current-password", shown });
+const userState = { q: "", filter: "alle", sel: new Set() };
+const RIGHT_LABEL = { "": "Kein Zugriff", lesen: "Nur lesen", schreiben: "Lesen und schreiben" };
 async function usersPage(token) {
   const data = await api("/api/users");
   if (token !== view) return;
@@ -1792,36 +1807,164 @@ async function usersPage(token) {
   const add = () => askForm({ title: "Neuer Benutzer", confirm: "Anlegen", fields: [
     { key: "name", label: "Benutzername (Kleinbuchstaben und Ziffern)" }, ...passwordFields(),
     { key: "rolle", label: "Rolle", options: [["benutzer", "Benutzer – nur freigegebene Ordner"], ["admin", "Administrator – darf alles"]] },
+    { key: "aendern", label: "Passwort beim ersten Login ändern", options: [["0", "Nein, das Passwort bleibt"], ["1", "Ja, Benutzer wählt selbst ein neues"]], value: "1" },
     ownPassword(v => v.rolle === "admin")],
-    action: v => send("/api/users/add", { name: v.name.trim().toLowerCase(), passwort: v.passwort, rolle: v.rolle, bestaetigung: v.bestaetigung }) });
-  const rows = data.benutzer.map(u => {
-    const own = u.name === me.name, locked = own || u.haupt;
-    const setPassword = () => askForm({ title: "Neues Passwort für " + u.name, text: "Gilt für Weboberfläche und Netzwerk. Der Benutzer wird abgemeldet.", confirm: "Speichern",
-      fields: [...passwordFields("Neues Passwort"), ...(u.rolle === "admin" ? [ownPassword()] : [])],
-      action: v => send("/api/users/password", { name: u.name, passwort: v.passwort, bestaetigung: v.bestaetigung }) });
-    const setRole = () => {
-      const next = u.rolle === "admin" ? "benutzer" : "admin";
-      const body = { name: u.name, rolle: next };
-      if (next === "admin") askForm({ title: u.name + " zum Administrator machen?", text: "Administratoren sehen alle Dateien und dürfen alles ändern, auch Benutzer und Updates.", confirm: "Zum Administrator machen",
-        fields: [ownPassword()], action: v => send("/api/users/update", { ...body, bestaetigung: v.bestaetigung }) });
-      else ask({ title: u.name + " zum normalen Benutzer machen?", text: "Danach sieht " + u.name + " nur noch die Ordner, für die ein Recht vergeben ist.", confirm: "Ändern", action: () => send("/api/users/update", body) });
-    };
-    const remove = () => ask({ title: "Benutzer „" + u.name + "“ löschen?", text: "Das Konto und seine Rechte werden entfernt. Dateien bleiben erhalten.", confirm: "Konto löschen", danger: true, action: () => send("/api/users/remove", { name: u.name }) });
-    const flip = async () => { try { await send("/api/users/update", { name: u.name, aktiv: !u.aktiv }); } catch (error) { report(error); } };
-    return h("tr", {}, h("td", {}, h("div", { class: "name" }, h("div", { class: "sq c0" }, icon("user", 18)), h("span", {}, u.name, own ? h("span", { class: "muted small" }, " (du)") : null))),
-      h("td", {}, u.haupt ? "Hauptadministrator" : ROLE[u.rolle]),
-      h("td", {}, netState(u, data)),
-      h("td", {}, toggle(u.name + " aktiv", u.aktiv, flip, locked)),
-      h("td", {}, h("div", { class: "actions left" }, own ? h("a", { class: "btn", href: "#konto" }, "Eigenes Passwort") : u.haupt ? h("span", { class: "muted small" }, "ändert nur er selbst")
-        : [h("button", { class: "btn", "aria-label": "Passwort von " + u.name, onclick: setPassword }, "Passwort"), h("button", { class: "btn", "aria-label": "Rolle von " + u.name, onclick: setRole }, "Rolle"),
-          h("button", { class: "btn danger", "aria-label": u.name + " löschen", onclick: remove }, "Löschen")])));
-  });
+    action: v => send("/api/users/add", { name: v.name.trim().toLowerCase(), passwort: v.passwort, rolle: v.rolle, aendern: v.aendern === "1", bestaetigung: v.bestaetigung }) });
   const help = () => info("So funktionieren die Rechte", h("ul", { class: "limits" }, h("li", {}, "Administratoren sehen und ändern alles."),
-    h("li", {}, "Benutzer sehen nur Ordner, für die unter „Freigaben“ ein Recht vergeben ist: lesen oder schreiben."), h("li", {}, "Neue Benutzer haben zunächst keinen Zugriff.")));
+    h("li", {}, "Benutzer sehen nur Ordner, für die ein Recht vergeben ist: lesen oder schreiben."), h("li", {}, "Neue Benutzer haben zunächst keinen Zugriff."),
+    h("li", {}, "Mit einem Ablaufdatum wird ein Konto automatisch gesperrt, zum Beispiel für Gäste.")));
+  const state = u => u.abgelaufen ? ["abgelaufen", "bad"] : !u.aktiv ? ["gesperrt", "bad"] : [null, null];
+  const matches = u => {
+    const f = userState.filter, q = userState.q.trim().toLowerCase();
+    if (f === "admin" && u.rolle !== "admin" || f === "benutzer" && u.rolle !== "benutzer" || f === "gesperrt" && u.aktiv && !u.abgelaufen) return false;
+    return !q || u.name.includes(q) || (u.anzeige || "").toLowerCase().includes(q) || (u.notiz || "").toLowerCase().includes(q);
+  };
+  const counts = { alle: data.benutzer.length, admin: data.benutzer.filter(u => u.rolle === "admin").length, benutzer: data.benutzer.filter(u => u.rolle === "benutzer").length,
+    gesperrt: data.benutzer.filter(u => !u.aktiv || u.abgelaufen).length };
+  const listBox = h("div", { class: "ulist" }), bulk = h("div", { class: "ubulk", hidden: true }), chips = h("div", { class: "chips", role: "group", "aria-label": "Filter" });
+  const selectable = u => !u.haupt && u.name !== me.name;
+  const bulkRun = async (label, fn, danger) => {
+    const names = [...userState.sel];
+    ask({ title: label + " (" + names.length + ")?", text: names.join(", "), confirm: label, danger, action: async () => {
+      for (const n of names) { try { await fn(n); } catch (error) { report(error); break; } }
+      userState.sel = new Set(); route();
+    } });
+  };
+  const paint = () => {
+    userState.sel = new Set([...userState.sel].filter(n => data.benutzer.some(u => u.name === n)));
+    show(chips, [["alle", "Alle"], ["admin", "Administratoren"], ["benutzer", "Benutzer"], ["gesperrt", "Gesperrt"]].map(([k, l]) =>
+      h("button", { class: "btn s chip" + (userState.filter === k ? " on" : ""), "aria-pressed": String(userState.filter === k), onclick: () => { userState.filter = k; paint(); } }, l + " " + counts[k])));
+    const rows = data.benutzer.filter(matches);
+    show(listBox, rows.length ? rows.map(u => {
+      const [txt, cls] = state(u), own = u.name === me.name;
+      const box = selectable(u) ? h("input", { type: "checkbox", class: "ucheck", "aria-label": u.name + " auswählen", checked: userState.sel.has(u.name),
+        onclick: e => e.stopPropagation(), onchange: e => { e.target.checked ? userState.sel.add(u.name) : userState.sel.delete(u.name); paint(); } }) : h("span", { class: "ucheck" });
+      return h("div", { class: "urow" + (u.aktiv && !u.abgelaufen ? "" : " off"), role: "button", tabindex: "0", onclick: () => userDetail(u.name), onkeydown: e => { if (e.key === "Enter") userDetail(u.name); } },
+        box, h("div", { class: "uav " + (u.rolle === "admin" ? "adm" : "") }, (u.anzeige || u.name).slice(0, 1).toUpperCase()),
+        h("div", { class: "umain" }, h("b", {}, u.anzeige || u.name, own ? h("span", { class: "muted small" }, " (du)") : null),
+          h("span", { class: "muted small" }, u.anzeige ? u.name + " · " : "", u.haupt ? "Hauptadministrator" : ROLE[u.rolle], u.gruppen && u.gruppen.length ? " · " + u.gruppen.join(", ") : "")),
+        h("div", { class: "ustat muted small" }, txt ? h("span", { class: "pill " + cls }, txt) : null, u.aendern ? h("span", { class: "pill warn" }, "Passwort offen") : null,
+          u.ablauf && !u.abgelaufen ? h("span", { class: "pill warn" }, "bis " + new Date(u.ablauf + "T12:00").toLocaleDateString("de-DE")) : null,
+          h("span", {}, u.zuletzt ? "zuletzt " + when(u.zuletzt) : "noch nie angemeldet")),
+        h("span", { class: "ugo", "aria-hidden": "true" }, "›"));
+    }) : h("div", { class: "empty" }, "Keine passenden Benutzer."));
+    bulk.hidden = !userState.sel.size;
+    show(bulk, h("b", {}, userState.sel.size + " gewählt"), h("span", { class: "grow" }),
+      h("button", { class: "btn", onclick: () => bulkRun("Sperren", n => api("/api/users/update", { name: n, aktiv: false })) }, "Sperren"),
+      h("button", { class: "btn", onclick: () => bulkRun("Aktivieren", n => api("/api/users/update", { name: n, aktiv: true })) }, "Aktivieren"),
+      h("button", { class: "btn", onclick: () => bulkRun("Abmelden", n => api("/api/users/abmelden", { name: n })) }, "Abmelden"),
+      h("button", { class: "btn danger", onclick: () => bulkRun("Löschen", n => api("/api/users/remove", { name: n }), true) }, icon("trash", 16), "Löschen"),
+      h("button", { class: "btn", onclick: () => { userState.sel = new Set(); paint(); } }, "Abwählen"));
+  };
+  const search = h("input", { type: "search", class: "field", placeholder: "Benutzer suchen", "aria-label": "Benutzer suchen", value: userState.q });
+  search.addEventListener("input", () => { userState.q = search.value; paint(); });
+  const userDetail = async name => {
+    const dialog = h("dialog", { class: "wide udlg", "aria-label": "Benutzer " + name });
+    const box = h("div", { class: "form" }, h("div", { class: "muted" }, "Lädt …"));
+    dialog.append(box);
+    dialog.addEventListener("close", () => { dialog.remove(); route(); });
+    document.body.append(dialog); dialog.showModal();
+    const act = async (path, body) => { try { await api(path, body); await render(); } catch (error) { report(error); } };
+    const render = async () => {
+      let d, all;
+      try { [d, all] = await Promise.all([api("/api/users/detail?name=" + encodeURIComponent(name)), api("/api/users")]); } catch (error) { dialog.close(); report(error); return; }
+      const own = name === me.name, locked = own || d.haupt, admin = d.rolle === "admin";
+      const [txt, cls] = state(d);
+      const anzeige = h("input", { class: "field", value: d.anzeige, maxlength: 60, placeholder: d.name, "aria-label": "Anzeigename", disabled: d.haupt });
+      const notiz = h("textarea", { class: "field", rows: 2, maxlength: 300, placeholder: "z. B. Familie, Gast, Büro", "aria-label": "Notiz", disabled: d.haupt }, d.notiz);
+      const ablauf = h("input", { class: "field", type: "date", value: d.ablauf, "aria-label": "Konto läuft ab am", disabled: d.haupt || admin && false });
+      const msg = h("div", { class: "error", role: "alert" });
+      const saveProfile = async () => { msg.textContent = ""; try { await api("/api/users/profil", { name, anzeige: anzeige.value, notiz: notiz.value, ablauf: ablauf.value }); toast("Gespeichert."); await render(); } catch (error) { msg.textContent = error.message; } };
+      const setPassword = () => askForm({ title: "Neues Passwort für " + name, text: "Gilt für Weboberfläche und Netzwerk. Der Benutzer wird abgemeldet.", confirm: "Speichern",
+        fields: [...passwordFields("Neues Passwort"), { key: "aendern", label: "Beim nächsten Login ändern lassen", options: [["1", "Ja, Benutzer wählt selbst ein neues"], ["0", "Nein, das Passwort bleibt"]] }, ...(admin ? [ownPassword()] : [])],
+        action: async v => { await api("/api/users/password", { name, passwort: v.passwort, aendern: v.aendern === "1", bestaetigung: v.bestaetigung }); await render(); } });
+      const setRole = () => {
+        const next = admin ? "benutzer" : "admin";
+        if (next === "admin") askForm({ title: name + " zum Administrator machen?", text: "Administratoren sehen alle Dateien und dürfen alles ändern, auch Benutzer und Updates.", confirm: "Zum Administrator machen",
+          fields: [ownPassword()], action: async v => { await api("/api/users/update", { name, rolle: next, bestaetigung: v.bestaetigung }); await render(); } });
+        else ask({ title: name + " zum normalen Benutzer machen?", text: "Danach sieht " + name + " nur noch die Ordner, für die ein Recht vergeben ist.", confirm: "Ändern", action: async () => { await api("/api/users/update", { name, rolle: next }); await render(); } });
+      };
+      const remove = () => ask({ title: "Benutzer „" + name + "“ löschen?", text: "Das Konto und seine Rechte werden entfernt. Dateien bleiben erhalten.", confirm: "Konto löschen", danger: true,
+        action: async () => { await api("/api/users/remove", { name }); dialog.close(); } });
+      const rightsBox = admin ? h("p", { class: "muted small" }, "Administratoren dürfen alle Ordner lesen und ändern.")
+        : h("div", { class: "urights" }, d.rechte.length ? d.rechte.map(r => h("label", { class: "urr" }, h("span", {}, r.name, r.aktiv ? null : h("span", { class: "muted small" }, " (aus)")),
+          (() => { const sel = h("select", { class: "field", "aria-label": "Recht an " + r.name }, ["", "lesen", "schreiben"].map(v => h("option", { value: v }, RIGHT_LABEL[v]))); sel.value = r.recht;
+            sel.addEventListener("change", () => act("/api/shares/rights", { freigabe: r.name, benutzer: name, recht: sel.value })); return h("div", {}, sel, r.gesamt !== r.recht ? h("div", { class: "muted small" }, "Über Gruppe: " + RIGHT_LABEL[r.gesamt]) : null); })())) : h("p", { class: "muted small" }, "Es gibt noch keine Freigaben."));
+      const others = all.benutzer.filter(u => u.rolle === "benutzer" && u.name !== name);
+      const copy = !admin && others.length ? (() => { const sel = h("select", { class: "field", "aria-label": "Rechte kopieren von" }, h("option", { value: "" }, "Rechte kopieren von …"), others.map(u => h("option", { value: u.name }, u.anzeige || u.name)));
+        sel.addEventListener("change", () => { if (sel.value) ask({ title: "Rechte von " + sel.value + " übernehmen?", text: "Die bisherigen Rechte von " + name + " werden ersetzt.", confirm: "Übernehmen", action: async () => { await api("/api/users/rechte-kopieren", { name, von: sel.value }); await render(); } }); sel.value = ""; });
+        return sel; })() : null;
+      const groupBox = h("div", { class: "ugroups" }, d.alle_gruppen.length ? d.alle_gruppen.map(g => h("label", { class: "check" },
+        h("input", { type: "checkbox", checked: d.gruppen.includes(g), onchange: e => act("/api/users/gruppen", { name, gruppen: e.target.checked ? [...d.gruppen, g] : d.gruppen.filter(x => x !== g) }) }), g))
+        : h("p", { class: "muted small" }, "Es gibt noch keine Gruppen. Lege sie oben auf der Seite an."));
+      const quota = h("input", { class: "field", type: "number", min: "0", max: "1000000", step: "1", value: String(d.kontingent_gb || 0), "aria-label": "Kontingent in GB" });
+      const quotaBytes = (d.kontingent_gb || 0) * 1e9, used = d.belegt || 0, pct = quotaBytes ? Math.min(100, Math.round(used * 100 / quotaBytes)) : 0;
+      const quotaBox = h("div", { class: "uquota" }, h("div", { class: "muted small" }, "Belegt: " + size(used) + (quotaBytes ? " von " + size(quotaBytes) + " (" + pct + " %)" : " (kein Kontingent)")),
+        quotaBytes ? h("div", { class: "bar" + (pct >= 90 ? " bad" : "") }, (() => { const f = h("span", {}); f.style.width = pct + "%"; return f; })()) : null,
+        h("div", { class: "actions left" }, h("label", { class: "label" }, h("span", {}, "Kontingent in GB (0 = unbegrenzt)"), quota),
+          h("button", { class: "btn", onclick: () => act("/api/users/kontingent", { name, gb: Math.round(Number(quota.value) || 0) }) }, "Kontingent speichern")),
+        h("p", { class: "muted small" }, "Gilt für Uploads in der Weboberfläche und per WebDAV. Dateien, die über Windows oder Mac (SMB) angelegt werden, zählen mit, werden dort aber nicht abgewiesen."));
+      const events = d.ereignisse.length ? h("div", { class: "uev" }, d.ereignisse.map(e => h("div", {}, h("span", { class: "muted small" }, when(e.t)), " ", e.text))) : h("p", { class: "muted small" }, "Noch keine Einträge.");
+      show(box, h("div", { class: "udh" }, h("div", { class: "uav big " + (admin ? "adm" : "") }, (d.anzeige || name).slice(0, 1).toUpperCase()),
+          h("div", {}, h("h2", {}, d.anzeige || name), h("div", { class: "muted small" }, d.anzeige ? name + " · " : "", d.haupt ? "Hauptadministrator" : ROLE[d.rolle], d.erstellt ? " · angelegt " + new Date(d.erstellt * 1000).toLocaleDateString("de-DE") : "")),
+          h("span", { class: "grow" }), d.aendern ? h("span", { class: "pill warn" }, "Passwort offen") : null, txt ? h("span", { class: "pill " + cls }, txt) : h("span", { class: "pill ok" }, "aktiv")),
+        h("div", { class: "muted small" }, d.zuletzt ? "Zuletzt angemeldet: " + when(d.zuletzt) : "Noch nie angemeldet."),
+        d.haupt ? h("p", { class: "muted small" }, "Den Hauptadministrator ändert nur er selbst.") : [
+          h("h3", {}, "Profil"), h("label", { class: "label" }, h("span", {}, "Anzeigename"), anzeige), h("label", { class: "label" }, h("span", {}, "Notiz"), notiz),
+          h("label", { class: "label" }, h("span", {}, "Konto läuft ab am (leer = nie)"), ablauf), msg, h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: saveProfile }, "Profil speichern")),
+          h("h3", {}, "Gruppen"), groupBox,
+          h("h3", {}, "Zugriff auf Ordner"), rightsBox, copy,
+          h("h3", {}, "Speicher"), quotaBox,
+          h("h3", {}, "Konto"), locked ? h("p", { class: "muted small" }, own ? "Dein eigenes Konto änderst du unter „Mein Konto“." : "") : h("div", { class: "actions left uacts" },
+            h("button", { class: "btn", onclick: setPassword }, "Passwort setzen"), h("button", { class: "btn", onclick: setRole }, admin ? "Zum Benutzer machen" : "Zum Administrator machen"),
+            h("button", { class: "btn", onclick: () => act("/api/users/update", { name, aktiv: !d.aktiv }) }, d.aktiv ? "Sperren" : "Entsperren"),
+            h("button", { class: "btn", onclick: () => act("/api/users/aendern", { name, aendern: !d.aendern }) }, d.aendern ? "Passwortwechsel zurücknehmen" : "Passwortwechsel verlangen"),
+            h("button", { class: "btn", onclick: () => ask({ title: name + " überall abmelden?", text: "Alle Sitzungen enden. Das Passwort bleibt.", confirm: "Abmelden", action: () => act("/api/users/abmelden", { name }) }) }, "Überall abmelden"),
+            h("button", { class: "btn danger", onclick: remove }, icon("trash", 16), "Löschen"))],
+        h("h3", {}, "Letzte Aktivität"), events,
+        h("div", { class: "actions" }, h("button", { class: "btn primary", onclick: () => dialog.close() }, "Schließen")));
+    };
+    await render();
+  };
+
+  const addGroup = () => askForm({ title: "Neue Gruppe", text: "Mit Gruppen vergibst du Rechte für mehrere Benutzer auf einmal, zum Beispiel „familie“ oder „buero“.", confirm: "Anlegen",
+    fields: [{ key: "name", label: "Gruppenname (Kleinbuchstaben und Ziffern)" }, { key: "info", label: "Beschreibung (freiwillig)", max: 120, optional: true }],
+    action: v => send("/api/gruppen/add", { name: v.name.trim().toLowerCase(), info: v.info }) });
+  const groupDetail = async g => {
+    const dialog = h("dialog", { class: "wide udlg", "aria-label": "Gruppe " + g.name });
+    const box = h("div", { class: "form" }, h("div", { class: "muted" }, "Lädt …"));
+    dialog.append(box); dialog.addEventListener("close", () => { dialog.remove(); route(); });
+    document.body.append(dialog); dialog.showModal();
+    const render = async () => {
+      let a, sh;
+      try { [a, sh] = await Promise.all([api("/api/users"), api("/api/shares")]); } catch (error) { dialog.close(); report(error); return; }
+      const grp = a.gruppen.find(x => x.name === g.name);
+      if (!grp) { dialog.close(); return; }
+      const members = a.benutzer.filter(u => u.rolle === "benutzer");
+      const memberRows = members.length ? members.map(u => h("label", { class: "check" }, h("input", { type: "checkbox", checked: u.gruppen.includes(g.name), onchange: async e => {
+        try { await api("/api/users/gruppen", { name: u.name, gruppen: e.target.checked ? [...u.gruppen, g.name] : u.gruppen.filter(x => x !== g.name) }); await render(); } catch (error) { report(error); render(); } } }), u.anzeige || u.name))
+        : h("p", { class: "muted small" }, "Es gibt noch keine normalen Benutzer.");
+      const rightRows = sh.freigaben.map(f => { const sel = h("select", { class: "field", "aria-label": "Recht an " + f.name }, ["", "lesen", "schreiben"].map(v => h("option", { value: v }, RIGHT_LABEL[v])));
+        sel.value = f.rechte["@" + g.name] || "";
+        sel.addEventListener("change", async () => { try { await api("/api/gruppen/rechte", { freigabe: f.name, name: g.name, recht: sel.value }); toast("Gespeichert."); } catch (error) { report(error); render(); } });
+        return h("label", { class: "urr" }, h("span", {}, f.name), sel); });
+      show(box, h("h2", {}, "Gruppe „" + g.name + "“"), grp.info ? h("p", { class: "muted" }, grp.info) : null,
+        h("h3", {}, "Mitglieder"), h("div", { class: "ugroups" }, memberRows),
+        h("h3", {}, "Zugriff auf Ordner"), h("div", { class: "urights" }, rightRows.length ? rightRows : h("p", { class: "muted small" }, "Es gibt noch keine Freigaben.")),
+        h("p", { class: "muted small" }, "Ein Benutzer bekommt das höchste Recht aus seinem eigenen Eintrag und allen seinen Gruppen."),
+        h("div", { class: "actions" }, h("button", { class: "btn danger", onclick: () => ask({ title: "Gruppe „" + g.name + "“ löschen?", text: "Die Mitglieder bleiben, verlieren aber die Rechte dieser Gruppe.", confirm: "Gruppe löschen", danger: true,
+          action: async () => { await api("/api/gruppen/remove", { name: g.name }); dialog.close(); } }) }, icon("trash", 16), "Löschen"), h("button", { class: "btn primary", onclick: () => dialog.close() }, "Schließen")));
+    };
+    await render();
+  };
+  const groupCard = h("section", { class: "card pane ugrp" }, h("div", { class: "cardhead" }, h("h2", {}, "Gruppen"), h("button", { class: "btn", onclick: addGroup }, icon("plus", 16), "Neue Gruppe")),
+    data.gruppen.length ? h("div", { class: "chips" }, data.gruppen.map(g => h("button", { class: "btn s chip", onclick: () => groupDetail(g), title: g.info || "" }, g.name + " · " + g.mitglieder.length)))
+      : h("p", { class: "muted small" }, "Noch keine Gruppen. Mit Gruppen vergibst du Rechte für mehrere Benutzer auf einmal."));
   show(main, h("div", { class: "cardhead" }, h("h1", {}, "Benutzer"), h("div", { class: "actions" }, h("button", { class: "btn", onclick: help }, "Rechte erklärt"),
-      h("a", { class: "btn", href: "#freigaben" }, "Rechte vergeben"), h("button", { class: "btn primary", onclick: add }, icon("plus"), "Neuer Benutzer"))),
+      h("a", { class: "btn", href: "#freigaben" }, "Rechte nach Ordner"), h("button", { class: "btn primary", onclick: add }, icon("plus"), "Neuer Benutzer"))),
     data.fehler ? h("div", { class: "banner bad" }, data.fehler) : null,
-    h("section", { class: "card pane" }, h("div", { class: "scroll" }, h("table", { class: "nowrap" }, h("tr", {}, ["Name", "Rolle", "Netzwerkzugang", "Aktiv", ""].map(t => h("th", {}, t))), rows))));
+    groupCard, h("div", { class: "utools" }, search, chips), bulk, h("section", { class: "card pane" }, listBox));
+  paint();
   reloadUntilApplied(token, data);
 }
 
@@ -2140,7 +2283,7 @@ function editShare(f, users, time, all) {
       const ok = await send("/api/zeitreise/einstellungen", { freigaben: [...next], aktiv: next.size > 0 });
       if (ok) { on.clear(); next.forEach(n => on.add(n)); }
       return ok; })) : null,
-    h("div", { class: "kv" }, h("span", {}, "Wer darf zugreifen?"), h("button", { class: "btn", onclick: () => { dialog.close(); rightsDialog(f, users); } }, rightsText(f, users)))
+    h("div", { class: "kv" }, h("span", {}, "Wer darf zugreifen?"), h("button", { class: "btn", onclick: () => { dialog.close(); api("/api/users").then(a => rightsDialog(f, a.benutzer, a.gruppen)).catch(report); } }, rightsText(f, users)))
   ];
   dialog.append(h("div", { class: "form" }, h("h2", {}, "Freigabe „" + f.name + "“"), rows, message,
     h("div", { class: "actions" }, h("button", { class: "btn danger", onclick: () => { dialog.close(); ask({ title: "Freigabe „" + f.name + "“ entfernen?", text: "Der Ordner und alle Dateien bleiben erhalten. Er ist dann nur nicht mehr im Netzwerk sichtbar, und die Rechte dafür werden vergessen.", confirm: "Entfernen", danger: true, action: async () => { await api("/api/shares/remove", { name: f.name }); route(); } }); } }, "Freigabe entfernen"),
@@ -2550,12 +2693,33 @@ async function route() {
     show(main, h("div", { class: "banner bad" }, error.message), h("a", { href: "#uebersicht" }, "Zur Übersicht"));
   }
 }
+function forcePassword() {
+  const message = h("div", { class: "error", role: "alert" });
+  const old = h("input", { class: "field", type: "password", autocomplete: "current-password", "aria-label": "Bisheriges Passwort", required: true });
+  const one = h("input", { class: "field", type: "password", autocomplete: "new-password", "aria-label": "Neues Passwort", required: true });
+  const two = h("input", { class: "field", type: "password", autocomplete: "new-password", "aria-label": "Neues Passwort wiederholen", required: true });
+  const ok = h("button", { class: "btn primary", type: "submit" }, "Passwort ändern");
+  const dialog = h("dialog", { "aria-label": "Neues Passwort wählen" });
+  dialog.append(h("form", { onsubmit: async event => {
+    event.preventDefault(); message.textContent = "";
+    if (one.value !== two.value) { message.textContent = "Die beiden Passwörter stimmen nicht überein."; return; }
+    ok.disabled = true;
+    try { await api("/api/password", { alt: old.value, neu: one.value }); try { sessionStorage.setItem("basalt-passwort", "1"); } catch { /* ohne Hinweis */ } showLogin(); }
+    catch (error) { message.textContent = error.message; ok.disabled = false; }
+  } }, h("h2", {}, "Bitte neues Passwort wählen"), h("p", { class: "muted" }, "Ein Administrator hat verlangt, dass du das Passwort jetzt selbst festlegst. Danach meldest du dich neu an."),
+    h("label", { class: "label" }, h("span", {}, "Bisheriges Passwort"), old), h("label", { class: "label" }, h("span", {}, "Neues Passwort (mindestens 8 Zeichen)"), one),
+    h("label", { class: "label" }, h("span", {}, "Neues Passwort wiederholen"), two), message,
+    h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => api("/api/logout", {}).catch(() => {}).then(showLogin) }, "Abmelden"), ok)));
+  dialog.addEventListener("cancel", e => e.preventDefault());
+  document.body.append(dialog); dialog.showModal(); old.focus();
+}
 async function start() {
   try {
     const session = await api("/api/session");
     hostname = session.hostname;
     httpsActive = session.https === true;
     if (!session.angemeldet) return showLogin();
+    if (session.passwort_aendern) { app.textContent = ""; return forcePassword(); }
     me = { name: session.benutzer, rolle: session.rolle };
     if (!embedded && !phone) return desktopStart(session);
     buildShell();

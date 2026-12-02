@@ -10,6 +10,7 @@ import stat
 import subprocess
 
 from . import accounts, nfs, shares, sftp
+from . import users as users_mod
 from .files import MARKER, NET_TRASH
 
 TEMPLATE = """[{name}]
@@ -71,7 +72,7 @@ def avahi_xml(names):
 def access_lists(share, users):
     """(darf verbinden, darf schreiben). Administratoren immer beides."""
     admins = ["basalt"] + [u["name"] for u in users if u["aktiv"] and u["rolle"] == "admin"]
-    rights = {u["name"]: share["rechte"].get(u["name"]) for u in users if u["aktiv"] and u["rolle"] != "admin"}
+    rights = {u["name"]: users_mod.Users.effective(share["rechte"], u) or None for u in users if u["aktiv"] and u["rolle"] != "admin"}
     writers = admins + [n for n, r in rights.items() if r == "schreiben"]
     return writers + [n for n, r in rights.items() if r == "lesen"], writers
 
