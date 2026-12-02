@@ -564,3 +564,6 @@ html.mobile .dash > .card, html.mobile main > * { min-width: 0; max-width: 100%;
 html.mobile .dash > .span2 { grid-column: auto; }
 html.mobile #app { width: 100%; max-width: 100vw; overflow-x: hidden; }
 html.mobile .dashbar > .grow { flex: 1 1 100%; } html.mobile .dashbar .btn { flex: 1 1 auto; }
+
+/* Touch-Geräte: Eingabefelder mindestens 16 px, sonst zoomt iOS beim Antippen die ganze Seite heran und lässt sie vergrößert (0.43.2) */
+@media (hover: none) and (pointer: coarse) { input, select, textarea, .field, .search input, .msearch input { font-size: max(1rem, 16px); } }

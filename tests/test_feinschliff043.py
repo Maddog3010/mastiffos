@@ -73,3 +73,8 @@ class PhoneWidth(unittest.TestCase):
         css = read("app.css")
         self.assertIn("@media (min-width: 700px) { .dash.custom > .span2 { grid-column: span 2; } }", css)
         self.assertIn("html.mobile .dash { grid-template-columns: minmax(0, 1fr); }", css)
+
+
+class TouchInputs(unittest.TestCase):
+    def test_inputs_never_below_16px_on_touch(self):
+        self.assertIn("@media (hover: none) and (pointer: coarse) { input, select, textarea, .field, .search input, .msearch input { font-size: max(1rem, 16px); } }", read("app.css"))
