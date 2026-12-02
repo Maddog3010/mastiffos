@@ -43,6 +43,7 @@ from .zusatz import Zusatz
 from .shares import Shares
 from .update import Updates
 from .online import Search
+from . import users
 from .users import ADMIN, MAIN, USER, Users
 from .zeitreise import Zeitreise
 
@@ -199,6 +200,7 @@ class App:
         self.auth = Auth(os.path.join(cfg["state_dir"], "auth.json"), self.users)
         self.shares = Shares(self.store, cfg["state_dir"], cfg["status_dir"], self.users.rev)
         self.users.changed = self.shares.request_apply
+        self.store.user_limit = lambda name: self.users.quota_bytes(name)
         self.store.limit_of = lambda name: next((s.get("grenze_gb", 0) for s in self.shares.load()["freigaben"] if s["name"] == name), 0) * 10 ** 9
         self.hostname = socket.gethostname()
         self.events = Events(os.path.join(cfg["state_dir"], "ereignisse.log"))
@@ -431,7 +433,7 @@ class App:
         rows = self.users.listing()
         for row in rows:
             row["netz"] = "ok" if row["haupt"] else shares["konten"].get(row["name"])
-        return {"benutzer": rows, "freigaben": shares["freigaben"], "uebernommen": shares["uebernommen"],
+        return {"benutzer": rows, "gruppen": self.users.groups(), "freigaben": shares["freigaben"], "uebernommen": shares["uebernommen"],
                 "fehler": shares["fehler"]}
 
     def account_detail(self, name):
@@ -440,10 +442,13 @@ class App:
             raise FileError("Benutzer nicht gefunden.", 404)
         shares = self.shares.overview()["freigaben"]
         rights = [{"name": s["name"], "aktiv": s["aktiv"],
-                   "recht": "schreiben" if user["rolle"] == "admin" else s["rechte"].get(name, "")} for s in shares]
+                   "recht": "schreiben" if user["rolle"] == "admin" else s["rechte"].get(name, ""),
+                   "gesamt": "schreiben" if user["rolle"] == "admin" else Users.effective(s["rechte"], user)} for s in shares]
         events = [e for e in self.events.recent(None, 1000) if e.get("von") == name][:15]
         return {"name": name, "rolle": user["rolle"], "aktiv": user["aktiv"], "haupt": name == MAIN,
-                "abgelaufen": self.users.expired(name), **self.users.profile(name), "rechte": rights, "ereignisse": events}
+                "abgelaufen": self.users.expired(name), **self.users.profile(name), "rechte": rights, "ereignisse": events,
+                "gruppen": user.get("gruppen", []), "alle_gruppen": [g["name"] for g in self.users.groups()], "aendern": user.get("aendern") is True,
+                "belegt": self.store.user_bytes(name) if self.store.available() else 0}
 
     def status(self):
         ready = self.store.available()
@@ -689,6 +694,7 @@ class Handler(BaseHTTPRequestHandler):
             user = self.app.auth.check(self.token())
             self.json({"angemeldet": bool(user), "hostname": self.app.hostname, "version": config.VERSION,
                        "benutzer": user["name"] if user else None, "rolle": user["rolle"] if user else None,
+                       "passwort_aendern": bool(user and user.get("aendern")),
                        "verschluesselt": self.secure, "https": self.app.encrypted,
                        "https_port": self.app.cfg["https_port"]})
         elif path.startswith("/api/app/"):
@@ -717,6 +723,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _access(self):
         user = self.app.auth.check(self.token())
+        self.app.store.actor.name = user["name"] if user else None
         return Access(user, self.app.shares.load()["freigaben"]) if user else None
 
     def _get_api(self, path, query):
@@ -724,6 +731,8 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         if not access:
             self.fail("Bitte anmelden.", 401)
+        elif access.must_change:
+            self.fail("Bitte zuerst ein neues Passwort wählen.", 403)
         elif not access.admin and path not in USER_GET:
             self.fail("Das darf nur ein Administrator.", 403)
         elif path == "/api/home":
@@ -965,6 +974,8 @@ class Handler(BaseHTTPRequestHandler):
         access = self._access()
         if not access:
             raise FileError("Bitte anmelden.", 401)
+        if access.must_change and path not in ("/api/password", "/api/logout"):
+            raise FileError("Bitte zuerst ein neues Passwort wählen.", 403)
         if not access.admin and path not in USER_POST:
             raise FileError("Das darf nur ein Administrator.", 403)
         if path == "/api/upload":
@@ -1026,6 +1037,23 @@ class Handler(BaseHTTPRequestHandler):
             app.users.set_password(access.name, self._text(data, "neu"))
             self.audit("%s hat das eigene Passwort geändert" % access.name, user=access.name)
             self.json({"ok": True}, extra=[("Set-Cookie", self._cookie())])
+            return
+        if path in ("/api/gruppen/add", "/api/gruppen/remove", "/api/gruppen/rechte"):
+            group = self._text(data, "name")
+            if path == "/api/gruppen/add":
+                app.users.add_group(group, data.get("info", ""))
+                self.audit("Gruppe „%s“ angelegt" % group, user=access.name)
+            elif path == "/api/gruppen/remove":
+                app.users.remove_group(group)
+                app.shares.forget_user(users.PREFIX + group)
+                self.audit("Gruppe „%s“ gelöscht" % group, user=access.name)
+            else:
+                if group not in [g["name"] for g in app.users.groups()]:
+                    raise FileError("Gruppe nicht gefunden.", 404)
+                app.shares.set_right(self._text(data, "freigabe"), users.PREFIX + group, self._text(data, "recht"))
+                self.audit("Recht der Gruppe „%s“ an „%s“: %s" % (group, self._text(data, "freigabe"),
+                           {"lesen": "nur lesen", "schreiben": "lesen und schreiben"}.get(data.get("recht"), "kein Zugriff")), user=access.name)
+            self.json({"ok": True})
             return
         if path.startswith("/api/users/"):
             self._change_user(access, path, data)
@@ -1486,7 +1514,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._confirm(access, self._text(data, "bestaetigung"))
             if target is None:
                 app.shares.forget_user(name)           # alte Rechte nicht weitergeben
-            app.users.add(name, self._text(data, "passwort"), role)
+            app.users.add(name, self._text(data, "passwort"), role, data.get("aendern") is True)
             self.audit("Benutzer „%s“ angelegt (%s)" % (name, ROLE_TEXT.get(role, role)), user=access.name)
             return
         if name == access.name:
@@ -1508,11 +1536,22 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/users/password":
             if target["rolle"] == ADMIN:
                 self._confirm(access, self._text(data, "bestaetigung"))
-            app.users.set_password(name, self._text(data, "passwort"))
-            self.audit("Passwort von „%s“ neu gesetzt" % name, user=access.name)
+            app.users.set_password(name, self._text(data, "passwort"), data.get("aendern") is True)
+            self.audit("Passwort von „%s“ neu gesetzt%s" % (name, ", muss beim nächsten Login geändert werden" if data.get("aendern") is True else ""), user=access.name)
         elif path == "/api/users/profil":
             app.users.set_profile(name, data.get("anzeige"), data.get("notiz"), data.get("ablauf"))
             self.audit("Profil von „%s“ geändert%s" % (name, ", Ablauf: " + data["ablauf"] if data.get("ablauf") else ""), user=access.name)
+        elif path == "/api/users/gruppen":
+            app.users.set_groups(name, data.get("gruppen"))
+            self.audit("Gruppen von „%s“: %s" % (name, ", ".join(data["gruppen"]) or "keine"), user=access.name)
+        elif path == "/api/users/kontingent":
+            app.users.set_quota(name, data.get("gb"))
+            self.audit("Kontingent von „%s“: %s" % (name, "%d GB" % data["gb"] if data["gb"] else "unbegrenzt"), user=access.name)
+        elif path == "/api/users/aendern":
+            if not isinstance(data.get("aendern"), bool):
+                raise FileError("Ungültige Anfrage.")
+            app.users.set_must_change(name, data["aendern"])
+            self.audit("Passwortwechsel für „%s“ %s" % (name, "verlangt" if data["aendern"] else "nicht mehr verlangt"), user=access.name)
         elif path == "/api/users/abmelden":
             app.users.update(name)
             self.audit("Benutzer „%s“ überall abgemeldet" % name, user=access.name)

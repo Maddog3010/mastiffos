@@ -103,7 +103,7 @@ class Auth:
         user = self.users.get(entry[1])
         if not user or not user["aktiv"] or user["stand"] != entry[2]:
             return None
-        return {"name": user["name"], "rolle": user["rolle"]}
+        return {"name": user["name"], "rolle": user["rolle"], "gruppen": user.get("gruppen", []), "aendern": user.get("aendern") is True}
 
     def logout(self, token):
         with self._lock:

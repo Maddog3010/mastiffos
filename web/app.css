@@ -654,3 +654,6 @@ html[data-stil="sw"] .seg > button.btn { border-radius: 0; }
   .urow { grid-template-columns: 1.5rem 2.5rem minmax(0, 1fr) 1rem; } .urow .ustat { grid-column: 3 / 4; flex-direction: row; justify-content: flex-start; flex-wrap: wrap; text-align: left; }
   .urr { grid-template-columns: 1fr; } .utools .field { width: 100%; }
 }
+.ugroups { display: flex; gap: var(--s2) var(--s4); flex-wrap: wrap; } .uquota .bar span { display: block; height: 100%; background: var(--fill); } .uquota .bar.bad span { background: var(--bad); } .uquota .bar { display: block; }
+.ugrp .cardhead h2 { margin: 0; font-size: var(--fs-md, 1rem); }
+.uquota .actions { align-items: flex-end; } .uquota .actions .label { flex: 0 1 14rem; }

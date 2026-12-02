@@ -89,7 +89,7 @@ class UserTests(unittest.TestCase):
         self.users.add("anna", PW, "benutzer")
         service = auth.Auth(self.users.main_file, self.users)
         token = service.login("a", PW, "anna")
-        self.assertEqual(service.check(token), {"name": "anna", "rolle": "benutzer"})
+        self.assertEqual(service.check(token), {"name": "anna", "rolle": "benutzer", "gruppen": [], "aendern": False})
         self.assertIsNone(service.login("a", PW, "basalt"))
         self.assertIsNone(service.login("a", PASSWORD, "anna"))
         admin = service.login("a", PASSWORD)
@@ -421,6 +421,51 @@ class PermissionTests(unittest.TestCase):
         self.get("/api/users/detail?name=anna", 403)
         self.post("/api/users/profil", {"name": "anna"}, 403)
 
+    def test_gruppen_kontingent_passwortwechsel_047(self):
+        self.cookie = self.admin
+        self.post("/api/gruppen/add", {"name": "familie", "info": "Alle"})
+        self.post("/api/gruppen/add", {"name": "familie"}, 409)
+        self.post("/api/gruppen/add", {"name": "X!"}, 400)
+        self.post("/api/users/add", {"name": "ben", "passwort": PW, "rolle": "benutzer", "aendern": True})
+        self.post("/api/users/gruppen", {"name": "ben", "gruppen": ["nix"]}, 404)
+        self.post("/api/users/gruppen", {"name": "ben", "gruppen": ["familie"]})
+        self.post("/api/gruppen/rechte", {"freigabe": "Privat", "name": "familie", "recht": "lesen"})
+        self.post("/api/gruppen/rechte", {"freigabe": "Privat", "name": "nix", "recht": "lesen"}, 404)
+        self.assertEqual(self.get("/api/users")["gruppen"][0]["mitglieder"], ["ben"])
+        d = self.get("/api/users/detail?name=ben")
+        self.assertEqual([(r["name"], r["recht"], r["gesamt"]) for r in d["rechte"] if r["name"] == "Privat"], [("Privat", "", "lesen")])
+        # Passwortwechsel verlangt: alles gesperrt außer Passwort
+        self.signin("ben", PW)
+        self.assertTrue(self.get("/api/session")["passwort_aendern"])
+        self.get("/api/home", 403)
+        self.post("/api/upload?pfad=Privat&name=x.txt", {}, 403)
+        self.post("/api/password", {"alt": PW, "neu": "ganz-neues-passwort"})
+        self.signin("ben", "ganz-neues-passwort")
+        self.assertFalse(self.get("/api/session")["passwort_aendern"])
+        self.assertEqual(self.get("/api/home")["freigaben"], [{"name": "Privat", "recht": "lesen"}])   # Recht über die Gruppe
+        self.get("/api/files?pfad=Privat")
+        self.call("POST", "/api/upload?pfad=Privat&name=n.txt", raw=b"x")  # nur lesen
+        # Gruppe löschen entzieht das Recht
+        self.cookie = self.admin
+        self.post("/api/gruppen/remove", {"name": "familie"})
+        self.signin("ben", "ganz-neues-passwort")
+        self.assertEqual(self.get("/api/home")["freigaben"], [])
+        # Kontingent
+        self.cookie = self.admin
+        self.post("/api/users/kontingent", {"name": "anna", "gb": -1}, 400)
+        self.post("/api/users/kontingent", {"name": "anna", "gb": 5})
+        self.assertEqual(self.get("/api/users/detail?name=anna")["kontingent_gb"], 5)
+        self.server.app.store.user_limit = lambda name: 10 if name == "anna" else 0
+        self.cookie = self.anna
+        response, data = self.call("POST", "/api/upload?pfad=Fotos&name=gross.txt", raw=b"x" * 20)
+        self.assertEqual(response.status, 507, data)
+        response, data = self.call("POST", "/api/upload?pfad=Fotos&name=klein.txt", raw=b"x" * 5)
+        self.assertEqual(response.status, 200, data)
+        self.cookie = self.admin
+        self.call("POST", "/api/upload?pfad=Fotos&name=admin.txt", raw=b"x" * 50)   # Admin ohne Kontingent
+        self.post("/api/users/aendern", {"name": "anna", "aendern": True})
+        self.post("/api/users/aendern", {"name": "anna", "aendern": "ja"}, 400)
+
     def test_write_rights(self):
         upload = lambda folder: self.call("POST", "/api/upload?pfad=%s&name=n.txt" % quote(folder), raw=b"x")[0].status
         self.assertEqual(upload("Fotos"), 200)
@@ -546,3 +591,52 @@ class Profil046(unittest.TestCase):
     def test_listing_hat_profil(self):
         row = [r for r in self.users.listing() if r["name"] == "anna"][0]
         self.assertIn("anzeige", row); self.assertFalse(row["abgelaufen"])
+
+
+class Gruppen047(unittest.TestCase):
+    def setUp(self):
+        self.base, self.cfg = sandbox(self)
+        auth.set_password(os.path.join(self.cfg["state_dir"], "auth.json"), PASSWORD)
+        self.users = Users(self.cfg["state_dir"], self.cfg["run_dir"], lambda: None, taken=lambda n: False)
+        self.users.add("anna", PW, "benutzer"); self.users.add("ben", PW, "benutzer")
+
+    def test_effective_nimmt_hoechstes(self):
+        self.users.add_group("team"); self.users.add_group("gaeste")
+        self.users.set_groups("anna", ["team", "gaeste"])
+        entry = self.users.get("anna")
+        rights = {"@team": "lesen", "@gaeste": "schreiben"}
+        self.assertEqual(Users.effective(rights, entry), "schreiben")
+        self.assertEqual(Users.effective({"anna": "schreiben", "@team": "lesen"}, entry), "schreiben")
+        self.assertEqual(Users.effective({"@x": "lesen"}, entry), "")
+        self.assertEqual(Users.effective(rights, self.users.get("ben")), "")
+
+    def test_gruppe_loeschen_entfernt_mitglieder(self):
+        self.users.add_group("team"); self.users.set_groups("anna", ["team"])
+        self.assertEqual(self.users.groups()[0]["mitglieder"], ["anna"])
+        self.users.remove_group("team")
+        self.assertEqual(self.users.get("anna")["gruppen"], []); self.assertEqual(self.users.groups(), [])
+        with self.assertRaises(FileError): self.users.remove_group("team")
+        with self.assertRaises(FileError): self.users.set_groups("anna", ["weg"])
+
+    def test_passwortwechsel_flag(self):
+        self.users.add("cem", PW, "benutzer", True)
+        self.assertTrue(self.users.get("cem")["aendern"]); self.assertFalse(self.users.get("anna")["aendern"])
+        self.users.set_password("cem", "neues-passwort-1")
+        self.assertFalse(self.users.get("cem")["aendern"])
+        self.users.set_password("cem", "neues-passwort-2", True); self.assertTrue(self.users.get("cem")["aendern"])
+        self.users.set_must_change("cem", False); self.assertFalse(self.users.get("cem")["aendern"])
+
+    def test_kontingent(self):
+        self.users.set_quota("anna", 3); self.assertEqual(self.users.quota_bytes("anna"), 3 * 10 ** 9)
+        self.users.set_quota("anna", 0); self.assertEqual(self.users.quota_bytes("anna"), 0)
+        for bad in (-1, 10 ** 7, "5", True, 1.5):
+            with self.assertRaises(FileError): self.users.set_quota("anna", bad)
+        with self.assertRaises(FileError): self.users.set_quota("basalt", 1)
+
+    def test_apply_nutzt_gruppenrechte(self):
+        from basalt import apply
+        self.users.add_group("team"); self.users.set_groups("anna", ["team"])
+        share = {"name": "F", "rechte": {"@team": "schreiben", "ben": "lesen"}}
+        rows = [dict(self.users.get(n), name=n) for n in ("anna", "ben")]
+        valid, writers = apply.access_lists(share, rows)
+        self.assertIn("anna", writers); self.assertNotIn("ben", writers); self.assertIn("ben", valid)
