@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Sponsor-Link (GitHub Sponsors) in den Einstellungen und auf der Anmeldeseite"]
+NOTES = ["Dokumentation: README neu gefasst, Handbuch und Versionsverlauf ausgelagert"]
 
 
 def keep(info):
