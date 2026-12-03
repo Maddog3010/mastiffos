@@ -201,8 +201,14 @@ function showLogin() {
       onclick: event => { const on = password.type === "password"; password.type = on ? "text" : "password"; event.currentTarget.setAttribute("aria-pressed", String(on)); event.currentTarget.classList.toggle("on", on); } }, icon("eye", 18))), caps, message,
     h("button", { class: "btn primary", type: "submit" }, "Anmelden"),
     h("div", { class: "muted small" }, "Benutzername leer lassen für den Hauptadministrator."),
-    httpsActive ? h("a", { class: "small", href: "#", onclick: event => { event.preventDefault(); trustHelp(null); } }, "Browser meldet eine Zertifikatswarnung?") : null)));
+    httpsActive ? h("a", { class: "small", href: "#", onclick: event => { event.preventDefault(); trustHelp(null); } }, "Browser meldet eine Zertifikatswarnung?") : null,
+    sponsorLink("Entwicklung unterstützen"))));
   user.focus();
+}
+
+const SPONSOR_URL = "https://github.com/sponsors/Maddog3010";
+function sponsorLink(text) {
+  return h("a", { class: "sponsor", href: SPONSOR_URL, target: "_blank", rel: "noopener noreferrer", title: "MastiffOS auf GitHub unterstützen" }, "♥ " + (text || "MastiffOS unterstützen"));
 }
 
 // ---------- Rahmen ----------
@@ -762,6 +768,7 @@ async function settings(token) {
       netz ? h("div", { class: "actions left" }, h("button", { class: "btn", onclick: () => netzDialog(netz, () => setTimeout(route, 4000)) }, "Name und Zeit ändern"),
         h("button", { class: "btn", onclick: () => wizard(status) }, "Einrichtungsassistent")) : null,
       h("a", { class: "small", href: "#konto" }, "Eigenes Passwort ändern"),
+      h("div", { class: "sponsorrow" }, sponsorLink(), h("span", { class: "muted small" }, "MastiffOS ist ein privates Projekt. Danke!")),
       h("div", { class: "muted small" }, "Passwort des Hauptadministrators vergessen: auf dem Server „basalt-passwort“ ausführen."))),
     h("div", { class: "row quad" }, securityCard(sec), backupCard(), powerCard(status), mailCard(mail)),
     ts || wg ? h("div", { class: "row" }, ts ? tailscaleCard(ts, pk) : null, wg ? wireguardCard(wg, pk) : null) : null);
