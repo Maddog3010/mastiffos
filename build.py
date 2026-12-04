@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Installer-Stick-Karte: sauberes Formular, nur anwählbare Sticks, Hinweis wenn keiner erkannt wird, Rückmeldung bei „Neu suchen“"]
+NOTES = ["Dokumentation: README neu gefasst, Handbuch und Versionsverlauf ausgelagert"]
 
 
 def keep(info):
