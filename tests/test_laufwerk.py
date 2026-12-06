@@ -141,3 +141,105 @@ class LaufwerkTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OrdnerTests(unittest.TestCase):
+    """Ordner auf ein Laufwerk verlagern, zurückholen, Ausfallwarnung."""
+
+    def setUp(self):
+        base, self.cfg = helpers.sandbox(self)
+        self.cfg["fstab"] = os.path.join(base, "fstab")
+        open(self.cfg["fstab"], "w").write("proc /proc proc defaults 0 0\n")
+        self.folder = os.path.join(self.cfg["state_dir"], "laufwerk-auftrag"); os.makedirs(self.folder)
+        self.data = self.cfg["data_dir"]
+        os.makedirs(os.path.join(self.data, "Fotos Urlaub")); open(os.path.join(self.data, "Fotos Urlaub", "a.jpg"), "w").write("x" * 1000)
+        os.makedirs(os.path.join(self.data, "Dokumente")); open(os.path.join(self.data, "Dokumente", "b.txt"), "w").write("hi")
+        self.root = os.path.join(laufwerk.basis(self.cfg), "Platte"); os.makedirs(self.root)
+        open(self.cfg["fstab"], "a").write("UUID=u %s ext4 defaults 0 0 # basalt-laufwerk\n" % self.root)
+        self.mounts = {self.root}
+        self.patches = [mock.patch("os.path.ismount", side_effect=lambda p: p in self.mounts), mock.patch("os.chown")]
+        for p in self.patches: p.start(); self.addCleanup(p.stop)
+        self.calls = []
+
+    def fake(self, args, **kw):
+        import subprocess as sp
+        self.calls.append(list(args))
+        if args[0] == "cp":
+            sp.run(args, check=True)
+        if args[0] == "mount":
+            tab = open(self.cfg["fstab"]).read().splitlines()[-1].split()
+            src, target = tab[0].replace("\\040", " "), tab[1].replace("\\040", " ")
+            self.mounts.add(target); self.bound = (src, target)
+            # Bindung nachbilden: Inhalt der Quelle sichtbar machen
+            for n in os.listdir(target): pass
+            import shutil
+            shutil.rmtree(target); os.symlink(src, target)
+        if args[0] == "umount":
+            self.mounts.discard(args[1])
+            if os.path.islink(args[1]): os.unlink(args[1]); os.mkdir(args[1])
+        return mock.Mock(returncode=0, stdout="", stderr="")
+
+    def go(self, text):
+        open(os.path.join(self.folder, "aktion"), "w").write(text + "\n")
+        laufwerk.apply(self.cfg, self.fake)
+        return json.load(open(os.path.join(self.cfg["status_dir"], "laufwerk.json")))
+
+    def hexed(self, n): return n.encode().hex()
+
+    def test_kandidaten(self):
+        k = {x["name"]: x for x in laufwerk.kandidaten(self.cfg)}
+        self.assertEqual(set(k), {"Fotos Urlaub", "Dokumente"})
+        self.assertNotIn("Laufwerke", k)
+
+    def test_verlagern_und_zurueck(self):
+        st = self.go("verlagern %s Platte" % self.hexed("Fotos Urlaub"))
+        self.assertEqual(st["zustand"], "fertig", st)
+        tab = open(self.cfg["fstab"]).read()
+        self.assertIn("bind", tab); self.assertIn("\\040", tab); self.assertIn("# basalt-ordner", tab)
+        self.assertTrue(os.path.exists(os.path.join(self.root, "Fotos Urlaub", "a.jpg")))
+        self.assertFalse(os.path.exists(os.path.join(self.data, "Fotos Urlaub.vor-verlagerung")))
+        self.assertEqual(laufwerk.ordner_eintraege(self.cfg)["Fotos Urlaub"]["laufwerk"], "Platte")
+        # Laufwerk lässt sich nun nicht aushängen
+        st = self.go("loesen Platte"); self.assertEqual(st["zustand"], "fehler"); self.assertIn("verlagerte", st["text"])
+        # zurück
+        st = self.go("zurueck %s" % self.hexed("Fotos Urlaub")); self.assertEqual(st["zustand"], "fertig", st)
+        self.assertNotIn("basalt-ordner", open(self.cfg["fstab"]).read())
+        self.assertTrue(os.path.isfile(os.path.join(self.data, "Fotos Urlaub", "a.jpg")))
+        self.assertFalse(os.path.exists(os.path.join(self.root, "Fotos Urlaub")))
+
+    def test_alle(self):
+        st = self.go("alle Platte"); self.assertEqual(st["zustand"], "fertig", st)
+        self.assertEqual(set(laufwerk.ordner_eintraege(self.cfg)), {"Fotos Urlaub", "Dokumente"})
+
+    def test_abgelehnt(self):
+        for ordner in ("Laufwerke", ".basalt-daten", "..", "a/b"):
+            self.assertEqual(self.go("verlagern %s Platte" % self.hexed(ordner))["zustand"], "fehler", ordner)
+        self.assertEqual(self.go("verlagern %s Fremd" % self.hexed("Dokumente"))["zustand"], "fehler")
+        self.assertEqual(self.go("verlagern zz Platte")["zustand"], "fehler")
+        self.mounts.discard(self.root)
+        self.assertEqual(self.go("verlagern %s Platte" % self.hexed("Dokumente"))["zustand"], "fehler")
+        self.assertNotIn("cp", [c[0] for c in self.calls])
+
+    def test_zu_wenig_platz(self):
+        with mock.patch("os.statvfs", return_value=mock.Mock(f_bavail=1, f_frsize=1)):
+            st = self.go("verlagern %s Platte" % self.hexed("Dokumente"))
+        self.assertEqual(st["zustand"], "fehler"); self.assertIn("Platz", st["text"])
+        self.assertTrue(os.path.isfile(os.path.join(self.data, "Dokumente", "b.txt")))
+
+    def test_ausfallwarnung(self):
+        self.go("verlagern %s Platte" % self.hexed("Dokumente"))
+        self.assertEqual(laufwerk.fehlende(self.cfg), [])
+        self.mounts.clear()
+        keys = [k for k, _ in laufwerk.fehlende(self.cfg)]
+        self.assertIn("laufwerk:Platte", keys); self.assertIn("ordner:Dokumente", keys)
+        w = laufwerk.Laufwerke(self.cfg)
+        self.assertEqual(len(w.overview()["fehlt"]), 2)
+
+    def test_web(self):
+        w = laufwerk.Laufwerke(self.cfg)
+        with self.assertRaises(FileError): w.verlagern("Laufwerke", "Platte")
+        with self.assertRaises(FileError): w.verlagern("Dokumente", "Nix")
+        with self.assertRaises(FileError): w.zurueck("Dokumente")
+        w.verlagern("Fotos Urlaub", "Platte")
+        self.assertEqual(open(os.path.join(self.folder, "aktion")).read().strip(), "verlagern %s Platte" % self.hexed("Fotos Urlaub"))
+        o = w.overview(); self.assertEqual(o["eingebunden"][0]["name"], "Platte")

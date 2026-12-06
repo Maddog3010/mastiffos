@@ -548,9 +548,46 @@ function laufwerkCard(token) {
     dialog.addEventListener("close", () => dialog.remove());
     document.body.append(dialog); dialog.showModal();
   };
+  const askPw = (title, text, url, data, toastText) => {
+    const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", placeholder: "Dein Passwort", maxlength: 1024, required: true });
+    const message = h("div", { class: "error", role: "alert" });
+    const ok = h("button", { class: "btn primary", type: "submit" }, "Los");
+    const dialog = h("dialog", { "aria-label": title });
+    dialog.append(h("form", { onsubmit: async event => {
+      event.preventDefault(); message.textContent = ""; ok.disabled = true;
+      try { await api(url, Object.assign({ passwort: pw.value }, data)); dialog.close(); state.wartet = true; state.zeit = Date.now() / 1000 - 5; toast(toastText); setTimeout(load, 800); }
+      catch (error) { message.textContent = error.message; ok.disabled = false; }
+    } }, h("h2", {}, title), h("p", { class: "muted" }, text), h("label", { class: "label" }, h("span", {}, "Zur Bestätigung dein Passwort"), pw), message,
+      h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"), ok)));
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog); dialog.showModal();
+  };
+  const WARN = " Währenddessen bitte nichts in den Ordner schreiben. Die Daten werden kopiert und geprüft, erst dann umgestellt. Bei einem Fehler bleibt alles wie vorher.";
+  const ordnerCard = d => {
+    const drives = (d.eingebunden || []).filter(e => e.eingebunden);
+    if (!d.ordner || !d.ordner.length || (!drives.length && !d.ordner.some(o => o.laufwerk))) return null;
+    const rows = d.ordner.map(o => {
+      const sel = h("select", { class: "field", "aria-label": "Speicherort für " + o.name }, h("option", { value: "" }, "Hauptlaufwerk"), drives.map(e => h("option", { value: e.name }, "Laufwerk " + e.name + (e.frei != null ? " (" + size(e.frei) + " frei)" : ""))));
+      sel.value = o.laufwerk && drives.some(e => e.name === o.laufwerk) ? o.laufwerk : "";
+      const where = o.laufwerk ? "Auf Laufwerk „" + o.laufwerk + "“" + (o.eingebunden ? "" : " (nicht erreichbar!)") : "Auf dem Hauptlaufwerk";
+      const go = () => {
+        if (sel.value === (o.laufwerk || "")) { toast("Der Ordner liegt dort schon."); return; }
+        if (!sel.value) askPw("„" + o.name + "“ zurückholen", "Der Ordner wird zurück auf das Hauptlaufwerk kopiert." + WARN, "/api/laufwerke/zurueck", { ordner: o.name }, "Wird zurückgeholt …");
+        else if (o.laufwerk) toast("Erst zurück aufs Hauptlaufwerk holen, dann auf ein anderes Laufwerk legen.");
+        else askPw("„" + o.name + "“ verlagern", "Der Ordner wird auf das Laufwerk „" + sel.value + "“ kopiert und bleibt wie gewohnt an seinem Platz erreichbar (Freigaben, Dateien)." + WARN, "/api/laufwerke/verlagern", { ordner: o.name, laufwerk: sel.value }, "Wird verlagert …");
+      };
+      return h("div", { class: "lwpart" }, h("div", {}, h("b", {}, o.name)), h("div", { class: "muted small" }, where), sel, h("div", { class: "actions left" }, h("button", { class: "btn", disabled: !drives.length && !o.laufwerk, onclick: go }, "Übernehmen")));
+    });
+    const all = drives.length && d.ordner.some(o => !o.laufwerk) ? h("div", { class: "lwpart" }, h("div", {}, h("b", {}, "Alle Ordner auf ein Laufwerk")), (() => {
+      const sel = h("select", { class: "field", "aria-label": "Ziel für alle" }, drives.map(e => h("option", { value: e.name }, "Laufwerk " + e.name + (e.frei != null ? " (" + size(e.frei) + " frei)" : ""))));
+      return h("div", { class: "stickform" }, sel, h("button", { class: "btn danger", onclick: () => askPw("Alle Ordner verlagern", "Alle Ordner vom Hauptlaufwerk werden auf „" + sel.value + "“ kopiert. Das kann bei vielen Daten lange dauern." + WARN, "/api/laufwerke/alle", { laufwerk: sel.value }, "Wird verlagert …") }, "Alle verlagern …"));
+    })()) : null;
+    return h("div", { class: "lwdisk" }, h("div", {}, h("b", {}, "Ordner verteilen")), h("div", { class: "muted small" }, "Lege einzelne Ordner (z. B. Freigaben wie Fotos oder Backups) auf ein eingebundenes Laufwerk. Sie bleiben unter demselben Namen erreichbar."), all, rows);
+  };
   const render = (d, root, busy) => {
     const out = [h("p", { class: "muted small" }, "Jede Platte außer der Systemplatte und dem MastiffOS-Pool lässt sich hier formatieren oder dauerhaft einbinden. Eingebundene Laufwerke erscheinen als Ordner unter „Dateien“ → Laufwerke und lassen sich wie jeder andere Ordner freigeben.")];
     if (!d.erkennung) out.push(h("div", { class: "banner" }, "Laufwerke lassen sich hier nicht erkennen (lsblk fehlt)."));
+    (d.fehlt || []).forEach(t => out.push(h("div", { class: "banner bad" }, icon("alert"), h("span", {}, t))));
     if (busy) out.push(h("div", { class: "banner" }, root && root.text ? root.text : "Wird ausgeführt …"), h("progress", { "aria-label": "Läuft" }));
     else if (root && root.text) out.push(h("div", { class: "banner" + (root.zustand === "fehler" ? " bad" : " good") }, root.text));
     if (d.erkennung && !d.laufwerke.length) out.push(h("div", { class: "muted small" }, "Keine weiteren Laufwerke erkannt. Platte anstecken und die Seite neu laden."));
@@ -569,6 +606,8 @@ function laufwerkCard(token) {
         disk.grund ? h("div", { class: "muted small" }, "Geschützt: " + disk.grund) : null, rows.length ? rows : h("div", { class: "muted small" }, "Leer, ohne Partition."),
         disk.formatierbar ? h("div", { class: "actions left" }, h("button", { class: "btn danger", disabled: busy, onclick: () => formatDialog(disk) }, "Löschen und formatieren …")) : null));
     });
+    const oc = busy ? null : ordnerCard(d);
+    if (oc) out.push(oc);
     return out;
   };
   load();

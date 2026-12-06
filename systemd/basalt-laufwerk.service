@@ -4,5 +4,5 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
-TimeoutStartSec=3600
+TimeoutStartSec=infinity
 ExecStart=/usr/bin/python3 -I -X utf8 /opt/basaltos/bin/basalt-laufwerk

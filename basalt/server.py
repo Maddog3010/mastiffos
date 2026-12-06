@@ -29,6 +29,7 @@ from .netz import Netz
 from .pool import Pool
 from .power import Power
 from .stickbau import Stick
+from . import laufwerk
 from .laufwerk import Laufwerke
 from .usb import Usb
 from .fotos import Fotos
@@ -368,6 +369,13 @@ class App:
                 self.events.add("fehler" if critical else "warnung",
                                 "Platte %s: %s" % (disk.get("modell") or disk.get("geraet"), note), mail=True)
         self.gemeldet.keep_only("platte:", keys)
+        keys = set()
+        for key, text in laufwerk.fehlende(self.cfg):
+            keys.add(key)
+            if self.gemeldet.due(key, 12):
+                self.events.add("fehler", text, mail=True)
+        self.gemeldet.keep_only("laufwerk:", {k for k in keys if k.startswith("laufwerk:")})
+        self.gemeldet.keep_only("ordner:", {k for k in keys if k.startswith("ordner:")})
         keys = set()
         zeit = self.zeitreise.overview(sizes=False)
         for share in zeit["freigaben"]:
@@ -1407,6 +1415,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/laufwerke/einbinden":
             app.laufwerke.einbinden(self._text(data, "partition"), self._text(data, "name"))
             self.audit("Laufwerk %s wird eingebunden" % self._text(data, "partition"), user=access.name)
+            self.json({"ok": True})
+            return
+        if path in ("/api/laufwerke/verlagern", "/api/laufwerke/zurueck", "/api/laufwerke/alle"):
+            self._confirm(access, self._text(data, "passwort"))
+            if path.endswith("verlagern"):
+                app.laufwerke.verlagern(self._text(data, "ordner"), self._text(data, "laufwerk"))
+            elif path.endswith("alle"):
+                app.laufwerke.alle_verlagern(self._text(data, "laufwerk"))
+            else:
+                app.laufwerke.zurueck(self._text(data, "ordner"))
+            self.audit("Ordner werden verlagert (%s)" % path.rsplit("/", 1)[1], "warnung", user=access.name)
             self.json({"ok": True})
             return
         if path == "/api/laufwerke/loesen":
