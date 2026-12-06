@@ -8,7 +8,7 @@ from scipy import ndimage as ndi
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "web", "intro")
-DROP = 52            # so weit klappt der Kiefer nach unten (Logo-Pixel)
+DROP = 72            # so weit klappt der Kiefer nach unten (Logo-Pixel)
 im = Image.open(os.path.join(ROOT, "web", "logo.png")).convert("RGBA")
 a = np.array(im).astype(float)
 lum = 0.3 * a[..., 0] + 0.59 * a[..., 1] + 0.11 * a[..., 2]
@@ -43,7 +43,7 @@ jimg = Image.fromarray(jaw.astype("uint8")).crop((jx, jy, jx + jw, jy + jh))
 # untere Zähne wachsen aus dem Kinn nach oben
 d = ImageDraw.Draw(jimg)
 cx = (x0 + x1) / 2 - jx
-for dx, h in ((-34, 17), (34, 17)):
+for dx, h in ((-38, 27), (38, 27), (-16, 12), (16, 12)):
     bx = cx + dx; by = (y0 - jy) + 6
     d.polygon([(bx - 6, by), (bx + 6, by), (bx, by - h)], fill=(236, 236, 232, 255))
 jimg.save(os.path.join(OUT, "kiefer.png"), optimize=True)
@@ -59,9 +59,9 @@ inner = np.zeros((ih, iw, 4), float)
 inner[..., 0] = 14 + 120 * glow; inner[..., 1] = 2 + 6 * glow; inner[..., 2] = 4 + 10 * glow; inner[..., 3] = 255
 iim = Image.fromarray(inner.astype("uint8"))
 d = ImageDraw.Draw(iim)
-d.ellipse((cxr - 46, ih * 0.62, cxr + 46, ih * 1.05), fill=(150, 20, 34, 255))                    # Zunge
+d.ellipse((cxr - 52, ih * 0.58, cxr + 52, ih * 1.05), fill=(150, 20, 34, 255))                    # Zunge
 d.line((cxr, ih * 0.66, cxr, ih * 0.95), fill=(96, 8, 20, 255), width=3)
-for dx, h in ((-34, 24), (34, 24), (-12, 12), (12, 12)):                                           # obere Zähne
+for dx, h in ((-40, 38), (40, 38), (-22, 18), (22, 18), (0, 14)):                                           # obere Zähne
     bx = cxr + dx; by = 24
     d.polygon([(bx - 7, by), (bx + 7, by), (bx, by + h)], fill=(240, 240, 236, 255))
 iim.save(os.path.join(OUT, "innen.png"), optimize=True)
