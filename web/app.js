@@ -193,7 +193,7 @@ function showLogin() {
   password.addEventListener("keyup", e => { caps.hidden = !(e.getModifierState && e.getModifierState("CapsLock")); });
   app.replaceChildren(h("div", { class: "login" }, h("form", { class: "card", onsubmit: async event => {
     event.preventDefault(); message.textContent = "";
-    try { await api("/api/login", { benutzer: user.value, passwort: password.value }); if (notice) { forget("basalt-update"); location.hash = "einstellungen"; } start(); }
+    try { await api("/api/login", { benutzer: user.value, passwort: password.value }); if (notice) { forget("basalt-update"); location.hash = "einstellungen"; } if (!embedded && window.MastiffIntro && MastiffIntro.erlaubt()) MastiffIntro.start(); start(); }
     catch (error) { message.textContent = error.message; password.select(); }
   } }, logo(), h("div", { class: "muted" }, "Anmeldung an " + hostname),
     notice ? h("div", { class: "banner" }, "MastiffOS wurde neu gestartet. Bitte neu anmelden.") : null,

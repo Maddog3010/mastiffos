@@ -20,7 +20,7 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Dokumentation: README neu gefasst, Handbuch und Versionsverlauf ausgelagert"]
+NOTES = ["Start-Animation nach der Anmeldung: Maul des Mastiffs öffnet sich, Kamerafahrt ins Dunkle, Dashboard blendet auf (Tippen überspringt, „Bewegung reduzieren“ schaltet sie ab)"]
 
 
 def keep(info):
