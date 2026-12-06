@@ -1,0 +1,8 @@
+[Unit]
+Description=MastiffOS: Laufwerke formatieren und einbinden
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+TimeoutStartSec=3600
+ExecStart=/usr/bin/python3 -I -X utf8 /opt/basaltos/bin/basalt-laufwerk

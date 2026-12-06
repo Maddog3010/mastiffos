@@ -502,6 +502,79 @@ function duration(seconds) {
   return minutes < 60 ? minutes + " Min." : Math.floor(minutes / 60) + " Std. " + minutes % 60 + " Min.";
 }
 
+// ---------- Laufwerke verwalten (formatieren, einbinden, aushängen) ----------
+function laufwerkCard(token) {
+  const body = h("div", {});
+  const state = { wartet: false, zeit: 0 };
+  const c = card("lwcard", "Laufwerke verwalten", h("span", { class: "muted small" }, "formatieren und einbinden"), body);
+  const nameOf = text => (text || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32);
+  const load = async () => {
+    if (token !== view) return;
+    const d = await api("/api/laufwerke").catch(() => null);
+    if (!d || token !== view) return;
+    const root = d.root, busy = state.wartet && !(root && root.zustand !== "laeuft" && root.zeit >= state.zeit);
+    if (state.wartet && !busy) state.wartet = false;
+    body.replaceChildren(...render(d, root, busy));
+    if (busy) setTimeout(load, 2000);
+  };
+  const send = async (url, data, text) => {
+    try { await api(url, data); state.wartet = true; state.zeit = Date.now() / 1000 - 5; toast(text); setTimeout(load, 800); } catch (error) { report(error); }
+  };
+  const mountForm = (part, suggestion) => {
+    const name = h("input", { class: "field", type: "text", value: nameOf(suggestion) || "Laufwerk", maxlength: 32, "aria-label": "Name des Ordners" });
+    return h("div", { class: "stickform" }, h("div", { class: "muted small" }, "Ordnername unter „Dateien“ → Laufwerke:"), name,
+      h("button", { class: "btn primary", onclick: () => send("/api/laufwerke/einbinden", { partition: part.name, name: nameOf(name.value) }, "Wird eingebunden …") }, "Einbinden"));
+  };
+  const formatDialog = disk => {
+    const fs = h("select", { class: "field", "aria-label": "Dateisystem" }, h("option", { value: "ext4" }, "ext4 (empfohlen, robust)"), h("option", { value: "btrfs" }, "btrfs (Schnappschüsse)"));
+    const name = h("input", { class: "field", type: "text", value: "Daten", maxlength: 32, "aria-label": "Name" });
+    const conf = h("input", { class: "field", type: "text", placeholder: "Kennung eintippen: " + disk.name, autocapitalize: "none", autocomplete: "off", "aria-label": "Kennung zur Bestätigung" });
+    const pw = h("input", { class: "field", type: "password", autocomplete: "current-password", placeholder: "Dein Passwort", maxlength: 1024, required: true });
+    const message = h("div", { class: "error", role: "alert" });
+    const ok = h("button", { class: "btn danger", type: "submit" }, "Löschen und formatieren");
+    const dialog = h("dialog", { "aria-label": "Laufwerk formatieren" });
+    dialog.append(h("form", { onsubmit: async event => {
+      event.preventDefault(); message.textContent = ""; ok.disabled = true;
+      try {
+        await api("/api/laufwerke/formatieren", { laufwerk: disk.name, format: fs.value, name: nameOf(name.value), bestaetigung: conf.value.trim(), passwort: pw.value });
+        dialog.close(); state.wartet = true; state.zeit = Date.now() / 1000 - 5; toast("Laufwerk wird formatiert …"); setTimeout(load, 800);
+      } catch (error) { message.textContent = error.message; ok.disabled = false; }
+    } }, h("h2", {}, "Laufwerk löschen und formatieren"),
+      h("p", { class: "muted" }, "/dev/" + disk.name + " · " + disk.bezeichnung + " · " + size(disk.groesse) + ". Alles auf diesem Laufwerk wird unwiderruflich gelöscht. Danach wird es dauerhaft eingebunden und erscheint unter „Dateien“ im Ordner Laufwerke."),
+      h("label", { class: "label" }, h("span", {}, "Dateisystem"), fs), h("label", { class: "label" }, h("span", {}, "Name (Ordner unter Laufwerke)"), name),
+      h("label", { class: "label" }, h("span", {}, "Zur Bestätigung die Kennung „" + disk.name + "“ eintippen"), conf),
+      h("label", { class: "label" }, h("span", {}, "Dein Passwort"), pw), message,
+      h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "Abbrechen"), ok)));
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog); dialog.showModal();
+  };
+  const render = (d, root, busy) => {
+    const out = [h("p", { class: "muted small" }, "Jede Platte außer der Systemplatte und dem MastiffOS-Pool lässt sich hier formatieren oder dauerhaft einbinden. Eingebundene Laufwerke erscheinen als Ordner unter „Dateien“ → Laufwerke und lassen sich wie jeder andere Ordner freigeben.")];
+    if (!d.erkennung) out.push(h("div", { class: "banner" }, "Laufwerke lassen sich hier nicht erkennen (lsblk fehlt)."));
+    if (busy) out.push(h("div", { class: "banner" }, root && root.text ? root.text : "Wird ausgeführt …"), h("progress", { "aria-label": "Läuft" }));
+    else if (root && root.text) out.push(h("div", { class: "banner" + (root.zustand === "fehler" ? " bad" : " good") }, root.text));
+    if (d.erkennung && !d.laufwerke.length) out.push(h("div", { class: "muted small" }, "Keine weiteren Laufwerke erkannt. Platte anstecken und die Seite neu laden."));
+    d.laufwerke.forEach(disk => {
+      const rows = disk.partitionen.map(part => {
+        const title = "/dev/" + part.name + " · " + (part.format || "kein Dateisystem") + (part.bezeichnung ? " · " + part.bezeichnung : "") + " · " + size(part.groesse);
+        const parts = [h("div", {}, h("code", {}, title))];
+        if (part.eingebunden) parts.push(h("div", { class: "small" }, "Eingebunden als Laufwerke/" + part.eingebunden.split("/").pop()),
+          h("div", { class: "actions left" }, h("button", { class: "btn", disabled: busy, onclick: () => send("/api/laufwerke/loesen", { name: part.eingebunden.split("/").pop() }, "Wird ausgehängt …") }, "Aushängen")));
+        else if (part.fremd) parts.push(h("div", { class: "muted small" }, "Wird vom System benutzt."));
+        else if (part.einbindbar && !busy) parts.push(mountForm(part, part.bezeichnung));
+        else if (!disk.grund) parts.push(h("div", { class: "muted small" }, "Dieses Dateisystem kann hier nicht eingebunden werden. Du kannst das Laufwerk neu formatieren."));
+        return h("div", { class: "lwpart" }, parts);
+      });
+      out.push(h("div", { class: "lwdisk" }, h("div", {}, h("b", {}, "/dev/" + disk.name), " · " + disk.bezeichnung + " · " + size(disk.groesse) + " · " + disk.art),
+        disk.grund ? h("div", { class: "muted small" }, "Geschützt: " + disk.grund) : null, rows.length ? rows : h("div", { class: "muted small" }, "Leer, ohne Partition."),
+        disk.formatierbar ? h("div", { class: "actions left" }, h("button", { class: "btn danger", disabled: busy, onclick: () => formatDialog(disk) }, "Löschen und formatieren …")) : null));
+    });
+    return out;
+  };
+  load();
+  return c;
+}
+
 // ---------- Speicher ----------
 async function storagePage(token) {
   const [data, status] = await Promise.all([api("/api/storage"), api("/api/status")]);
@@ -519,7 +592,7 @@ async function storagePage(token) {
     card("", "Belegung", null, table(["Zweck", "Gerät", "Dateisystem", "Größe", "Belegt", "Frei"], volumes)),
     card("pane", "Laufwerke", h("span", { class: "muted small" }, "nur Anzeige, es wird nichts verändert"), disks),
     forecastCard(data.prognose), data.container ? null : disksCard(data.platten, reload),
-    poolCard(data.pool, reload));
+    poolCard(data.pool, reload), data.container || !isAdmin() ? null : laufwerkCard(token));
 }
 
 // ---------- Speicher-Pool (btrfs) ----------

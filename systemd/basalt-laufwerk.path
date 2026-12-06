@@ -1,0 +1,9 @@
+[Unit]
+Description=MastiffOS: auf Laufwerk-Auftrag achten
+
+[Path]
+PathChanged=/var/lib/basalt/laufwerk-auftrag/aktion
+Unit=basalt-laufwerk.service
+
+[Install]
+WantedBy=multi-user.target

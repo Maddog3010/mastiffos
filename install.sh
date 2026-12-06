@@ -168,6 +168,7 @@ install -m 644 -o root -g root "$SRC/update.pub" /etc/basalt/update.pub
 [ -d "$STATE/netz-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/netz-auftrag"
 [ -d "$STATE/usb-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/usb-auftrag"
 [ -d "$STATE/stick-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/stick-auftrag"
+[ -d "$STATE/laufwerk-auftrag" ] || runuser -u basalt -- mkdir -m 700 "$STATE/laufwerk-auftrag"
 
 # Ein Update fasst deine Dateien nicht an, auch nicht bei fehlendem Datenlaufwerk.
 prepare_data() {
@@ -247,6 +248,7 @@ systemctl enable --now basalt-netz.path
 systemctl enable --now basalt-pool.path basalt-pool.timer
 systemctl enable --now basalt-usb.path
 systemctl enable --now basalt-stick.path
+systemctl enable --now basalt-laufwerk.path
 systemctl enable --now basalt-zusatz.path
 systemctl enable --now basalt-platten.path basalt-platten.timer
 systemctl enable --now basalt-zeitreise.path basalt-zeitreise.timer

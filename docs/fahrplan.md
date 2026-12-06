@@ -4,6 +4,7 @@
 
 | Version | Inhalt |
 |:---:|---|
+| **0.54.0** | Start-Animation nach der Anmeldung; Laufwerke verwalten: jede Platte außer Systemplatte und Pool formatieren (ext4/btrfs), dauerhaft einbinden (Ordner unter Dateien → Laufwerke) und aushängen. |
 | **0.53.1** ✅ | README neu gefasst, Handbuch und Versionsverlauf in `docs/`. |
 | **0.53.0** ✅ | Sponsor-Link: „♥ MastiffOS unterstützen“ in den Einstellungen und auf der Anmeldeseite, `.github/FUNDING.yml`, README-Hinweis. |
 | **0.52.2** ✅ | Installer-Stick-Karte überarbeitet (Feldformat, nur wählbare Sticks, Hinweis bei fehlendem Stick, „Neu suchen“ meldet sich). |
