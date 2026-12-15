@@ -174,6 +174,21 @@ class DokumenteTests(unittest.TestCase):
         with self.assertRaises(FileError): self.d.export("20x6", "")
         with self.assertRaises(FileError): self.d.export("", "Quatsch")
 
+    def test_aufbewahrung(self):
+        a = self.add(b"%PDF-1.4 alt", "alt.pdf"); self.d.ablegen(a, {"aussteller": "Alt GmbH", "art": "Rechnung", "datum": "2010-05-01"})
+        b = self.add(b"%PDF-1.4 neu", "neu.pdf"); self.d.ablegen(b, {"aussteller": "Neu GmbH", "art": "Rechnung", "datum": "2026-05-01"})
+        c = self.add(b"%PDF-1.4 vertrag", "v.pdf"); self.d.ablegen(c, {"aussteller": "Strom AG", "art": "Vertrag", "datum": "2001-01-01"})
+        o = self.d.overview(); bis = {d["aussteller"]: d["aufbewahren_bis"] for d in o["dokumente"]}
+        self.assertEqual(bis, {"Alt GmbH": "2020-12-31", "Neu GmbH": "2036-12-31", "Strom AG": None}); self.assertEqual(o["abgelaufen"], 1)
+        self.assertEqual([d["aussteller"] for d in self.d.overview(abgelaufen=True)["dokumente"]], ["Alt GmbH"])
+        self.d.aufbewahrung_setzen("Vertrag", 5); self.assertEqual(self.d.overview()["abgelaufen"], 2)
+        self.d.aufbewahrung_setzen("Vertrag", ""); self.assertEqual(self.d.overview()["abgelaufen"], 1)
+        self.assertEqual(self.d.detail(a)["aufbewahren_bis"], "2020-12-31")
+        for bad in (0, 101, "x"):
+            with self.assertRaises(FileError): self.d.aufbewahrung_setzen("Rechnung", bad)
+        with self.assertRaises(FileError): self.d.aufbewahrung_setzen("Quatsch", 3)
+        self.assertEqual(len(self.d.overview()["dokumente"]), 3)
+
     def test_pfad_ausbruch(self):
         did = self.add()
         con = self.d._db(); con.execute("UPDATE dok SET datei='../../etc/passwd' WHERE id=?", (did,)); con.commit(); con.close()

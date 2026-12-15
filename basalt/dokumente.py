@@ -26,6 +26,9 @@ from .files import FileError
 ARTEN = ("Rechnung", "Kaufbeleg", "Kassenbon", "Vertrag", "Garantie", "Bescheid", "Versicherung", "Kündigung", "Kontoauszug", "Sonstiges")
 ORDNER = {"Rechnung": "Rechnungen", "Kaufbeleg": "Kaufbelege", "Kassenbon": "Kassenbons", "Vertrag": "Verträge", "Garantie": "Garantien", "Bescheid": "Bescheide",
           "Versicherung": "Versicherungen", "Kündigung": "Kündigungen", "Kontoauszug": "Kontoauszüge", "Sonstiges": "Sonstiges"}
+# Vorschlag für die Aufbewahrung in Jahren (ab Ende des Jahres der Ausstellung); None = unbegrenzt. Keine Rechtsberatung, jede Zahl ist änderbar.
+AUFBEWAHRUNG = {"Rechnung": 10, "Kaufbeleg": 3, "Kassenbon": 3, "Vertrag": None, "Garantie": None, "Bescheid": 10, "Versicherung": None,
+                "Kündigung": 3, "Kontoauszug": 10, "Sonstiges": None}
 ENDUNGEN = (".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp")
 MAX_BYTES = 120 * 2 ** 20
 SCHLUESSEL = (("Kassenbon", r"kassenbon|kassenbeleg|\bbon\b"), ("Kaufbeleg", r"kaufbeleg|kaufvertrag|garantiekarte|lieferschein"), ("Kündigung", r"kündigung"),
@@ -145,7 +148,8 @@ class Dokumente:
                 original TEXT NOT NULL, sha TEXT NOT NULL, groesse INTEGER NOT NULL, art TEXT, aussteller TEXT, datum TEXT, betrag REAL, faellig TEXT,
                 bezahlt INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '', erfasst REAL NOT NULL, duplikat INTEGER, analyse TEXT NOT NULL DEFAULT 'offen');
                 CREATE INDEX IF NOT EXISTS dok_sha ON dok(sha);
-                CREATE TABLE IF NOT EXISTS regel (schluessel TEXT PRIMARY KEY, aussteller TEXT NOT NULL, art TEXT);""")
+                CREATE TABLE IF NOT EXISTS regel (schluessel TEXT PRIMARY KEY, aussteller TEXT NOT NULL, art TEXT);
+                CREATE TABLE IF NOT EXISTS aufbewahrung (art TEXT PRIMARY KEY, jahre INTEGER);""")
             con.commit()
             con.close()
             self._ready = True
@@ -285,12 +289,52 @@ class Dokumente:
             con.close()
 
     # ------------------------------------------------------------ Ansicht
-    def _zeile(self, row, name=None):
+    def aufbewahrung(self):
+        """Art -> Jahre (None = unbegrenzt), Vorschläge mit eigenen Änderungen."""
+        werte = dict(AUFBEWAHRUNG)
+        con = self._db()
+        try:
+            for r in con.execute("SELECT art, jahre FROM aufbewahrung"):
+                if r["art"] in werte:
+                    werte[r["art"]] = r["jahre"]
+        finally:
+            con.close()
+        return werte
+
+    def aufbewahrung_setzen(self, art, jahre):
+        if art not in ARTEN:
+            raise FileError("Ungültige Art.")
+        if jahre in (None, ""):
+            jahre = None
+        else:
+            try:
+                jahre = int(jahre)
+            except (TypeError, ValueError):
+                raise FileError("Bitte die Jahre als Zahl angeben.") from None
+            if not 1 <= jahre <= 100:
+                raise FileError("Die Aufbewahrung muss zwischen 1 und 100 Jahren liegen.")
+        con = self._db()
+        try:
+            con.execute("INSERT INTO aufbewahrung (art, jahre) VALUES (?, ?) ON CONFLICT(art) DO UPDATE SET jahre=excluded.jahre", (art, jahre))
+            con.commit()
+        finally:
+            con.close()
+
+    @staticmethod
+    def _bis(datum, art, werte):
+        """Ende der Aufbewahrung (31.12. des Jahres Datum + Jahre) oder None."""
+        jahre = werte.get(art)
+        if not datum or jahre is None:
+            return None
+        return "%04d-12-31" % (int(datum[:4]) + jahre)
+
+    def _zeile(self, row, name=None, werte=None):
         ext = os.path.splitext(row["datei"])[1]
         datum = row["datum"] or datetime.date.fromtimestamp(row["erfasst"]).isoformat()
         return {"id": row["id"], "zustand": row["zustand"], "datei": os.path.basename(row["datei"]), "original": row["original"], "art": row["art"], "aussteller": row["aussteller"],
                 "datum": row["datum"], "betrag": row["betrag"], "faellig": row["faellig"], "bezahlt": bool(row["bezahlt"]), "groesse": row["groesse"], "analyse": row["analyse"],
-                "duplikat": row["duplikat"], "vorschlag": dateiname(datum, row["aussteller"], row["art"] or "Sonstiges", ext), "bild": ext.lower() != ".pdf", "erfasst": row["erfasst"]}
+                "duplikat": row["duplikat"], "aufbewahren_bis": self._bis(row["datum"], row["art"], werte) if werte is not None and row["zustand"] == "abgelegt" else None,
+                "vorschlag": dateiname(datum, row["aussteller"], row["art"] or "Sonstiges", ext), "bild": ext.lower() != ".pdf", "erfasst": row["erfasst"]}
 
     def fristen(self, heute=None, vorlauf=3):
         """Unbezahlte Dokumente mit Frist in den nächsten Tagen oder überfällig: [(Schlüssel, Text, überfällig)]."""
@@ -310,8 +354,10 @@ class Dokumente:
             out.append(("dokument:%d" % r["id"], "%s %s%s (%s) %s." % (r["art"] or "Dokument", "von " + r["aussteller"] if r["aussteller"] else "", betrag, r["faellig"], wann), tage < 0))
         return out
 
-    def overview(self, q="", art="", jahr=""):
+    def overview(self, q="", art="", jahr="", abgelaufen=False):
         self.einlesen()
+        werte = self.aufbewahrung()
+        heute = datetime.date.today().isoformat()
         con = self._db()
         try:
             eingang = [self._zeile(r) for r in con.execute("SELECT * FROM dok WHERE zustand='eingang' ORDER BY id")]
@@ -323,7 +369,11 @@ class Dokumente:
             for word in re.findall(r"\S+", q or "")[:6]:
                 sql += " AND (lower(coalesce(aussteller,'')||' '||coalesce(art,'')||' '||datei||' '||text) LIKE ? ESCAPE '\\')"
                 args.append("%" + word.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
-            docs = [self._zeile(r) for r in con.execute(sql + " ORDER BY coalesce(datum, '') DESC, id DESC LIMIT 300", args)]
+            docs = [self._zeile(r, werte=werte) for r in con.execute(sql + " ORDER BY coalesce(datum, '') DESC, id DESC LIMIT 300", args)]
+            alle = [self._bis(r["datum"], r["art"], werte) for r in con.execute("SELECT datum, art FROM dok WHERE zustand='abgelegt'")]
+            vorbei = sum(1 for b in alle if b and b < heute)
+            if abgelaufen:
+                docs = [d for d in docs if d["aufbewahren_bis"] and d["aufbewahren_bis"] < heute]
             years = [r[0] for r in con.execute("SELECT DISTINCT substr(datum,1,4) FROM dok WHERE zustand='abgelegt' AND datum IS NOT NULL ORDER BY 1 DESC")]
             count = con.execute("SELECT count(*) FROM dok WHERE zustand='abgelegt'").fetchone()[0]
             rules = [{"schluessel": r["schluessel"], "aussteller": r["aussteller"], "art": r["art"]} for r in con.execute("SELECT * FROM regel ORDER BY aussteller")]
@@ -331,7 +381,7 @@ class Dokumente:
             con.close()
         t = self.werkzeuge()
         return {"eingang": eingang, "dokumente": docs, "jahre": years, "anzahl": count, "arten": list(ARTEN), "regeln": rules,
-                "fristen": len(self.fristen()), "ocr": {"pdf": t["pdftotext"], "bilder": t["tesseract"]}, "ordner": "Dokumente"}
+                "fristen": len(self.fristen()), "abgelaufen": vorbei, "aufbewahrung": werte, "ocr": {"pdf": t["pdftotext"], "bilder": t["tesseract"]}, "ordner": "Dokumente"}
 
     def row(self, did):
         con = self._db()
@@ -345,7 +395,7 @@ class Dokumente:
 
     def detail(self, did):
         row = self.row(did)
-        data = self._zeile(row)
+        data = self._zeile(row, werte=self.aufbewahrung())
         data["text"] = (row["text"] or "")[:6000]
         data["ablage"] = row["datei"] if row["zustand"] == "abgelegt" else None
         return data

@@ -4,6 +4,7 @@
 
 | Version | Inhalt |
 |:---:|---|
+| **0.59.0** | Dokumente: Aufbewahrungsfristen. Vorschlag je Art in Jahren (änderbar, leer = unbegrenzt), „Aufbewahren bis“ im Dokument, Filter „Abgelaufen“. Nichts wird automatisch gelöscht. |
 | **0.58.0** | Dokumente: Export für den Steuerberater. ZIP mit allen Dokumenten (nach Art sortiert) und Übersicht.csv (Datum, Aussteller, Art, Betrag, Frist, bezahlt, Summe), wahlweise nach Jahr und Art gefiltert; öffnet sich direkt in Excel. |
 | **0.57.0** | Dokumente: mehrseitige Dokumente. Seiten im Eingang in der gewünschten Reihenfolge anhaken und zu einer PDF zusammenfügen (Bilder und PDFs gemischt; braucht Pillow und poppler-utils/pdfunite). |
 | **0.56.0** | Dokumente: Fristen-Erinnerung. Unbezahlte Dokumente mit Frist (3 Tage vorher, heute, überfällig) lösen eine Meldung aus (mit Mail, höchstens alle 12–24 Stunden), „bezahlt“ beendet sie; Hinweis auf der Dokumente-Seite. |

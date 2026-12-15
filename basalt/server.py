@@ -856,7 +856,7 @@ class Handler(BaseHTTPRequestHandler):
             thumb = app.fotos.thumbnail(rel) if query.get("klein") == "1" else None
             self._send_file(thumb or app.store.resolve(rel), True)
         elif path == "/api/dokumente":
-            self.json(app.dokumente.overview(query.get("q", ""), query.get("art", ""), query.get("jahr", "")))
+            self.json(app.dokumente.overview(query.get("q", ""), query.get("art", ""), query.get("jahr", ""), query.get("abgelaufen") == "1"))
         elif path == "/api/dokumente/detail":
             self.json(app.dokumente.detail(query.get("id", "0")))
         elif path == "/api/dokumente/datei":
@@ -1037,7 +1037,7 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("Dokument %s in den Dokumente-Eingang geladen" % query.get("name", "")[:80], user=access.name)
             self.json({"id": did})
             return
-        if path in ("/api/dokumente/ablegen", "/api/dokumente/aendern", "/api/dokumente/loeschen", "/api/dokumente/regel/loeschen", "/api/dokumente/zusammenfuegen"):
+        if path in ("/api/dokumente/ablegen", "/api/dokumente/aendern", "/api/dokumente/loeschen", "/api/dokumente/regel/loeschen", "/api/dokumente/zusammenfuegen", "/api/dokumente/aufbewahrung"):
             body = self._body()
             if path.endswith("/ablegen"):
                 name = app.dokumente.ablegen(body.get("id"), body)
@@ -1045,6 +1045,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.json({"name": name})
             elif path.endswith("/aendern"):
                 app.dokumente.aendern(body.get("id"), body)
+                self.json({"ok": True})
+            elif path.endswith("/aufbewahrung"):
+                app.dokumente.aufbewahrung_setzen(body.get("art"), body.get("jahre"))
                 self.json({"ok": True})
             elif path.endswith("/zusammenfuegen"):
                 ids = body.get("ids")

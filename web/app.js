@@ -2519,7 +2519,7 @@ function groupTitle(key) {
   return d ? Number(d) + ". " + MONTHS[m - 1] + " " + y : m ? MONTHS[m - 1] + " " + y : y;
 }
 // ---------- Dokumente ----------
-const docState = { q: "", art: "", jahr: "" };
+const docState = { q: "", art: "", jahr: "", abgelaufen: "" };
 const docName = (datum, aussteller, art, ext) => {
   const fix = t => String(t || "").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss").replace(/&/g, "und").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   return (datum || new Date().toISOString().slice(0, 10)) + "_" + (fix(aussteller).slice(0, 40).replace(/-+$/, "") || "Unbekannt") + "_" + (fix(art) || "Sonstiges") + ext.toLowerCase();
@@ -2561,13 +2561,13 @@ function docFields(e, onChange) {
 }
 async function documentsPage(token) {
   const s = docState;
-  const data = await api("/api/dokumente?q=" + encodeURIComponent(s.q) + "&art=" + encodeURIComponent(s.art) + "&jahr=" + encodeURIComponent(s.jahr));
+  const data = await api("/api/dokumente?q=" + encodeURIComponent(s.q) + "&art=" + encodeURIComponent(s.art) + "&jahr=" + encodeURIComponent(s.jahr) + (s.abgelaufen ? "&abgelaufen=1" : ""));
   if (token !== view) return;
   const again = () => route();
   const pick = (capture) => { const input = h("input", { type: "file", multiple: !capture, accept: capture ? "image/*" : ".pdf,image/*", capture: capture ? "environment" : null, hidden: true }); input.onchange = () => docUpload(input.files, () => { toast("Wird gelesen …"); again(); }); document.body.append(input); input.click(); setTimeout(() => input.remove(), 60000); };
   const search = h("input", { class: "field", type: "search", value: s.q, placeholder: "Suchen in allen Dokumenten …", "aria-label": "Dokumente durchsuchen", onkeydown: ev => { if (ev.key === "Enter") { s.q = search.value.trim(); again(); } } });
   search.addEventListener("search", () => { s.q = search.value.trim(); again(); });
-  const chip = (label, key, value) => h("button", { class: "chip" + (s[key] === value ? " on" : ""), "aria-pressed": String(s[key] === value), onclick: () => { s[key] = value; again(); } }, label);
+  const chip = (label, key, value) => { const on = s[key] === value && !(key === "art" && value === "" && s.abgelaufen); return h("button", { class: "chip" + (on ? " on" : ""), "aria-pressed": String(on), onclick: () => { s[key] = value; if (key === "art") s.abgelaufen = ""; again(); } }, label); };
   const jahre = data.jahre.length ? h("select", { class: "field docyear", "aria-label": "Jahr", onchange: ev => { s.jahr = ev.target.value; again(); } }, h("option", { value: "" }, "Alle Jahre"), data.jahre.map(j => h("option", { value: j, selected: s.jahr === j }, j))) : null;
   const waiting = data.eingang.some(e => e.analyse === "offen");
   if (waiting) setTimeout(() => { if (token === view) again(); }, 2500);
@@ -2594,7 +2594,7 @@ async function documentsPage(token) {
     const dialog = h("dialog", { "aria-label": "Dokument" });
     const message = h("div", { class: "error", role: "alert" });
     dialog.append(h("div", { class: "docdetail" }, h("h2", {}, full.datei), full.bild ? h("img", { class: "docthumb", src: "/api/dokumente/datei?id=" + d.id + "&ansicht=1", alt: "" }) : null, f.node,
-      h("label", { class: "check" }, paid, " bezahlt"), message,
+      h("label", { class: "check" }, paid, " bezahlt"), full.aufbewahren_bis ? h("div", { class: "muted small" }, "Aufbewahren bis " + full.aufbewahren_bis.split("-").reverse().join(".")) : h("div", { class: "muted small" }, "Unbegrenzt aufbewahren"), message,
       full.text ? h("details", {}, h("summary", { class: "muted small" }, "Erkannter Text"), h("pre", { class: "doctext" }, full.text)) : null,
       h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => dialog.close() }, "Schließen"), h("a", { class: "btn", href: "/api/dokumente/datei?id=" + d.id, download: full.datei }, "Herunterladen"),
         h("button", { class: "btn danger", onclick: () => ask({ title: "Dokument löschen?", text: "„" + full.datei + "“ wird unwiderruflich gelöscht.", confirm: "Löschen", danger: true, action: async () => { await api("/api/dokumente/loeschen", { id: d.id }); dialog.close(); again(); } }) }, "Löschen"),
@@ -2604,17 +2604,19 @@ async function documentsPage(token) {
   };
   const item = d => h("button", { class: "card2 docitem", onclick: () => detail(d).catch(report) }, h("div", { class: "docicon" }, icon("dokumente", 22)),
     h("div", { class: "docmeta" }, h("div", { class: "doct" }, d.aussteller || "Unbekannt", " · ", d.art || "Sonstiges"), h("div", { class: "muted small" }, d.datum || "ohne Datum"),
-      h("div", {}, d.faellig && !d.bezahlt ? h("span", { class: "doctag w" }, "fällig " + d.faellig) : null, d.bezahlt ? h("span", { class: "doctag g" }, "bezahlt") : null)), h("div", { class: "docamt" }, euro(d.betrag)));
+      h("div", {}, d.faellig && !d.bezahlt ? h("span", { class: "doctag w" }, "fällig " + d.faellig) : null, d.bezahlt ? h("span", { class: "doctag g" }, "bezahlt") : null, d.aufbewahren_bis && d.aufbewahren_bis < new Date().toISOString().slice(0, 10) ? h("span", { class: "doctag w" }, "Aufbewahrung abgelaufen") : null)), h("div", { class: "docamt" }, euro(d.betrag)));
   const rules = data.regeln.length ? h("details", { class: "card" }, h("summary", {}, "Gelernte Aussteller (" + data.regeln.length + ")"), h("p", { class: "muted small" }, "MastiffOS schlägt diese Art automatisch vor, wenn der Name im Dokument vorkommt."),
     data.regeln.map(r => h("div", { class: "kv" }, h("span", {}, r.aussteller + " → " + (r.art || "")), h("button", { class: "btn", onclick: async () => { try { await api("/api/dokumente/regel/loeschen", { schluessel: r.schluessel }); again(); } catch (error) { report(error); } } }, "Vergessen")))) : null;
+  const keepBox = h("details", { class: "card" }, h("summary", {}, "Aufbewahrungsfristen"), h("p", { class: "muted small" }, "Vorschlag in Jahren ab Ende des Ausstellungsjahres, keine Rechtsberatung. Leer = unbegrenzt. Abgelaufene Dokumente werden nie automatisch gelöscht."),
+    data.arten.map(a => { const inp = h("input", { class: "field", type: "number", min: 1, max: 100, value: data.aufbewahrung[a] == null ? "" : data.aufbewahrung[a], "aria-label": "Jahre für " + a, placeholder: "∞", onchange: async () => { try { await api("/api/dokumente/aufbewahrung", { art: a, jahre: inp.value }); toast("Gespeichert."); again(); } catch (error) { report(error); } } }); return h("div", { class: "kv" }, h("span", {}, a), inp); }));
   const ocr = !data.ocr.pdf && !data.ocr.bilder ? h("div", { class: "banner" }, "Texterkennung ist nicht installiert (pdftotext und tesseract). Dokumente lassen sich trotzdem ablegen, die Felder musst du selbst ausfüllen.") : null;
   show(main, h("div", { class: "cardhead" }, h("h1", {}, "Dokumente"), h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => pick(true) }, icon("image", 16), "Foto"), h("button", { class: "btn primary", onclick: () => pick(false) }, icon("upload", 16), "Hinzufügen"))),
     data.fristen ? h("div", { class: "doctag w" }, data.fristen + (data.fristen === 1 ? " Frist" : " Fristen") + " offen oder bald fällig") : null,
     ocr, data.eingang.length ? h("div", {}, h("h3", {}, "Eingang (" + data.eingang.length + ")"), h("p", { class: "muted small" }, "Bitte prüfen und ablegen. Mehrseitig? Hake die Seiten in der richtigen Reihenfolge an und füge sie zusammen."), data.eingang.length > 1 ? mergeBtn : null, data.eingang.map(entry)) : null,
-    h("div", { class: "docbar" }, search, jahre), h("div", { class: "chips" }, chip("Alle", "art", ""), data.arten.map(a => chip(a, "art", a))),
+    h("div", { class: "docbar" }, search, jahre), h("div", { class: "chips" }, chip("Alle", "art", ""), data.arten.map(a => chip(a, "art", a)), data.abgelaufen || s.abgelaufen ? h("button", { class: "chip" + (s.abgelaufen ? " on" : ""), "aria-pressed": String(!!s.abgelaufen), onclick: () => { s.abgelaufen = s.abgelaufen ? "" : "1"; again(); } }, "Abgelaufen (" + data.abgelaufen + ")") : null),
     data.dokumente.length ? h("div", { class: "actions left" }, h("a", { class: "btn", href: "/api/dokumente/export?jahr=" + encodeURIComponent(s.jahr || "") + "&art=" + encodeURIComponent(s.art || ""), download: "" }, icon("download", 16),
       "Export für den Steuerberater (" + (s.jahr || "alle Jahre") + (s.art ? ", " + s.art : "") + ")")) : null,
-    data.dokumente.length ? data.dokumente.map(item) : emptyBox("foto", data.anzahl === 0 && !s.q && !s.art && !s.jahr ? "Noch keine Dokumente. Mit „Hinzufügen“ oder „Foto“ geht es los." : "Dazu gibt es nichts."), rules);
+    data.dokumente.length ? data.dokumente.map(item) : emptyBox("foto", data.anzahl === 0 && !s.q && !s.art && !s.jahr ? "Noch keine Dokumente. Mit „Hinzufügen“ oder „Foto“ geht es los." : "Dazu gibt es nichts."), keepBox, rules);
 }
 
 async function photosPage(token) {
