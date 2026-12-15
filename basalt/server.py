@@ -1029,7 +1029,7 @@ class Handler(BaseHTTPRequestHandler):
             self.audit("Dokument %s in den Dokumente-Eingang geladen" % query.get("name", "")[:80], user=access.name)
             self.json({"id": did})
             return
-        if path in ("/api/dokumente/ablegen", "/api/dokumente/aendern", "/api/dokumente/loeschen", "/api/dokumente/regel/loeschen"):
+        if path in ("/api/dokumente/ablegen", "/api/dokumente/aendern", "/api/dokumente/loeschen", "/api/dokumente/regel/loeschen", "/api/dokumente/zusammenfuegen"):
             body = self._body()
             if path.endswith("/ablegen"):
                 name = app.dokumente.ablegen(body.get("id"), body)
@@ -1038,6 +1038,9 @@ class Handler(BaseHTTPRequestHandler):
             elif path.endswith("/aendern"):
                 app.dokumente.aendern(body.get("id"), body)
                 self.json({"ok": True})
+            elif path.endswith("/zusammenfuegen"):
+                ids = body.get("ids")
+                self.json({"id": app.dokumente.zusammenfuegen(ids if isinstance(ids, list) else [])})
             elif path.endswith("/regel/loeschen"):
                 app.dokumente.regel_loeschen(self._text(body, "schluessel"))
                 self.json({"ok": True})

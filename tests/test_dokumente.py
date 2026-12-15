@@ -143,6 +143,22 @@ class DokumenteTests(unittest.TestCase):
         late = self.d.fristen(D(2026, 12, 20)); self.assertTrue(late[0][2]); self.assertIn("überfällig", late[0][1])
         self.d.aendern(did, {"bezahlt": True}); self.assertEqual(self.d.fristen(D(2026, 12, 20)), [])
 
+    def test_zusammenfuegen(self):
+        from PIL import Image
+        bufs = []
+        for colour in ("white", "black"):
+            b = io.BytesIO(); Image.new("RGB", (60, 80), colour).save(b, "PNG"); bufs.append(b.getvalue())
+        a = self.add(bufs[0], "seite1.png"); b = self.add(bufs[1], "seite2.png")
+        with self.assertRaises(FileError): self.d.zusammenfuegen([a])
+        with self.assertRaises(FileError): self.d.zusammenfuegen([a, a])
+        new = self.d.zusammenfuegen([b, a])
+        eingang = self.d.overview()["eingang"]
+        self.assertEqual([e["id"] for e in eingang], [new])
+        self.assertTrue(eingang[0]["original"].endswith("_gesamt.pdf"))
+        pdf = open(self.d.datei(new), "rb").read(); self.assertTrue(pdf.startswith(b"%PDF")); self.assertEqual(len(__import__("re").findall(rb"/Type\s*/Page(?!s)", pdf)), 2)
+        with self.assertRaises(FileError): self.d.zusammenfuegen([new, 9999])
+        self.assertEqual(os.listdir(self.d.eingang).__len__(), 1)
+
     def test_pfad_ausbruch(self):
         did = self.add()
         con = self.d._db(); con.execute("UPDATE dok SET datei='../../etc/passwd' WHERE id=?", (did,)); con.commit(); con.close()

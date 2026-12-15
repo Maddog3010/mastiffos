@@ -2571,6 +2571,9 @@ async function documentsPage(token) {
   const jahre = data.jahre.length ? h("select", { class: "field docyear", "aria-label": "Jahr", onchange: ev => { s.jahr = ev.target.value; again(); } }, h("option", { value: "" }, "Alle Jahre"), data.jahre.map(j => h("option", { value: j, selected: s.jahr === j }, j))) : null;
   const waiting = data.eingang.some(e => e.analyse === "offen");
   if (waiting) setTimeout(() => { if (token === view) again(); }, 2500);
+  const sel = [];
+  const mergeBtn = h("button", { class: "btn", hidden: true, onclick: async () => { try { await api("/api/dokumente/zusammenfuegen", { ids: sel.slice() }); toast("Zu einem Dokument zusammengefügt."); again(); } catch (error) { report(error); } } });
+  const mergeSync = () => { mergeBtn.hidden = sel.length < 2; mergeBtn.textContent = sel.length + " Seiten zu einem Dokument zusammenfügen"; };
   const entry = e => {
     e.arten = data.arten;
     let keep = null;
@@ -2578,7 +2581,8 @@ async function documentsPage(token) {
     const warn = e.duplikat ? h("div", { class: "banner bad" }, "Gibt es schon im Archiv.", h("label", { class: "check" }, keep = h("input", { type: "checkbox" }), " trotzdem behalten")) : null;
     const preview = e.bild ? h("img", { class: "docthumb", src: "/api/dokumente/datei?id=" + e.id + "&ansicht=1", alt: "" }) : null;
     const state = e.analyse === "offen" ? h("div", { class: "muted small" }, "Wird gelesen …") : e.analyse === "ohne-text" ? h("div", { class: "muted small" }, data.ocr.bilder ? "Kein Text erkannt. Bitte die Felder selbst ausfüllen." : "Keine Texterkennung installiert. Bitte die Felder selbst ausfüllen.") : null;
-    return h("div", { class: "card docin" }, h("div", { class: "kv" }, h("b", {}, e.original), h("span", { class: "muted small" }, size(e.groesse))), state, warn, preview, f.node,
+    const page = h("input", { type: "checkbox", "aria-label": "Als Seite wählen", onchange: ev => { const at = sel.indexOf(e.id); if (ev.target.checked && at < 0) sel.push(e.id); else if (!ev.target.checked && at >= 0) sel.splice(at, 1); mergeSync(); } });
+    return h("div", { class: "card docin" }, h("div", { class: "kv" }, h("label", { class: "check" }, page, h("b", {}, e.original)), h("span", { class: "muted small" }, size(e.groesse))), state, warn, preview, f.node,
       h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: async () => { try { const r = await api("/api/dokumente/ablegen", Object.assign({ id: e.id, trotzdem: !!(keep && keep.checked) }, f.value())); toast("Abgelegt als " + r.name); again(); } catch (error) { report(error); } } }, "Ablegen"),
         h("button", { class: "btn", onclick: () => ask({ title: "Aus dem Eingang entfernen?", text: "Die Datei „" + e.original + "“ wird gelöscht.", confirm: "Entfernen", danger: true, action: async () => { await api("/api/dokumente/loeschen", { id: e.id }); again(); } }) }, "Verwerfen")));
   };
@@ -2606,7 +2610,7 @@ async function documentsPage(token) {
   const ocr = !data.ocr.pdf && !data.ocr.bilder ? h("div", { class: "banner" }, "Texterkennung ist nicht installiert (pdftotext und tesseract). Dokumente lassen sich trotzdem ablegen, die Felder musst du selbst ausfüllen.") : null;
   show(main, h("div", { class: "cardhead" }, h("h1", {}, "Dokumente"), h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => pick(true) }, icon("image", 16), "Foto"), h("button", { class: "btn primary", onclick: () => pick(false) }, icon("upload", 16), "Hinzufügen"))),
     data.fristen ? h("div", { class: "doctag w" }, data.fristen + (data.fristen === 1 ? " Frist" : " Fristen") + " offen oder bald fällig") : null,
-    ocr, data.eingang.length ? h("div", {}, h("h3", {}, "Eingang (" + data.eingang.length + ")"), h("p", { class: "muted small" }, "Bitte prüfen und ablegen. Auch Dateien im Ordner „Dokumente/Eingang“ (z. B. vom Scanner) erscheinen hier."), data.eingang.map(entry)) : null,
+    ocr, data.eingang.length ? h("div", {}, h("h3", {}, "Eingang (" + data.eingang.length + ")"), h("p", { class: "muted small" }, "Bitte prüfen und ablegen. Mehrseitig? Hake die Seiten in der richtigen Reihenfolge an und füge sie zusammen."), data.eingang.length > 1 ? mergeBtn : null, data.eingang.map(entry)) : null,
     h("div", { class: "docbar" }, search, jahre), h("div", { class: "chips" }, chip("Alle", "art", ""), data.arten.map(a => chip(a, "art", a))),
     data.dokumente.length ? data.dokumente.map(item) : emptyBox("foto", data.anzahl === 0 && !s.q && !s.art && !s.jahr ? "Noch keine Dokumente. Mit „Hinzufügen“ oder „Foto“ geht es los." : "Dazu gibt es nichts."), rules);
 }

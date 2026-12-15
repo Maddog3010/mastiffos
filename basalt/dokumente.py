@@ -450,6 +450,83 @@ class Dokumente:
             finally:
                 con.close()
 
+    def zusammenfuegen(self, ids):
+        """Mehrere Eingangsdateien (Seiten, in der gewählten Reihenfolge) zu einer PDF verbinden."""
+        try:
+            ids = [int(i) for i in ids]
+        except (TypeError, ValueError):
+            raise FileError("Ungültige Auswahl.") from None
+        if len(ids) < 2 or len(set(ids)) != len(ids) or len(ids) > 60:
+            raise FileError("Bitte mindestens zwei verschiedene Seiten wählen (höchstens 60).")
+        with self._lock:
+            rows = [self.row(i) for i in ids]
+            if any(r["zustand"] != "eingang" for r in rows):
+                raise FileError("Nur Dateien aus dem Eingang lassen sich zusammenfügen.")
+            paths = [self._pfad(r["datei"]) for r in rows]
+            if any(p.lower().endswith(".pdf") for p in paths) and not shutil.which("pdfunite"):
+                raise FileError("Zum Zusammenfügen von PDFs fehlt „pdfunite“ (Paket poppler-utils).", 501)
+            try:
+                from PIL import Image
+            except ImportError:
+                raise FileError("Zum Zusammenfügen von Bildern fehlt Pillow (Paket python3-pil).", 501) from None
+            temp = tempfile.mkdtemp(prefix=".dokm-", dir=self.eingang)
+            final = os.path.join(self.eingang, secrets.token_hex(6) + ".pdf")
+            try:
+                teile, bilder = [], []
+
+                def leeren():
+                    if bilder:
+                        pdf = os.path.join(temp, "t%d.pdf" % len(teile))
+                        bilder[0].save(pdf, "PDF", save_all=True, append_images=bilder[1:], resolution=200.0)
+                        teile.append(pdf)
+                        bilder.clear()
+
+                for path in paths:
+                    if path.lower().endswith(".pdf"):
+                        leeren()
+                        teile.append(path)
+                    else:
+                        with Image.open(path) as img:
+                            for frame in range(getattr(img, "n_frames", 1)):
+                                img.seek(frame)
+                                bilder.append(img.convert("RGB"))
+                leeren()
+                if len(teile) == 1:
+                    shutil.copyfile(teile[0], final)
+                else:
+                    done = self.run(["pdfunite"] + teile + [final], capture_output=True, text=True, timeout=300)
+                    if done.returncode != 0:
+                        raise FileError("Zusammenfügen fehlgeschlagen.", 500)
+                digest = hashlib.sha256()
+                with open(final, "rb") as handle:
+                    for block in iter(lambda: handle.read(1 << 20), b""):
+                        digest.update(block)
+                size = os.path.getsize(final)
+            except (OSError, ValueError, subprocess.SubprocessError) as error:
+                if os.path.exists(final):
+                    os.unlink(final)
+                raise FileError("Zusammenfügen fehlgeschlagen: %s" % error, 500) from None
+            except FileError:
+                if os.path.exists(final):
+                    os.unlink(final)
+                raise
+            finally:
+                shutil.rmtree(temp, ignore_errors=True)
+            name = os.path.splitext(rows[0]["original"])[0] + "_gesamt.pdf"
+            new = self._eintragen(final, name, digest.hexdigest(), size)
+            for row, path in zip(rows, paths):
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+            con = self._db()
+            try:
+                con.executemany("DELETE FROM dok WHERE id=?", [(r["id"],) for r in rows])
+                con.commit()
+            finally:
+                con.close()
+            return new
+
     def regel_loeschen(self, schluessel):
         con = self._db()
         try:
