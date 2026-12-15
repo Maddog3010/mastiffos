@@ -75,7 +75,7 @@ def _betrag(text):
 
 def erkenne(text, regeln=()):
     """Schlägt Felder aus dem erkannten Text vor. Alles ist nur ein Vorschlag, der Mensch bestätigt."""
-    result = {"aussteller": None, "art": None, "datum": None, "betrag": None, "faellig": None}
+    result = {"aussteller": None, "art": None, "datum": None, "betrag": None, "faellig": None, "garantie": None}
     lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
     low = (text or "").lower()
     for key, art in SCHLUESSEL:
@@ -123,7 +123,19 @@ def erkenne(text, regeln=()):
         values = [v for v in (_betrag(m) for m in BETRAG.finditer(text or "")) if v is not None]
         best = max(values) if values else None
     result["betrag"] = best
-    for key in ("datum", "faellig"):
+    result["garantie"] = None
+    m = re.search(r"garantie\s*(?:bis|:)?\s*(\d{1,2}\.\d{1,2}\.\d{4})", low)
+    if m and _daten(m.group(1)):
+        result["garantie"] = _daten(m.group(1))[0]
+    else:
+        m = re.search(r"(\d{1,2})\s*jahre?\s*(?:hersteller)?(?:garantie|gewährleistung)", low)
+        if m and result["datum"] and 1 <= int(m.group(1)) <= 30:
+            d = result["datum"]
+            try:
+                result["garantie"] = d.replace(year=d.year + int(m.group(1)))
+            except ValueError:
+                result["garantie"] = d.replace(year=d.year + int(m.group(1)), day=28)
+    for key in ("datum", "faellig", "garantie"):
         if result[key]:
             result[key] = result[key].isoformat()
     return result
@@ -150,6 +162,10 @@ class Dokumente:
                 CREATE INDEX IF NOT EXISTS dok_sha ON dok(sha);
                 CREATE TABLE IF NOT EXISTS regel (schluessel TEXT PRIMARY KEY, aussteller TEXT NOT NULL, art TEXT);
                 CREATE TABLE IF NOT EXISTS aufbewahrung (art TEXT PRIMARY KEY, jahre INTEGER);""")
+            have = {r[1] for r in con.execute("PRAGMA table_info(dok)")}
+            for column in ("gegenstand", "garantie"):
+                if column not in have:
+                    con.execute("ALTER TABLE dok ADD COLUMN %s TEXT" % column)
             con.commit()
             con.close()
             self._ready = True
@@ -282,13 +298,29 @@ class Dokumente:
                 text, ok = "", "fehler"
             rules = [(r["schluessel"], r["aussteller"], r["art"]) for r in con.execute("SELECT * FROM regel")]
             found = erkenne(text + "\n" + row["original"], rules) if text.strip() else erkenne(row["original"], rules)
-            con.execute("UPDATE dok SET text=?, analyse=?, art=?, aussteller=?, datum=?, betrag=?, faellig=? WHERE id=?",
-                        (text, ok, found["art"], found["aussteller"], found["datum"], found["betrag"], found["faellig"], did))
+            con.execute("UPDATE dok SET text=?, analyse=?, art=?, aussteller=?, datum=?, betrag=?, faellig=?, garantie=? WHERE id=?",
+                        (text, ok, found["art"], found["aussteller"], found["datum"], found["betrag"], found["faellig"], found["garantie"], did))
             con.commit()
         finally:
             con.close()
 
     # ------------------------------------------------------------ Ansicht
+    def garantien(self, heute=None, vorlauf=30):
+        """Garantien, die in den nächsten Tagen enden: [(Schlüssel, Text)]."""
+        heute = heute or datetime.date.today()
+        con = self._db()
+        try:
+            rows = con.execute("SELECT id, aussteller, gegenstand, garantie FROM dok WHERE zustand='abgelegt' AND garantie IS NOT NULL AND garantie>=? AND garantie<=? ORDER BY garantie",
+                               (heute.isoformat(), (heute + datetime.timedelta(days=vorlauf)).isoformat())).fetchall()
+        finally:
+            con.close()
+        out = []
+        for r in rows:
+            tage = (datetime.date.fromisoformat(r["garantie"]) - heute).days
+            was = r["gegenstand"] or r["aussteller"] or "Dokument"
+            out.append(("garantie:%d" % r["id"], "Garantie für %s endet am %s (%s)." % (was, r["garantie"], "heute" if tage == 0 else "in %d Tag(en)" % tage)))
+        return out
+
     def aufbewahrung(self):
         """Art -> Jahre (None = unbegrenzt), Vorschläge mit eigenen Änderungen."""
         werte = dict(AUFBEWAHRUNG)
@@ -333,7 +365,7 @@ class Dokumente:
         datum = row["datum"] or datetime.date.fromtimestamp(row["erfasst"]).isoformat()
         return {"id": row["id"], "zustand": row["zustand"], "datei": os.path.basename(row["datei"]), "original": row["original"], "art": row["art"], "aussteller": row["aussteller"],
                 "datum": row["datum"], "betrag": row["betrag"], "faellig": row["faellig"], "bezahlt": bool(row["bezahlt"]), "groesse": row["groesse"], "analyse": row["analyse"],
-                "duplikat": row["duplikat"], "aufbewahren_bis": self._bis(row["datum"], row["art"], werte) if werte is not None and row["zustand"] == "abgelegt" else None,
+                "gegenstand": row["gegenstand"], "garantie": row["garantie"], "duplikat": row["duplikat"], "aufbewahren_bis": self._bis(row["datum"], row["art"], werte) if werte is not None and row["zustand"] == "abgelegt" else None,
                 "vorschlag": dateiname(datum, row["aussteller"], row["art"] or "Sonstiges", ext), "bild": ext.lower() != ".pdf", "erfasst": row["erfasst"]}
 
     def fristen(self, heute=None, vorlauf=3):
@@ -367,7 +399,7 @@ class Dokumente:
             if re.fullmatch(r"\d{4}", jahr or ""):
                 sql += " AND substr(coalesce(datum, ''), 1, 4)=?"; args.append(jahr)
             for word in re.findall(r"\S+", q or "")[:6]:
-                sql += " AND (lower(coalesce(aussteller,'')||' '||coalesce(art,'')||' '||datei||' '||text) LIKE ? ESCAPE '\\')"
+                sql += " AND (lower(coalesce(aussteller,'')||' '||coalesce(gegenstand,'')||' '||coalesce(art,'')||' '||datei||' '||text) LIKE ? ESCAPE '\\')"
                 args.append("%" + word.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
             docs = [self._zeile(r, werte=werte) for r in con.execute(sql + " ORDER BY coalesce(datum, '') DESC, id DESC LIMIT 300", args)]
             alle = [self._bis(r["datum"], r["art"], werte) for r in con.execute("SELECT datum, art FROM dok WHERE zustand='abgelegt'")]
@@ -381,7 +413,7 @@ class Dokumente:
             con.close()
         t = self.werkzeuge()
         return {"eingang": eingang, "dokumente": docs, "jahre": years, "anzahl": count, "arten": list(ARTEN), "regeln": rules,
-                "fristen": len(self.fristen()), "abgelaufen": vorbei, "aufbewahrung": werte, "ocr": {"pdf": t["pdftotext"], "bilder": t["tesseract"]}, "ordner": "Dokumente"}
+                "fristen": len(self.fristen()), "abgelaufen": vorbei, "garantien": len(self.garantien()), "aufbewahrung": werte, "ocr": {"pdf": t["pdftotext"], "bilder": t["tesseract"]}, "ordner": "Dokumente"}
 
     def row(self, did):
         con = self._db()
@@ -433,6 +465,17 @@ class Dokumente:
                 raise FileError("Der Betrag ist ungültig.")
         return art, aussteller, datum, betrag, faellig
 
+    @staticmethod
+    def _zusatz(data, row):
+        gegenstand = " ".join(str(data.get("gegenstand", row["gegenstand"]) or "").split())[:60] or None
+        garantie = str(data.get("garantie", row["garantie"]) or "") or None
+        if garantie:
+            try:
+                datetime.date.fromisoformat(garantie)
+            except ValueError:
+                raise FileError("Das Garantieende ist ungültig.") from None
+        return gegenstand, garantie
+
     def _ziel(self, datum, art, aussteller, ext, skip=None):
         year = (datum or datetime.date.today().isoformat())[:4]
         folder = os.path.join(self.base, year, ORDNER[art])
@@ -453,13 +496,14 @@ class Dokumente:
             if row["duplikat"] and not data.get("trotzdem"):
                 raise FileError("Dieses Dokument gibt es schon. Zum Ablegen „trotzdem behalten“ wählen.", 409)
             art, aussteller, datum, betrag, faellig = self._felder(data, row)
+            gegenstand, garantie = self._zusatz(data, row)
             src = self._pfad(row["datei"])
             target = self._ziel(datum, art, aussteller, os.path.splitext(src)[1])
             os.rename(src, target)
             con = self._db()
             try:
-                con.execute("UPDATE dok SET zustand='abgelegt', datei=?, art=?, aussteller=?, datum=?, betrag=?, faellig=? WHERE id=?",
-                            (os.path.relpath(target, self.base), art, aussteller, datum, betrag, faellig, row["id"]))
+                con.execute("UPDATE dok SET zustand='abgelegt', datei=?, art=?, aussteller=?, datum=?, betrag=?, faellig=?, gegenstand=?, garantie=? WHERE id=?",
+                            (os.path.relpath(target, self.base), art, aussteller, datum, betrag, faellig, gegenstand, garantie, row["id"]))
                 if aussteller and len(aussteller) >= 3 and aussteller.lower() != "unbekannt":
                     con.execute("INSERT INTO regel (schluessel, aussteller, art) VALUES (?, ?, ?) ON CONFLICT(schluessel) DO UPDATE SET aussteller=excluded.aussteller, art=excluded.art",
                                 (aussteller.lower(), aussteller, art))
@@ -472,6 +516,7 @@ class Dokumente:
         with self._lock:
             row = self.row(did)
             art, aussteller, datum, betrag, faellig = self._felder(data, row)
+            gegenstand, garantie = self._zusatz(data, row)
             path = self._pfad(row["datei"])
             target = path
             if row["zustand"] == "abgelegt":
@@ -481,8 +526,8 @@ class Dokumente:
             bezahlt = int(bool(data["bezahlt"])) if "bezahlt" in data else row["bezahlt"]
             con = self._db()
             try:
-                con.execute("UPDATE dok SET datei=?, art=?, aussteller=?, datum=?, betrag=?, faellig=?, bezahlt=? WHERE id=?",
-                            (os.path.relpath(target, self.base), art, aussteller, datum, betrag, faellig, bezahlt, row["id"]))
+                con.execute("UPDATE dok SET datei=?, art=?, aussteller=?, datum=?, betrag=?, faellig=?, bezahlt=?, gegenstand=?, garantie=? WHERE id=?",
+                            (os.path.relpath(target, self.base), art, aussteller, datum, betrag, faellig, bezahlt, gegenstand, garantie, row["id"]))
                 con.commit()
             finally:
                 con.close()

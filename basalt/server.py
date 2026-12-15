@@ -390,6 +390,16 @@ class App:
                 self.events.add("warnung", "Frist: " + " ".join(text.split()), mail=True)
         self.gemeldet.keep_only("dokument:", keys)
         keys = set()
+        try:
+            garantien = self.dokumente.garantien()
+        except Exception:
+            garantien = []
+        for key, text in garantien:
+            keys.add(key)
+            if self.gemeldet.due(key, 24 * 7):
+                self.events.add("warnung", text, mail=True)
+        self.gemeldet.keep_only("garantie:", keys)
+        keys = set()
         zeit = self.zeitreise.overview(sizes=False)
         for share in zeit["freigaben"]:
             if share["an"] and share.get("ergebnis") == "fehler":

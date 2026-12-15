@@ -4,6 +4,7 @@
 
 | Version | Inhalt |
 |:---:|---|
+| **0.60.0** | Dokumente: Gegenstand und Garantie. Zu jedem Dokument ein Gegenstand (z. B. Wärmepumpe) und „Garantie bis“, aus dem Text erkannt („3 Jahre Garantie“, „Garantie bis …“); Suche über den Gegenstand; Erinnerung 30 Tage vor Garantieende. |
 | **0.59.0** | Dokumente: Aufbewahrungsfristen. Vorschlag je Art in Jahren (änderbar, leer = unbegrenzt), „Aufbewahren bis“ im Dokument, Filter „Abgelaufen“. Nichts wird automatisch gelöscht. |
 | **0.58.0** | Dokumente: Export für den Steuerberater. ZIP mit allen Dokumenten (nach Art sortiert) und Übersicht.csv (Datum, Aussteller, Art, Betrag, Frist, bezahlt, Summe), wahlweise nach Jahr und Art gefiltert; öffnet sich direkt in Excel. |
 | **0.57.0** | Dokumente: mehrseitige Dokumente. Seiten im Eingang in der gewünschten Reihenfolge anhaken und zu einer PDF zusammenfügen (Bilder und PDFs gemischt; braucht Pillow und poppler-utils/pdfunite). |

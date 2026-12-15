@@ -189,6 +189,25 @@ class DokumenteTests(unittest.TestCase):
         with self.assertRaises(FileError): self.d.aufbewahrung_setzen("Quatsch", 3)
         self.assertEqual(len(self.d.overview()["dokumente"]), 3)
 
+    def test_garantie(self):
+        import datetime
+        f = dokumente.erkenne("Media Markt\nKaufbeleg\nDatum: 20.06.2025\nSumme 799,00 EUR\n3 Jahre Garantie auf das Gerät")
+        self.assertEqual(f["garantie"], "2028-06-20")
+        self.assertEqual(dokumente.erkenne("Firma\nKaufbeleg\nDatum 01.02.2024\nGarantie bis 31.12.2026")["garantie"], "2026-12-31")
+        self.assertIsNone(dokumente.erkenne(RECHNUNG)["garantie"])
+        did = self.add(); self.d.ablegen(did, {"aussteller": "Elektro Meyer", "art": "Kaufbeleg", "datum": "2026-12-03", "gegenstand": "Wärmepumpe", "garantie": "2026-12-30"})
+        D = datetime.date
+        self.assertEqual(self.d.garantien(D(2026, 11, 1)), []); g = self.d.garantien(D(2026, 12, 15))
+        self.assertEqual(len(g), 1); self.assertIn("Wärmepumpe", g[0][1]); self.assertIn("15 Tag", g[0][1]); self.assertEqual(self.d.garantien(D(2027, 1, 2)), [])
+        self.assertEqual([x["id"] for x in self.d.overview(q="wärmepumpe")["dokumente"]], [did])
+        self.d.aendern(did, {"garantie": "2030-01-01"}); self.assertEqual(self.d.detail(did)["garantie"], "2030-01-01")
+        with self.assertRaises(FileError): self.d.aendern(did, {"garantie": "morgen"})
+
+    def test_alte_datenbank(self):
+        import sqlite3
+        self.d._db().close(); con = sqlite3.connect(self.d.db_path); con.execute("DROP TABLE dok"); con.execute("CREATE TABLE dok (id INTEGER PRIMARY KEY AUTOINCREMENT, zustand TEXT NOT NULL, datei TEXT NOT NULL UNIQUE, original TEXT NOT NULL, sha TEXT NOT NULL, groesse INTEGER NOT NULL, art TEXT, aussteller TEXT, datum TEXT, betrag REAL, faellig TEXT, bezahlt INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '', erfasst REAL NOT NULL, duplikat INTEGER, analyse TEXT NOT NULL DEFAULT 'offen')"); con.commit(); con.close()
+        d2 = dokumente.Dokumente(self.d.cfg, run=self.d.run); d2.overview(); self.assertIn("garantien", d2.overview())
+
     def test_pfad_ausbruch(self):
         did = self.add()
         con = self.d._db(); con.execute("UPDATE dok SET datei='../../etc/passwd' WHERE id=?", (did,)); con.commit(); con.close()
