@@ -2612,6 +2612,8 @@ async function documentsPage(token) {
     data.fristen ? h("div", { class: "doctag w" }, data.fristen + (data.fristen === 1 ? " Frist" : " Fristen") + " offen oder bald fällig") : null,
     ocr, data.eingang.length ? h("div", {}, h("h3", {}, "Eingang (" + data.eingang.length + ")"), h("p", { class: "muted small" }, "Bitte prüfen und ablegen. Mehrseitig? Hake die Seiten in der richtigen Reihenfolge an und füge sie zusammen."), data.eingang.length > 1 ? mergeBtn : null, data.eingang.map(entry)) : null,
     h("div", { class: "docbar" }, search, jahre), h("div", { class: "chips" }, chip("Alle", "art", ""), data.arten.map(a => chip(a, "art", a))),
+    data.dokumente.length ? h("div", { class: "actions left" }, h("a", { class: "btn", href: "/api/dokumente/export?jahr=" + encodeURIComponent(s.jahr || "") + "&art=" + encodeURIComponent(s.art || ""), download: "" }, icon("download", 16),
+      "Export für den Steuerberater (" + (s.jahr || "alle Jahre") + (s.art ? ", " + s.art : "") + ")")) : null,
     data.dokumente.length ? data.dokumente.map(item) : emptyBox("foto", data.anzahl === 0 && !s.q && !s.art && !s.jahr ? "Noch keine Dokumente. Mit „Hinzufügen“ oder „Foto“ geht es los." : "Dazu gibt es nichts."), rules);
 }
 

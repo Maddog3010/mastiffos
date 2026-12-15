@@ -4,6 +4,7 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import ssl
 import sys
@@ -861,6 +862,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/dokumente/datei":
             real = app.dokumente.datei(query.get("id", "0"))
             self._send_file(real, query.get("ansicht") == "1")
+        elif path == "/api/dokumente/export":
+            folder, target, count = app.dokumente.export(query.get("jahr", ""), query.get("art", ""))
+            try:
+                self.audit("Dokumente exportiert (%d)" % count, user=access.name)
+                self._send_file(target, False)
+            finally:
+                shutil.rmtree(folder, ignore_errors=True)
         elif path == "/api/usb":
             self.json(app.usb.overview())
         elif path == "/api/laufwerke":

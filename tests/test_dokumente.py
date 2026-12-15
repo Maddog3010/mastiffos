@@ -159,6 +159,21 @@ class DokumenteTests(unittest.TestCase):
         with self.assertRaises(FileError): self.d.zusammenfuegen([new, 9999])
         self.assertEqual(os.listdir(self.d.eingang).__len__(), 1)
 
+    def test_export(self):
+        import zipfile, shutil
+        a = self.add(b"%PDF-1.4 eins", "a.pdf"); self.d.ablegen(a, {"aussteller": "=Evil(1)", "art": "Rechnung", "datum": "2026-03-01", "betrag": 10.5})
+        b = self.add(b"%PDF-1.4 zwei", "b.pdf"); self.d.ablegen(b, {"aussteller": "Meier", "art": "Vertrag", "datum": "2025-05-02", "betrag": 4})
+        folder, target, count = self.d.export("2026", "")
+        with zipfile.ZipFile(target) as z:
+            names = z.namelist(); csv_text = z.read("Uebersicht.csv").decode("utf-8-sig")
+        shutil.rmtree(folder); self.assertFalse(os.path.exists(target))
+        self.assertEqual(count, 1); self.assertTrue(any(n.startswith("Rechnungen/") for n in names)); self.assertEqual(len(names), 2)
+        self.assertIn("'=Evil(1)", csv_text); self.assertIn("10,50", csv_text); self.assertNotIn("Meier", csv_text)
+        folder, target, count = self.d.export("", ""); self.assertEqual(count, 2); shutil.rmtree(folder)
+        with self.assertRaises(FileError): self.d.export("1999", "")
+        with self.assertRaises(FileError): self.d.export("20x6", "")
+        with self.assertRaises(FileError): self.d.export("", "Quatsch")
+
     def test_pfad_ausbruch(self):
         did = self.add()
         con = self.d._db(); con.execute("UPDATE dok SET datei='../../etc/passwd' WHERE id=?", (did,)); con.commit(); con.close()

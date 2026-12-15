@@ -6,7 +6,9 @@ Fälligkeit vor und baut den Dateinamen JJJJ-MM-TT_Aussteller_Art.ext. Erst nach
 Das Original bleibt unverändert, nur sein Name im Archiv folgt dem Schema. Alles liegt im Datenordner und ist damit von Zeitreise
 und Sicherung abgedeckt. Die Datenbank (SQLite) liegt als versteckte Datei daneben.
 """
+import csv
 import datetime
+import io
 import hashlib
 import os
 import re
@@ -17,6 +19,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import zipfile
 
 from .files import FileError
 
@@ -526,6 +529,61 @@ class Dokumente:
             finally:
                 con.close()
             return new
+
+    def export(self, jahr="", art=""):
+        """ZIP für den Steuerberater: Übersicht.csv (Excel-tauglich) und die Dokumente nach Art sortiert.
+        Gibt (Ordner, Zipdatei, Anzahl) zurück; der Aufrufer löscht den Ordner nach dem Senden."""
+        if jahr and not re.fullmatch(r"\d{4}", jahr):
+            raise FileError("Ungültiges Jahr.")
+        if art and art not in ARTEN:
+            raise FileError("Ungültige Art.")
+        sql, args = "SELECT * FROM dok WHERE zustand='abgelegt'", []
+        if jahr:
+            sql += " AND substr(coalesce(datum, ''), 1, 4)=?"; args.append(jahr)
+        if art:
+            sql += " AND art=?"; args.append(art)
+        con = self._db()
+        try:
+            rows = con.execute(sql + " ORDER BY coalesce(datum, ''), id", args).fetchall()
+        finally:
+            con.close()
+        if not rows:
+            raise FileError("Dazu gibt es keine Dokumente.", 404)
+
+        def zelle(value):
+            text = "" if value is None else str(value)
+            return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+        out = io.StringIO()
+        writer = csv.writer(out, delimiter=";", lineterminator="\r\n")
+        writer.writerow(["Datum", "Aussteller", "Art", "Betrag (EUR)", "Fällig am", "Bezahlt", "Datei"])
+        total, folder = 0.0, tempfile.mkdtemp(prefix=".export-", dir=self.base)
+        name = "Dokumente-%s%s.zip" % (jahr or "alle", "-" + art if art else "")
+        target = os.path.join(folder, name)
+        try:
+            with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
+                count = 0
+                for row in rows:
+                    try:
+                        real = self._pfad(row["datei"])
+                    except FileError:
+                        continue
+                    if not os.path.isfile(real):
+                        continue
+                    inner = "%s/%s" % (ORDNER.get(row["art"], "Sonstiges"), os.path.basename(real))
+                    archive.write(real, inner)
+                    count += 1
+                    total += row["betrag"] or 0
+                    writer.writerow([row["datum"] or "", zelle(row["aussteller"]), zelle(row["art"]),
+                                     ("%.2f" % row["betrag"]).replace(".", ",") if row["betrag"] is not None else "",
+                                     row["faellig"] or "", "ja" if row["bezahlt"] else "nein", inner])
+                writer.writerow([])
+                writer.writerow(["Summe", "", "", ("%.2f" % total).replace(".", ","), "", "", "%d Dokumente" % count])
+                archive.writestr("Uebersicht.csv", "\ufeff" + out.getvalue())
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return folder, target, count
 
     def regel_loeschen(self, schluessel):
         con = self._db()
