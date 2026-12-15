@@ -673,3 +673,25 @@ html[data-stil="sw"] .seg > button.btn { border-radius: 0; }
 
 .lwdisk { border: 1px solid var(--line, #2a2a30); border-radius: 12px; padding: 12px; margin-top: 12px; display: grid; gap: 8px; }
 .lwpart { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line, #2a2a30); }
+
+.docbar { display: flex; gap: 8px; align-items: center; margin: 12px 0 8px; }
+.docbar .field { flex: 1; }
+.docyear { max-width: 9rem; flex: none !important; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.docin { display: grid; gap: 10px; margin-bottom: 12px; }
+.docform { display: grid; gap: 10px; }
+.docgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.docname { font-size: var(--fs-sm); color: var(--muted); word-break: break-all; }
+.docthumb { max-width: 100%; max-height: 220px; border-radius: 10px; object-fit: contain; background: var(--inner); justify-self: center; }
+.docitem { width: 100%; text-align: left; color: inherit; font: inherit; background: var(--card-bg); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: flex; gap: 12px; align-items: center; margin-bottom: 8px; cursor: pointer; }
+.docicon { flex: none; width: 42px; height: 42px; border-radius: 10px; display: grid; place-items: center; background: var(--raise); }
+.docmeta { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.doct { font-weight: 600; }
+.docamt { font-weight: 700; white-space: nowrap; }
+.docdetail { display: grid; gap: 10px; min-width: min(92vw, 30rem); }
+.doctext { white-space: pre-wrap; max-height: 12rem; overflow: auto; font-size: var(--fs-xs); }
+.doctag { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 99px; margin: 4px 4px 0 0; }
+.doctag.g { background: var(--ok-bg); color: var(--ok-text); border: 1px solid var(--ok-line); }
+.doctag.w { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-line); }
+
+.chip { border: 1px solid var(--line2); border-radius: var(--r-pill); padding: 6px 14px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }

@@ -1,0 +1,441 @@
+"""Dokumente: Archiv für Rechnungen, Verträge, Garantien und Belege.
+
+Neue Dateien landen im Eingang (Hochladen, Foto, oder eine Datei im Ordner Dokumente/Eingang, z. B. per Scanner "Scan to Folder").
+MastiffOS liest den Text (pdftotext, bei Bildern und Scans Tesseract, wenn installiert), schlägt Aussteller, Art, Datum, Betrag und
+Fälligkeit vor und baut den Dateinamen JJJJ-MM-TT_Aussteller_Art.ext. Erst nach deiner Bestätigung wird abgelegt: Dokumente/JJJJ/Art/.
+Das Original bleibt unverändert, nur sein Name im Archiv folgt dem Schema. Alles liegt im Datenordner und ist damit von Zeitreise
+und Sicherung abgedeckt. Die Datenbank (SQLite) liegt als versteckte Datei daneben.
+"""
+import datetime
+import hashlib
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+
+from .files import FileError
+
+ARTEN = ("Rechnung", "Kaufbeleg", "Kassenbon", "Vertrag", "Garantie", "Bescheid", "Versicherung", "Kündigung", "Kontoauszug", "Sonstiges")
+ORDNER = {"Rechnung": "Rechnungen", "Kaufbeleg": "Kaufbelege", "Kassenbon": "Kassenbons", "Vertrag": "Verträge", "Garantie": "Garantien", "Bescheid": "Bescheide",
+          "Versicherung": "Versicherungen", "Kündigung": "Kündigungen", "Kontoauszug": "Kontoauszüge", "Sonstiges": "Sonstiges"}
+ENDUNGEN = (".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp")
+MAX_BYTES = 120 * 2 ** 20
+SCHLUESSEL = (("Kassenbon", r"kassenbon|kassenbeleg|\bbon\b"), ("Kaufbeleg", r"kaufbeleg|kaufvertrag|garantiekarte|lieferschein"), ("Kündigung", r"kündigung"),
+              ("Kontoauszug", r"kontoauszug"), ("Versicherung", r"versicherungsschein|police|versicherungsnummer"), ("Bescheid", r"bescheid"),
+              ("Vertrag", r"\bvertrag|vereinbarung"), ("Garantie", r"garantie"), ("Rechnung", r"rechnung|invoice|abrechnung|rechnungsnummer"))
+GEWICHT = re.compile(r"gesamt|summe|endbetrag|rechnungsbetrag|zu zahlen|zahlbetrag|brutto|total|betrag", re.I)
+FAELLIG = re.compile(r"fällig|zahlbar bis|zahlungsziel|zahlen bis", re.I)
+DATUM_PUNKT = re.compile(r"\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})\b")
+DATUM_ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+BETRAG = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})*|\d+),(\d{2})(?!\d)")
+FUELL = {"rechnung", "invoice", "kassenbon", "beleg", "seite", "datum", "kunde", "kundennummer", "betreff", "angebot", "lieferschein"}
+
+
+def _umschreiben(text):
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("Ä", "Ae"), ("Ö", "Oe"), ("Ü", "Ue"), ("ß", "ss"), ("&", "und")):
+        text = text.replace(a, b)
+    return re.sub(r"-{2,}", "-", re.sub(r"[^A-Za-z0-9]+", "-", text)).strip("-")
+
+
+def dateiname(datum, aussteller, art, endung):
+    """JJJJ-MM-TT_Aussteller_Art.ext, ohne Leerzeichen und Umlaute."""
+    return "%s_%s_%s%s" % (datum, (_umschreiben(aussteller or "")[:40].strip("-") or "Unbekannt"), _umschreiben(art or "Sonstiges") or "Sonstiges", endung.lower())
+
+
+def _datum(match, punkt):
+    try:
+        d = datetime.date(int(match.group(3)), int(match.group(2)), int(match.group(1))) if punkt else datetime.date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    except ValueError:
+        return None
+    return d if 1990 <= d.year <= datetime.date.today().year + 2 else None
+
+
+def _daten(zeile):
+    found = [_datum(m, True) for m in DATUM_PUNKT.finditer(zeile)] + [_datum(m, False) for m in DATUM_ISO.finditer(zeile)]
+    return [d for d in found if d]
+
+
+def _betrag(text):
+    try:
+        return float(text.group(1).replace(".", "") + "." + text.group(2))
+    except ValueError:
+        return None
+
+
+def erkenne(text, regeln=()):
+    """Schlägt Felder aus dem erkannten Text vor. Alles ist nur ein Vorschlag, der Mensch bestätigt."""
+    result = {"aussteller": None, "art": None, "datum": None, "betrag": None, "faellig": None}
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
+    low = (text or "").lower()
+    for key, art in SCHLUESSEL:
+        if re.search(art, low):
+            result["art"] = key
+            break
+    for schluessel, aussteller, art in regeln:        # gelernte Aussteller haben Vorrang
+        if schluessel and schluessel in low:
+            result["aussteller"] = aussteller
+            if art:
+                result["art"] = art
+            break
+    if not result["aussteller"]:
+        for line in lines[:10]:
+            words = re.findall(r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß&.\-]+", line)
+            if len(words) >= 1 and len(line) >= 3 and sum(c.isalpha() for c in line) >= 3 and not (set(w.lower().strip(".") for w in words) <= FUELL) and not DATUM_PUNKT.search(line):
+                result["aussteller"] = " ".join(line.split())[:40]
+                break
+    for line in lines:
+        if re.search(r"rechnungsdatum|belegdatum|datum", line, re.I):
+            found = _daten(line)
+            if found:
+                result["datum"] = found[0]
+                break
+    if not result["datum"]:
+        for line in lines:
+            found = _daten(line)
+            if found and not FAELLIG.search(line):
+                result["datum"] = found[0]
+                break
+    for index, line in enumerate(lines):
+        if FAELLIG.search(line):
+            found = _daten(line) or (_daten(lines[index + 1]) if index + 1 < len(lines) else [])
+            if found:
+                result["faellig"] = found[0]
+                break
+    best = None
+    for index, line in enumerate(lines):
+        if GEWICHT.search(line):
+            values = [_betrag(m) for m in BETRAG.finditer(line)] or ([_betrag(m) for m in BETRAG.finditer(lines[index + 1])] if index + 1 < len(lines) else [])
+            values = [v for v in values if v is not None]
+            if values:
+                best = values[-1] if best is None else max(best, values[-1])
+    if best is None:
+        values = [v for v in (_betrag(m) for m in BETRAG.finditer(text or "")) if v is not None]
+        best = max(values) if values else None
+    result["betrag"] = best
+    for key in ("datum", "faellig"):
+        if result[key]:
+            result[key] = result[key].isoformat()
+    return result
+
+
+class Dokumente:
+    def __init__(self, cfg, run=subprocess.run):
+        self.cfg, self.run = cfg, run
+        self.base = os.path.join(cfg["data_dir"], "Dokumente")
+        self.eingang = os.path.join(self.base, "Eingang")
+        self.db_path = os.path.join(self.base, ".dokumente.db")
+        self._lock = threading.RLock()
+        self._ready = False
+        self._tools = None
+
+    # ------------------------------------------------------------ Grundlage
+    def _db(self):
+        if not self._ready:
+            os.makedirs(self.eingang, exist_ok=True)
+            con = sqlite3.connect(self.db_path)
+            con.executescript("""CREATE TABLE IF NOT EXISTS dok (id INTEGER PRIMARY KEY AUTOINCREMENT, zustand TEXT NOT NULL, datei TEXT NOT NULL UNIQUE,
+                original TEXT NOT NULL, sha TEXT NOT NULL, groesse INTEGER NOT NULL, art TEXT, aussteller TEXT, datum TEXT, betrag REAL, faellig TEXT,
+                bezahlt INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL DEFAULT '', erfasst REAL NOT NULL, duplikat INTEGER, analyse TEXT NOT NULL DEFAULT 'offen');
+                CREATE INDEX IF NOT EXISTS dok_sha ON dok(sha);
+                CREATE TABLE IF NOT EXISTS regel (schluessel TEXT PRIMARY KEY, aussteller TEXT NOT NULL, art TEXT);""")
+            con.commit()
+            con.close()
+            self._ready = True
+        con = sqlite3.connect(self.db_path, timeout=20)
+        con.row_factory = sqlite3.Row
+        return con
+
+    def werkzeuge(self):
+        if self._tools is None:
+            langs = ""
+            if shutil.which("tesseract"):
+                try:
+                    langs = self.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=20).stdout
+                except (OSError, subprocess.SubprocessError):
+                    langs = ""
+            self._tools = {"pdftotext": bool(shutil.which("pdftotext")), "tesseract": bool(shutil.which("tesseract")), "sprachen": "deu+eng" if "deu" in langs else "eng"}
+        return self._tools
+
+    def _pfad(self, rel):
+        real = os.path.realpath(os.path.join(self.base, rel))
+        if not real.startswith(os.path.realpath(self.base) + os.sep):
+            raise FileError("Ungültiger Pfad.")
+        return real
+
+    # ------------------------------------------------------------ Aufnehmen
+    def aufnehmen(self, name, stream, length):
+        ext = os.path.splitext(str(name or ""))[1].lower()
+        if ext not in ENDUNGEN:
+            raise FileError("Erlaubt sind PDF und Bilder (JPG, PNG, TIFF, WEBP).")
+        if length <= 0 or length > MAX_BYTES:
+            raise FileError("Die Datei ist leer oder größer als 120 MB.")
+        self._db()
+        if shutil.disk_usage(self.base).free < length + 200 * 2 ** 20:
+            raise FileError("Nicht genug freier Speicher.", 507)
+        temp = os.path.join(self.eingang, ".hoch-" + secrets.token_hex(8))
+        digest = hashlib.sha256()
+        try:
+            with open(temp, "wb") as handle:
+                left = length
+                while left:
+                    block = stream.read(min(1 << 20, left))
+                    if not block:
+                        raise FileError("Die Übertragung wurde abgebrochen.")
+                    digest.update(block)
+                    handle.write(block)
+                    left -= len(block)
+                handle.flush()
+                os.fsync(handle.fileno())
+            final = os.path.join(self.eingang, secrets.token_hex(6) + ext)
+            os.rename(temp, final)
+        except OSError as error:
+            raise FileError("Speichern fehlgeschlagen: %s" % error.strerror, 500) from None
+        finally:
+            if os.path.exists(temp):
+                os.unlink(temp)
+        return self._eintragen(final, os.path.basename(str(name)), digest.hexdigest(), length)
+
+    def einlesen(self):
+        """Dateien, die direkt im Eingangsordner liegen (Scanner, Netzwerkordner), übernehmen."""
+        self._db()
+        new = []
+        con = self._db()
+        known = {r["datei"] for r in con.execute("SELECT datei FROM dok WHERE zustand='eingang'")}
+        con.close()
+        for entry in sorted(os.listdir(self.eingang)):
+            path = os.path.join(self.eingang, entry)
+            rel = os.path.relpath(path, self.base)
+            if entry.startswith(".") or rel in known or not os.path.isfile(path) or os.path.islink(path):
+                continue
+            if os.path.splitext(entry)[1].lower() not in ENDUNGEN or time.time() - os.path.getmtime(path) < 10:
+                continue
+            digest = hashlib.sha256()
+            with open(path, "rb") as handle:
+                for block in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(block)
+            new.append(self._eintragen(path, entry, digest.hexdigest(), os.path.getsize(path)))
+        return new
+
+    def _eintragen(self, path, original, sha, size):
+        con = self._db()
+        try:
+            dup = con.execute("SELECT id FROM dok WHERE sha=? AND zustand != 'eingang' ORDER BY id LIMIT 1", (sha,)).fetchone() \
+                or con.execute("SELECT id FROM dok WHERE sha=? ORDER BY id LIMIT 1", (sha,)).fetchone()
+            cur = con.execute("INSERT INTO dok (zustand, datei, original, sha, groesse, erfasst, duplikat) VALUES ('eingang', ?, ?, ?, ?, ?, ?)",
+                              (os.path.relpath(path, self.base), original[:200], sha, size, time.time(), dup["id"] if dup else None))
+            con.commit()
+            did = cur.lastrowid
+        finally:
+            con.close()
+        threading.Thread(target=self.analysieren, args=(did,), daemon=True).start()
+        return did
+
+    # ------------------------------------------------------------ Lesen
+    def _text(self, path):
+        tools = self.werkzeuge()
+        text = ""
+        if path.lower().endswith(".pdf") and tools["pdftotext"]:
+            done = self.run(["pdftotext", "-layout", "-l", "6", path, "-"], capture_output=True, text=True, timeout=120)
+            text = done.stdout or ""
+        if len(text.strip()) < 30 and tools["tesseract"]:
+            images = [path]
+            temp = None
+            if path.lower().endswith(".pdf"):
+                if not shutil.which("pdftoppm"):
+                    return text
+                temp = tempfile.mkdtemp(prefix="dok-")
+                self.run(["pdftoppm", "-r", "200", "-l", "3", "-png", path, os.path.join(temp, "s")], capture_output=True, timeout=180)
+                images = sorted(os.path.join(temp, n) for n in os.listdir(temp))
+            parts = []
+            try:
+                for image in images:
+                    done = self.run(["tesseract", image, "stdout", "-l", tools["sprachen"]], capture_output=True, text=True, timeout=180)
+                    parts.append(done.stdout or "")
+            finally:
+                if temp:
+                    shutil.rmtree(temp, ignore_errors=True)
+            text = "\n".join(parts)
+        return text
+
+    def analysieren(self, did):
+        con = self._db()
+        try:
+            row = con.execute("SELECT * FROM dok WHERE id=?", (did,)).fetchone()
+            if not row:
+                return
+            try:
+                text = self._text(self._pfad(row["datei"]))[:200000]
+                ok = "fertig" if text.strip() else "ohne-text"
+            except (OSError, subprocess.SubprocessError, FileError):
+                text, ok = "", "fehler"
+            rules = [(r["schluessel"], r["aussteller"], r["art"]) for r in con.execute("SELECT * FROM regel")]
+            found = erkenne(text + "\n" + row["original"], rules) if text.strip() else erkenne(row["original"], rules)
+            con.execute("UPDATE dok SET text=?, analyse=?, art=?, aussteller=?, datum=?, betrag=?, faellig=? WHERE id=?",
+                        (text, ok, found["art"], found["aussteller"], found["datum"], found["betrag"], found["faellig"], did))
+            con.commit()
+        finally:
+            con.close()
+
+    # ------------------------------------------------------------ Ansicht
+    def _zeile(self, row, name=None):
+        ext = os.path.splitext(row["datei"])[1]
+        datum = row["datum"] or datetime.date.fromtimestamp(row["erfasst"]).isoformat()
+        return {"id": row["id"], "zustand": row["zustand"], "datei": os.path.basename(row["datei"]), "original": row["original"], "art": row["art"], "aussteller": row["aussteller"],
+                "datum": row["datum"], "betrag": row["betrag"], "faellig": row["faellig"], "bezahlt": bool(row["bezahlt"]), "groesse": row["groesse"], "analyse": row["analyse"],
+                "duplikat": row["duplikat"], "vorschlag": dateiname(datum, row["aussteller"], row["art"] or "Sonstiges", ext), "bild": ext.lower() != ".pdf", "erfasst": row["erfasst"]}
+
+    def overview(self, q="", art="", jahr=""):
+        self.einlesen()
+        con = self._db()
+        try:
+            eingang = [self._zeile(r) for r in con.execute("SELECT * FROM dok WHERE zustand='eingang' ORDER BY id")]
+            sql, args = "SELECT * FROM dok WHERE zustand='abgelegt'", []
+            if art in ARTEN:
+                sql += " AND art=?"; args.append(art)
+            if re.fullmatch(r"\d{4}", jahr or ""):
+                sql += " AND substr(coalesce(datum, ''), 1, 4)=?"; args.append(jahr)
+            for word in re.findall(r"\S+", q or "")[:6]:
+                sql += " AND (lower(coalesce(aussteller,'')||' '||coalesce(art,'')||' '||datei||' '||text) LIKE ? ESCAPE '\\')"
+                args.append("%" + word.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+            docs = [self._zeile(r) for r in con.execute(sql + " ORDER BY coalesce(datum, '') DESC, id DESC LIMIT 300", args)]
+            years = [r[0] for r in con.execute("SELECT DISTINCT substr(datum,1,4) FROM dok WHERE zustand='abgelegt' AND datum IS NOT NULL ORDER BY 1 DESC")]
+            count = con.execute("SELECT count(*) FROM dok WHERE zustand='abgelegt'").fetchone()[0]
+            rules = [{"schluessel": r["schluessel"], "aussteller": r["aussteller"], "art": r["art"]} for r in con.execute("SELECT * FROM regel ORDER BY aussteller")]
+        finally:
+            con.close()
+        t = self.werkzeuge()
+        return {"eingang": eingang, "dokumente": docs, "jahre": years, "anzahl": count, "arten": list(ARTEN), "regeln": rules,
+                "ocr": {"pdf": t["pdftotext"], "bilder": t["tesseract"]}, "ordner": "Dokumente"}
+
+    def row(self, did):
+        con = self._db()
+        try:
+            row = con.execute("SELECT * FROM dok WHERE id=?", (int(did),)).fetchone()
+        finally:
+            con.close()
+        if not row:
+            raise FileError("Dokument nicht gefunden.", 404)
+        return row
+
+    def detail(self, did):
+        row = self.row(did)
+        data = self._zeile(row)
+        data["text"] = (row["text"] or "")[:6000]
+        data["ablage"] = row["datei"] if row["zustand"] == "abgelegt" else None
+        return data
+
+    def datei(self, did):
+        return self._pfad(self.row(did)["datei"])
+
+    # ------------------------------------------------------------ Ändern
+    def _felder(self, data, row):
+        art = data.get("art") or row["art"] or "Sonstiges"
+        if art not in ARTEN:
+            raise FileError("Unbekannte Art.")
+        aussteller = " ".join(str(data.get("aussteller", row["aussteller"]) or "").split())[:40] or None
+        datum = str(data.get("datum", row["datum"]) or "") or None
+        if datum:
+            try:
+                datetime.date.fromisoformat(datum)
+            except ValueError:
+                raise FileError("Das Datum ist ungültig (Jahr-Monat-Tag).") from None
+        faellig = str(data.get("faellig", row["faellig"]) or "") or None
+        if faellig:
+            try:
+                datetime.date.fromisoformat(faellig)
+            except ValueError:
+                raise FileError("Die Fälligkeit ist ungültig.") from None
+        betrag = data.get("betrag", row["betrag"])
+        if betrag in ("", None):
+            betrag = None
+        else:
+            try:
+                betrag = round(float(str(betrag).replace(",", ".")), 2)
+            except ValueError:
+                raise FileError("Der Betrag ist ungültig.") from None
+            if not 0 <= betrag <= 10 ** 9:
+                raise FileError("Der Betrag ist ungültig.")
+        return art, aussteller, datum, betrag, faellig
+
+    def _ziel(self, datum, art, aussteller, ext, skip=None):
+        year = (datum or datetime.date.today().isoformat())[:4]
+        folder = os.path.join(self.base, year, ORDNER[art])
+        os.makedirs(folder, exist_ok=True)
+        name = dateiname(datum or datetime.date.today().isoformat(), aussteller, art, ext)
+        stem, end = os.path.splitext(name)
+        n = 1
+        while os.path.exists(os.path.join(folder, name)) and os.path.join(folder, name) != skip:
+            n += 1
+            name = "%s_%d%s" % (stem, n, end)
+        return os.path.join(folder, name)
+
+    def ablegen(self, did, data):
+        with self._lock:
+            row = self.row(did)
+            if row["zustand"] != "eingang":
+                raise FileError("Dieses Dokument ist schon abgelegt.", 409)
+            if row["duplikat"] and not data.get("trotzdem"):
+                raise FileError("Dieses Dokument gibt es schon. Zum Ablegen „trotzdem behalten“ wählen.", 409)
+            art, aussteller, datum, betrag, faellig = self._felder(data, row)
+            src = self._pfad(row["datei"])
+            target = self._ziel(datum, art, aussteller, os.path.splitext(src)[1])
+            os.rename(src, target)
+            con = self._db()
+            try:
+                con.execute("UPDATE dok SET zustand='abgelegt', datei=?, art=?, aussteller=?, datum=?, betrag=?, faellig=? WHERE id=?",
+                            (os.path.relpath(target, self.base), art, aussteller, datum, betrag, faellig, row["id"]))
+                if aussteller and len(aussteller) >= 3 and aussteller.lower() != "unbekannt":
+                    con.execute("INSERT INTO regel (schluessel, aussteller, art) VALUES (?, ?, ?) ON CONFLICT(schluessel) DO UPDATE SET aussteller=excluded.aussteller, art=excluded.art",
+                                (aussteller.lower(), aussteller, art))
+                con.commit()
+            finally:
+                con.close()
+            return os.path.basename(target)
+
+    def aendern(self, did, data):
+        with self._lock:
+            row = self.row(did)
+            art, aussteller, datum, betrag, faellig = self._felder(data, row)
+            path = self._pfad(row["datei"])
+            target = path
+            if row["zustand"] == "abgelegt":
+                target = self._ziel(datum, art, aussteller, os.path.splitext(path)[1], skip=path)
+                if target != path:
+                    os.rename(path, target)
+            bezahlt = int(bool(data["bezahlt"])) if "bezahlt" in data else row["bezahlt"]
+            con = self._db()
+            try:
+                con.execute("UPDATE dok SET datei=?, art=?, aussteller=?, datum=?, betrag=?, faellig=?, bezahlt=? WHERE id=?",
+                            (os.path.relpath(target, self.base), art, aussteller, datum, betrag, faellig, bezahlt, row["id"]))
+                con.commit()
+            finally:
+                con.close()
+
+    def loeschen(self, did):
+        with self._lock:
+            row = self.row(did)
+            try:
+                os.unlink(self._pfad(row["datei"]))
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                raise FileError("Löschen ging nicht: %s" % error.strerror, 500) from None
+            con = self._db()
+            try:
+                con.execute("DELETE FROM dok WHERE id=?", (row["id"],))
+                con.commit()
+            finally:
+                con.close()
+
+    def regel_loeschen(self, schluessel):
+        con = self._db()
+        try:
+            con.execute("DELETE FROM regel WHERE schluessel=?", (str(schluessel),))
+            con.commit()
+        finally:
+            con.close()

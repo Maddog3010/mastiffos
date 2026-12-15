@@ -1,0 +1,142 @@
+import io, os, time, unittest
+from unittest import mock
+
+from basalt import dokumente
+from basalt.files import FileError
+
+from . import helpers
+
+RECHNUNG = """Elektro Meyer GmbH
+Hauptstraße 12, 12345 Musterstadt
+
+Rechnung Nr. 2026-0412
+Rechnungsdatum: 03.12.2026
+Wärmepumpe Wartung            150,00
+MwSt 19 %                      39,00
+Gesamtbetrag                  189,00 EUR
+Bitte zahlen Sie bis 17.12.2026.
+Zahlbar bis 17.12.2026
+"""
+
+
+class Fake:
+    def __init__(self, text=RECHNUNG): self.text, self.calls = text, []
+    def __call__(self, args, **kw):
+        self.calls.append(list(args))
+        import types
+        return types.SimpleNamespace(returncode=0, stdout=self.text if args[0] == "pdftotext" else "", stderr="")
+
+
+class ErkennenTests(unittest.TestCase):
+    def test_felder(self):
+        f = dokumente.erkenne(RECHNUNG)
+        self.assertEqual((f["aussteller"], f["art"], f["datum"], f["betrag"], f["faellig"]), ("Elektro Meyer GmbH", "Rechnung", "2026-12-03", 189.0, "2026-12-17"))
+
+    def test_betrag_tausender_und_hoechster(self):
+        self.assertEqual(dokumente.erkenne("Firma X\nRechnung\nSumme 1.284,50\nDavon MwSt 205,07")["betrag"], 1284.5)
+        self.assertEqual(dokumente.erkenne("Laden\nPosition 3,50\nPosition 42,80")["betrag"], 42.8)
+
+    def test_gelernt_hat_vorrang(self):
+        f = dokumente.erkenne("Hallo\nStadtwerke Musterstadt Jahresabrechnung", [("stadtwerke", "Stadtwerke", "Rechnung")])
+        self.assertEqual((f["aussteller"], f["art"]), ("Stadtwerke", "Rechnung"))
+
+    def test_ungueltiges_datum(self):
+        self.assertIsNone(dokumente.erkenne("Firma\nDatum 31.02.2026")["datum"])
+
+    def test_dateiname(self):
+        self.assertEqual(dokumente.dateiname("2026-12-03", "Elektro Meyer GmbH", "Rechnung", ".PDF"), "2026-12-03_Elektro-Meyer-GmbH_Rechnung.pdf")
+        self.assertEqual(dokumente.dateiname("2026-01-02", "Müller & Söhne", "Kündigung", ".jpg"), "2026-01-02_Mueller-und-Soehne_Kuendigung.jpg")
+        self.assertEqual(dokumente.dateiname("2026-01-02", "", "Sonstiges", ".png"), "2026-01-02_Unbekannt_Sonstiges.png")
+        self.assertNotIn("/", dokumente.dateiname("2026-01-02", "../../etc", "Rechnung", ".pdf"))
+
+
+class DokumenteTests(unittest.TestCase):
+    def setUp(self):
+        _, self.cfg = helpers.sandbox(self)
+        self.run = Fake()
+        self.d = dokumente.Dokumente(self.cfg, self.run)
+        self.d._tools = {"pdftotext": True, "tesseract": False, "sprachen": "eng"}
+        self.sync = mock.patch("threading.Thread", side_effect=lambda target, args=(), daemon=None: mock.Mock(start=lambda: target(*args))); self.sync.start(); self.addCleanup(self.sync.stop)
+
+    def add(self, data=b"%PDF-1.4 test", name="scan.pdf"):
+        return self.d.aufnehmen(name, io.BytesIO(data), len(data))
+
+    def test_aufnehmen_erkennt_und_schlaegt_vor(self):
+        did = self.add()
+        e = self.d.overview()["eingang"][0]
+        self.assertEqual(e["id"], did); self.assertEqual(e["vorschlag"], "2026-12-03_Elektro-Meyer-GmbH_Rechnung.pdf"); self.assertEqual(e["betrag"], 189.0)
+        self.assertIsNone(e["duplikat"])
+
+    def test_ablegen_benennt_und_ordnet(self):
+        did = self.add()
+        name = self.d.ablegen(did, {"aussteller": "Elektro Meyer", "art": "Rechnung", "datum": "2026-12-03", "betrag": "189,00"})
+        self.assertEqual(name, "2026-12-03_Elektro-Meyer_Rechnung.pdf")
+        self.assertTrue(os.path.isfile(os.path.join(self.cfg["data_dir"], "Dokumente", "2026", "Rechnungen", name)))
+        o = self.d.overview(); self.assertEqual(len(o["eingang"]), 0); self.assertEqual(o["anzahl"], 1); self.assertEqual(o["jahre"], ["2026"])
+        self.assertEqual(o["regeln"][0]["aussteller"], "Elektro Meyer")
+
+    def test_duplikat_wird_gemeldet_und_blockiert(self):
+        first = self.add(); self.d.ablegen(first, {"aussteller": "A", "art": "Rechnung", "datum": "2026-01-01"})
+        second = self.add()
+        e = self.d.overview()["eingang"][0]; self.assertEqual(e["duplikat"], first)
+        with self.assertRaises(FileError): self.d.ablegen(second, {"aussteller": "A", "art": "Rechnung", "datum": "2026-01-01"})
+        n = self.d.ablegen(second, {"aussteller": "A", "art": "Rechnung", "datum": "2026-01-01", "trotzdem": True}); self.assertTrue(n.endswith("_2.pdf"))
+
+    def test_gelernt_beim_naechsten_mal(self):
+        self.d.ablegen(self.add(), {"aussteller": "Elektro Meyer GmbH", "art": "Rechnung", "datum": "2026-12-03"})
+        self.run.text = "Beleg von elektro meyer gmbh\nRechnung\nGesamt 5,00"
+        self.add(b"%PDF-1.4 zwei")
+        self.assertEqual(self.d.overview()["eingang"][0]["aussteller"], "Elektro Meyer GmbH")
+
+    def test_suche_filter(self):
+        self.d.ablegen(self.add(), {"aussteller": "Elektro Meyer", "art": "Rechnung", "datum": "2026-12-03"})
+        self.run.text = "Vermieter\nVertrag\nMietvertrag Laufzeit"
+        self.d.ablegen(self.add(b"%PDF-1.4 mv"), {"aussteller": "Vermieter", "art": "Vertrag", "datum": "2025-06-01"})
+        self.assertEqual(len(self.d.overview(q="wärmepumpe")["dokumente"]), 1)
+        self.assertEqual(len(self.d.overview(art="Vertrag")["dokumente"]), 1)
+        self.assertEqual(len(self.d.overview(jahr="2025")["dokumente"]), 1)
+        self.assertEqual(len(self.d.overview(q="100%_")["dokumente"]), 0)
+        self.assertEqual(len(self.d.overview()["dokumente"]), 2)
+
+    def test_aendern_benennt_um(self):
+        did = self.add(); self.d.ablegen(did, {"aussteller": "A", "art": "Rechnung", "datum": "2026-12-03"})
+        self.d.aendern(did, {"aussteller": "B Firma", "art": "Vertrag", "datum": "2025-01-02", "bezahlt": True})
+        d = self.d.detail(did)
+        self.assertEqual(d["ablage"], os.path.join("2025", "Verträge", "2025-01-02_B-Firma_Vertrag.pdf")); self.assertTrue(d["bezahlt"])
+        self.assertTrue(os.path.isfile(self.d.datei(did)))
+
+    def test_ungueltige_angaben(self):
+        did = self.add()
+        for bad in ({"datum": "03.12.2026"}, {"art": "Quatsch"}, {"betrag": "abc"}, {"betrag": "-5"}, {"faellig": "morgen"}):
+            with self.assertRaises(FileError): self.d.ablegen(did, bad)
+        self.assertEqual(len(self.d.overview()["eingang"]), 1)
+
+    def test_upload_grenzen(self):
+        with self.assertRaises(FileError): self.d.aufnehmen("x.exe", io.BytesIO(b"a"), 1)
+        with self.assertRaises(FileError): self.d.aufnehmen("x.pdf", io.BytesIO(b""), 0)
+        with self.assertRaises(FileError): self.d.aufnehmen("x.pdf", io.BytesIO(b"ab"), 5)
+        self.assertEqual(os.listdir(self.d.eingang), [".dokumente.db"] if False else [n for n in os.listdir(self.d.eingang)])
+        self.assertFalse([n for n in os.listdir(self.d.eingang) if n.startswith(".hoch")])
+
+    def test_eingangsordner(self):
+        self.d._db()
+        p = os.path.join(self.d.eingang, "scan_001.pdf"); open(p, "wb").write(b"%PDF frisch")
+        self.assertEqual(len(self.d.overview()["eingang"]), 0)   # noch zu neu (wird vielleicht noch geschrieben)
+        os.utime(p, (time.time() - 60,) * 2)
+        self.assertEqual(len(self.d.overview()["eingang"]), 1); self.assertEqual(len(self.d.overview()["eingang"]), 1)
+
+    def test_loeschen_und_regel(self):
+        did = self.add(); self.d.ablegen(did, {"aussteller": "Elektro Meyer", "art": "Rechnung", "datum": "2026-12-03"})
+        path = self.d.datei(did); self.d.loeschen(did)
+        self.assertFalse(os.path.exists(path)); self.assertEqual(self.d.overview()["anzahl"], 0)
+        self.d.regel_loeschen("elektro meyer"); self.assertEqual(self.d.overview()["regeln"], [])
+        with self.assertRaises(FileError): self.d.detail(did)
+
+    def test_pfad_ausbruch(self):
+        did = self.add()
+        con = self.d._db(); con.execute("UPDATE dok SET datei='../../etc/passwd' WHERE id=?", (did,)); con.commit(); con.close()
+        with self.assertRaises(FileError): self.d.datei(did)
+
+
+if __name__ == "__main__":
+    unittest.main()

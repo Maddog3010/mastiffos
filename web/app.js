@@ -3,6 +3,7 @@
 const app = document.getElementById("app");
 const ICONS = {
   home: "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10",
+  dokumente: "M7 3h7l4 4v14H7zM14 3v5h4M10 13h5M10 17h5",
   folder: "M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   share: "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 10.5l6.8-4M8.6 13.5l6.8 4",
   check: "M20 6L9 17l-5-5", alert: "M12 4l9 16H3zM12 10v4M12 17h.01",
@@ -220,7 +221,7 @@ const phone = !embedded && (() => {
   return Math.min(screen.width, screen.height) < 600 || innerWidth < 600;
 })();
 let mTitle = null, moreBtn = null;
-const PAGE_TITLES = { uebersicht: "Übersicht", dateien: "Dateien", fotos: "Fotos", usb: "USB", zeitreise: "Zeitreise", speicher: "Speicher", benutzer: "Benutzer",
+const PAGE_TITLES = { uebersicht: "Übersicht", dateien: "Dateien", fotos: "Fotos", dokumente: "Dokumente", usb: "USB", zeitreise: "Zeitreise", speicher: "Speicher", benutzer: "Benutzer",
   apps: "Apps", protokoll: "Protokoll", einstellungen: "Einstellungen", papierkorb: "Papierkorb", konto: "Mein Konto", suche: "Suche" };
 const setView = value => { try { localStorage.setItem("basalt-ansicht", value); } catch { /* egal */ } location.hash = ""; location.reload(); };
 function buildMobile() {
@@ -244,7 +245,7 @@ function buildMobile() {
 function moreSheet() {
   const D = window.desktopApps;
   const shown = new Set([...navLinks.querySelectorAll("a")].map(a => a.dataset.key));
-  const keys = ["zeitreise", "papierkorb", "usb", "apps", "benutzer", "protokoll", "einstellungen", "konto", "fotos", "speicher"].filter(k => D.allowed(k) && !shown.has(k));
+  const keys = ["zeitreise", "papierkorb", "usb", "apps", "benutzer", "protokoll", "einstellungen", "konto", "fotos", "dokumente", "speicher"].filter(k => D.allowed(k) && !shown.has(k));
   const close = () => sheet.remove();
   const tile = k => { const icon_ = h("span", { class: "mtile" }, D.sym(k, 24)); icon_.style.setProperty("--tile", D.APPS[k].tile);
     return h("a", { class: "mapp", href: "#" + (D.APPS[k].hash || k), onclick: close }, icon_, h("span", {}, D.label(k))); };
@@ -407,7 +408,7 @@ function renderOverview(s, health) {
     contextMenu(r.left, r.bottom + 4, hidden.length ? hidden.map(id => ({ label: W.NAMES[id], icon: "plus", action: () => store(W.show(layout, id)) })) : [{ label: "Alle Widgets sind sichtbar", disabled: true, action: () => {} }]); };
   const bar = h("div", { class: "dashbar" }, editing
     ? [h("span", { class: "muted small grow" }, "Verschieben, Breite ändern oder entfernen. Gilt für dein Konto in diesem Browser."),
-      h("button", { class: "btn s", onclick: addMenu }, icon("plus", 16), "Widget hinzufügen"),
+      h("button", { class: "btn s", onclick: addMenu }, icon("upload", 16), "Widget hinzufügen"),
       h("button", { class: "btn s", onclick: () => { W.reset(me.name); renderOverview(...lastOverview); } }, "Zurücksetzen"),
       h("button", { class: "btn s primary", onclick: () => { editing = false; renderOverview(...lastOverview); } }, "Fertig")]
     : [h("span", { class: "grow" }), h("button", { class: "btn s", onclick: () => { editing = true; renderOverview(...lastOverview); } }, icon("edit", 16), "Anpassen")]);
@@ -2076,7 +2077,7 @@ async function usersPage(token) {
     };
     await render();
   };
-  const groupCard = h("section", { class: "card pane ugrp" }, h("div", { class: "cardhead" }, h("h2", {}, "Gruppen"), h("button", { class: "btn", onclick: addGroup }, icon("plus", 16), "Neue Gruppe")),
+  const groupCard = h("section", { class: "card pane ugrp" }, h("div", { class: "cardhead" }, h("h2", {}, "Gruppen"), h("button", { class: "btn", onclick: addGroup }, icon("upload", 16), "Neue Gruppe")),
     data.gruppen.length ? h("div", { class: "chips" }, data.gruppen.map(g => h("button", { class: "btn s chip", onclick: () => groupDetail(g), title: g.info || "" }, g.name + " · " + g.mitglieder.length)))
       : h("p", { class: "muted small" }, "Noch keine Gruppen. Mit Gruppen vergibst du Rechte für mehrere Benutzer auf einmal."));
   show(main, h("div", { class: "cardhead" }, h("h1", {}, "Benutzer"), h("div", { class: "actions" }, h("button", { class: "btn", onclick: help }, "Rechte erklärt"),
@@ -2517,6 +2518,98 @@ function groupTitle(key) {
   const [y, m, d] = key.split("-");
   return d ? Number(d) + ". " + MONTHS[m - 1] + " " + y : m ? MONTHS[m - 1] + " " + y : y;
 }
+// ---------- Dokumente ----------
+const docState = { q: "", art: "", jahr: "" };
+const docName = (datum, aussteller, art, ext) => {
+  const fix = t => String(t || "").replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/Ä/g, "Ae").replace(/Ö/g, "Oe").replace(/Ü/g, "Ue").replace(/ß/g, "ss").replace(/&/g, "und").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return (datum || new Date().toISOString().slice(0, 10)) + "_" + (fix(aussteller).slice(0, 40).replace(/-+$/, "") || "Unbekannt") + "_" + (fix(art) || "Sonstiges") + ext.toLowerCase();
+};
+const euro = n => n === null || n === undefined ? "" : n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+function docUpload(files, done) {
+  const list = [...files];
+  if (!list.length) return;
+  let left = list.length;
+  list.forEach(file => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/dokumente/hochladen?name=" + encodeURIComponent(file.name));
+    request.setRequestHeader("X-Basalt", "1");
+    request.onloadend = () => {
+      let data = {};
+      try { data = JSON.parse(request.responseText); } catch { /* keine Antwort */ }
+      if (request.status !== 200) toast(file.name + ": " + (data.fehler || "Hochladen fehlgeschlagen."), true);
+      if (--left === 0) done();
+    };
+    request.send(file);
+  });
+  toast(list.length === 1 ? "Wird hochgeladen …" : list.length + " Dateien werden hochgeladen …");
+}
+function docFields(e, onChange) {
+  const art = h("select", { class: "field", "aria-label": "Art" }, e.arten.map(a => h("option", { value: a }, a)));
+  art.value = e.art || "Sonstiges";
+  const aussteller = h("input", { class: "field", type: "text", value: e.aussteller || "", maxlength: 40, placeholder: "Aussteller", "aria-label": "Aussteller" });
+  const datum = h("input", { class: "field", type: "date", value: e.datum || "", "aria-label": "Datum" });
+  const betrag = h("input", { class: "field", type: "text", inputmode: "decimal", value: e.betrag === null || e.betrag === undefined ? "" : e.betrag.toFixed(2).replace(".", ","), placeholder: "Betrag in €", "aria-label": "Betrag" });
+  const faellig = h("input", { class: "field", type: "date", value: e.faellig || "", "aria-label": "Fällig am" });
+  const name = h("div", { class: "docname" });
+  const ext = e.datei.includes(".") ? e.datei.slice(e.datei.lastIndexOf(".")) : "";
+  const refresh = () => { name.textContent = "Dateiname: " + docName(datum.value, aussteller.value, art.value, ext); if (onChange) onChange(); };
+  [art, aussteller, datum, betrag, faellig].forEach(n => n.addEventListener("input", refresh));
+  refresh();
+  const row = (label, node) => h("label", { class: "label" }, h("span", {}, label), node);
+  return { node: h("div", { class: "docform" }, row("Aussteller", aussteller), h("div", { class: "docgrid" }, row("Art", art), row("Datum", datum)), h("div", { class: "docgrid" }, row("Betrag", betrag), row("Fällig am", faellig)), name),
+    value: () => ({ art: art.value, aussteller: aussteller.value, datum: datum.value, betrag: betrag.value, faellig: faellig.value }) };
+}
+async function documentsPage(token) {
+  const s = docState;
+  const data = await api("/api/dokumente?q=" + encodeURIComponent(s.q) + "&art=" + encodeURIComponent(s.art) + "&jahr=" + encodeURIComponent(s.jahr));
+  if (token !== view) return;
+  const again = () => route();
+  const pick = (capture) => { const input = h("input", { type: "file", multiple: !capture, accept: capture ? "image/*" : ".pdf,image/*", capture: capture ? "environment" : null, hidden: true }); input.onchange = () => docUpload(input.files, () => { toast("Wird gelesen …"); again(); }); document.body.append(input); input.click(); setTimeout(() => input.remove(), 60000); };
+  const search = h("input", { class: "field", type: "search", value: s.q, placeholder: "Suchen in allen Dokumenten …", "aria-label": "Dokumente durchsuchen", onkeydown: ev => { if (ev.key === "Enter") { s.q = search.value.trim(); again(); } } });
+  search.addEventListener("search", () => { s.q = search.value.trim(); again(); });
+  const chip = (label, key, value) => h("button", { class: "chip" + (s[key] === value ? " on" : ""), "aria-pressed": String(s[key] === value), onclick: () => { s[key] = value; again(); } }, label);
+  const jahre = data.jahre.length ? h("select", { class: "field docyear", "aria-label": "Jahr", onchange: ev => { s.jahr = ev.target.value; again(); } }, h("option", { value: "" }, "Alle Jahre"), data.jahre.map(j => h("option", { value: j, selected: s.jahr === j }, j))) : null;
+  const waiting = data.eingang.some(e => e.analyse === "offen");
+  if (waiting) setTimeout(() => { if (token === view) again(); }, 2500);
+  const entry = e => {
+    e.arten = data.arten;
+    let keep = null;
+    const f = docFields(e);
+    const warn = e.duplikat ? h("div", { class: "banner bad" }, "Gibt es schon im Archiv.", h("label", { class: "check" }, keep = h("input", { type: "checkbox" }), " trotzdem behalten")) : null;
+    const preview = e.bild ? h("img", { class: "docthumb", src: "/api/dokumente/datei?id=" + e.id + "&ansicht=1", alt: "" }) : null;
+    const state = e.analyse === "offen" ? h("div", { class: "muted small" }, "Wird gelesen …") : e.analyse === "ohne-text" ? h("div", { class: "muted small" }, data.ocr.bilder ? "Kein Text erkannt. Bitte die Felder selbst ausfüllen." : "Keine Texterkennung installiert. Bitte die Felder selbst ausfüllen.") : null;
+    return h("div", { class: "card docin" }, h("div", { class: "kv" }, h("b", {}, e.original), h("span", { class: "muted small" }, size(e.groesse))), state, warn, preview, f.node,
+      h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: async () => { try { const r = await api("/api/dokumente/ablegen", Object.assign({ id: e.id, trotzdem: !!(keep && keep.checked) }, f.value())); toast("Abgelegt als " + r.name); again(); } catch (error) { report(error); } } }, "Ablegen"),
+        h("button", { class: "btn", onclick: () => ask({ title: "Aus dem Eingang entfernen?", text: "Die Datei „" + e.original + "“ wird gelöscht.", confirm: "Entfernen", danger: true, action: async () => { await api("/api/dokumente/loeschen", { id: e.id }); again(); } }) }, "Verwerfen")));
+  };
+  const detail = async d => {
+    const full = await api("/api/dokumente/detail?id=" + d.id);
+    full.arten = data.arten;
+    const f = docFields(full);
+    const paid = h("input", { type: "checkbox", checked: full.bezahlt });
+    const dialog = h("dialog", { "aria-label": "Dokument" });
+    const message = h("div", { class: "error", role: "alert" });
+    dialog.append(h("div", { class: "docdetail" }, h("h2", {}, full.datei), full.bild ? h("img", { class: "docthumb", src: "/api/dokumente/datei?id=" + d.id + "&ansicht=1", alt: "" }) : null, f.node,
+      h("label", { class: "check" }, paid, " bezahlt"), message,
+      full.text ? h("details", {}, h("summary", { class: "muted small" }, "Erkannter Text"), h("pre", { class: "doctext" }, full.text)) : null,
+      h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => dialog.close() }, "Schließen"), h("a", { class: "btn", href: "/api/dokumente/datei?id=" + d.id, download: full.datei }, "Herunterladen"),
+        h("button", { class: "btn danger", onclick: () => ask({ title: "Dokument löschen?", text: "„" + full.datei + "“ wird unwiderruflich gelöscht.", confirm: "Löschen", danger: true, action: async () => { await api("/api/dokumente/loeschen", { id: d.id }); dialog.close(); again(); } }) }, "Löschen"),
+        h("button", { class: "btn primary", onclick: async () => { try { await api("/api/dokumente/aendern", Object.assign({ id: d.id, bezahlt: paid.checked }, f.value())); dialog.close(); again(); } catch (error) { message.textContent = error.message; } } }, "Speichern"))));
+    dialog.addEventListener("close", () => dialog.remove());
+    document.body.append(dialog); dialog.showModal();
+  };
+  const item = d => h("button", { class: "card2 docitem", onclick: () => detail(d).catch(report) }, h("div", { class: "docicon" }, icon("dokumente", 22)),
+    h("div", { class: "docmeta" }, h("div", { class: "doct" }, d.aussteller || "Unbekannt", " · ", d.art || "Sonstiges"), h("div", { class: "muted small" }, d.datum || "ohne Datum"),
+      h("div", {}, d.faellig && !d.bezahlt ? h("span", { class: "doctag w" }, "fällig " + d.faellig) : null, d.bezahlt ? h("span", { class: "doctag g" }, "bezahlt") : null)), h("div", { class: "docamt" }, euro(d.betrag)));
+  const rules = data.regeln.length ? h("details", { class: "card" }, h("summary", {}, "Gelernte Aussteller (" + data.regeln.length + ")"), h("p", { class: "muted small" }, "MastiffOS schlägt diese Art automatisch vor, wenn der Name im Dokument vorkommt."),
+    data.regeln.map(r => h("div", { class: "kv" }, h("span", {}, r.aussteller + " → " + (r.art || "")), h("button", { class: "btn", onclick: async () => { try { await api("/api/dokumente/regel/loeschen", { schluessel: r.schluessel }); again(); } catch (error) { report(error); } } }, "Vergessen")))) : null;
+  const ocr = !data.ocr.pdf && !data.ocr.bilder ? h("div", { class: "banner" }, "Texterkennung ist nicht installiert (pdftotext und tesseract). Dokumente lassen sich trotzdem ablegen, die Felder musst du selbst ausfüllen.") : null;
+  show(main, h("div", { class: "cardhead" }, h("h1", {}, "Dokumente"), h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => pick(true) }, icon("image", 16), "Foto"), h("button", { class: "btn primary", onclick: () => pick(false) }, icon("upload", 16), "Hinzufügen"))),
+    ocr, data.eingang.length ? h("div", {}, h("h3", {}, "Eingang (" + data.eingang.length + ")"), h("p", { class: "muted small" }, "Bitte prüfen und ablegen. Auch Dateien im Ordner „Dokumente/Eingang“ (z. B. vom Scanner) erscheinen hier."), data.eingang.map(entry)) : null,
+    h("div", { class: "docbar" }, search, jahre), h("div", { class: "chips" }, chip("Alle", "art", ""), data.arten.map(a => chip(a, "art", a))),
+    data.dokumente.length ? data.dokumente.map(item) : emptyBox("foto", data.anzahl === 0 && !s.q && !s.art && !s.jahr ? "Noch keine Dokumente. Mit „Hinzufügen“ oder „Foto“ geht es los." : "Dazu gibt es nichts."), rules);
+}
+
 async function photosPage(token) {
   const s = photoState;
   const data = await api("/api/fotos?ansicht=" + s.ansicht + "&art=" + s.art + "&album=" + encodeURIComponent(s.album) + "&q=" + encodeURIComponent(s.q));
@@ -2596,7 +2689,7 @@ async function appsPage(token) {
     action: async v => { const r = await api("/api/geraete/koppeln-start", { passwort: v.passwort }); setTimeout(() => pairDialog(r), 50); } });
   const phone = card("appcard", "MastiffOS für iPhone", h("span", { class: "pill " + (rows.length ? "ok" : "") }, rows.length ? count(rows.length, "Gerät", "Geräte") : "kein Gerät"),
     h("div", { class: "muted small" }, "Die App zeigt Zustand, Speicher und Warnungen, keine Dateinamen. Gekoppelt wird nur über HTTPS."), rows,
-    h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: pair }, icon("plus", 16), "Neues Gerät koppeln")));
+    h("div", { class: "actions left" }, h("button", { class: "btn primary", onclick: pair }, icon("upload", 16), "Neues Gerät koppeln")));
   show(main, h("h1", {}, "Apps"), h("div", { class: "sharegrid" }, icloud, phone, soon("Google Fotos", "Fotos aus Google Fotos sichern.", "später"), soon("OneDrive", "Dateien aus OneDrive sichern.", "später"),
     soon("Docker", "Container verwalten.", "bald"), soon("Virtuelle Maschinen", "VMs starten und überwachen.", "bald")));
   if (cloud.laeuft || (cloud.installation && cloud.installation.zustand === "laeuft")) setTimeout(() => { if (token === view) route(); }, 3000);
@@ -2822,6 +2915,7 @@ async function route() {
     else if (key === "geraete" || key === "apps") await appsPage(token);
     else if (key === "usb") await usbPage(token);
     else if (key === "fotos") await photosPage(token);
+    else if (key === "dokumente") await documentsPage(token);
     else if (key === "freigaben") { location.replace("#dateien"); return; }
     else if (key === "benutzer") await usersPage(token);
     else if (key === "konto") await account(token);

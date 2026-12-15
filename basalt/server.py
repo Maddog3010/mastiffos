@@ -31,6 +31,7 @@ from .power import Power
 from .stickbau import Stick
 from . import laufwerk
 from .laufwerk import Laufwerke
+from .dokumente import Dokumente
 from .usb import Usb
 from .fotos import Fotos
 from .vorschau import Vorschau
@@ -227,6 +228,7 @@ class App:
         self.usb = Usb(cfg, self.store)
         self.stick = Stick(cfg)
         self.laufwerke = Laufwerke(cfg)
+        self.dokumente = Dokumente(cfg)
         self.fotos = Fotos(cfg, self.store)
         self.vorschau = Vorschau(cfg, self.store)
         self.dav = Dav(self)
@@ -842,6 +844,13 @@ class Handler(BaseHTTPRequestHandler):
             rel = query.get("pfad", "")
             thumb = app.fotos.thumbnail(rel) if query.get("klein") == "1" else None
             self._send_file(thumb or app.store.resolve(rel), True)
+        elif path == "/api/dokumente":
+            self.json(app.dokumente.overview(query.get("q", ""), query.get("art", ""), query.get("jahr", "")))
+        elif path == "/api/dokumente/detail":
+            self.json(app.dokumente.detail(query.get("id", "0")))
+        elif path == "/api/dokumente/datei":
+            real = app.dokumente.datei(query.get("id", "0"))
+            self._send_file(real, query.get("ansicht") == "1")
         elif path == "/api/usb":
             self.json(app.usb.overview())
         elif path == "/api/laufwerke":
@@ -1004,6 +1013,28 @@ class Handler(BaseHTTPRequestHandler):
                                           self.rfile, self._length())
             app.dirty = True
             self.json({"name": final})
+            return
+        if path == "/api/dokumente/hochladen":
+            did = app.dokumente.aufnehmen(query.get("name", ""), self.rfile, self._length())
+            self.audit("Dokument %s in den Dokumente-Eingang geladen" % query.get("name", "")[:80], user=access.name)
+            self.json({"id": did})
+            return
+        if path in ("/api/dokumente/ablegen", "/api/dokumente/aendern", "/api/dokumente/loeschen", "/api/dokumente/regel/loeschen"):
+            body = self._body()
+            if path.endswith("/ablegen"):
+                name = app.dokumente.ablegen(body.get("id"), body)
+                self.audit("Dokument abgelegt: %s" % name, user=access.name)
+                self.json({"name": name})
+            elif path.endswith("/aendern"):
+                app.dokumente.aendern(body.get("id"), body)
+                self.json({"ok": True})
+            elif path.endswith("/regel/loeschen"):
+                app.dokumente.regel_loeschen(self._text(body, "schluessel"))
+                self.json({"ok": True})
+            else:
+                app.dokumente.loeschen(body.get("id"))
+                self.audit("Dokument gelöscht (Nr. %s)" % body.get("id"), "warnung", user=access.name)
+                self.json({"ok": True})
             return
         if path == "/api/upload/teil":
             rel = query.get("pfad", "")

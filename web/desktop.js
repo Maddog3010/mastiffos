@@ -11,6 +11,7 @@ const SHAPES = {
   uebersicht: "M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z",
   dateien: "M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   fotos: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01",
+  dokumente: "M7 3h7l4 4v14H7zM14 3v5h4M10 13h5M10 17h5",
   usb: "M8 3h8v6H8zM10 9v4M14 9v4M12 13v8",
   zeitreise: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2",
   speicher: "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6",
@@ -43,6 +44,7 @@ const APPS = {
   uebersicht: { t: "Übersicht", user: "Start", size: [940, 620], tile: "#d0161e" },
   dateien: { t: "Dateien", size: [1000, 640], multi: true, tile: "#d98200" },
   fotos: { t: "Fotos", admin: true, size: [980, 640], multi: true, tile: "#1f8f6a" },
+  dokumente: { t: "Dokumente", admin: true, size: [980, 680], tile: "#b8541f" },
   usb: { t: "USB", admin: true, size: [820, 560], tile: "#3b6fd4" },
   zeitreise: { t: "Zeitreise", size: [900, 600], tile: "#8a4fd0" },
   speicher: { t: "Speicher", admin: true, size: [960, 660], tile: "#2f7d9e" },
@@ -280,7 +282,7 @@ function openStart(query) {
   D.startBtn.classList.add("on");
   const container = !!(D.status && D.status.geraet && D.status.geraet.art === "container");
   const row = (name, text, fn, cls) => { const b = h("button", { class: "srow " + (cls || ""), onclick: fn }, h("span", { class: "sico sm" }, sym(name, 18)), text); if (APPS[name]) b.firstChild.style.setProperty("--tile", APPS[name].tile); else b.firstChild.classList.add("plain"); return b; };
-  const apps = ["uebersicht", "dateien", "fotos", "zeitreise", "papierkorb", "speicher", "usb", "apps", "benutzer", "protokoll", "einstellungen", "konto"].filter(allowed);
+  const apps = ["uebersicht", "dateien", "fotos", "dokumente", "zeitreise", "papierkorb", "speicher", "usb", "apps", "benutzer", "protokoll", "einstellungen", "konto"].filter(allowed);
   const list = h("div", { class: "slist" }, apps.map(k => { const r = row(k, label(k), () => openHash("#" + (APPS[k].hash || k))); r.classList.add("drag"); dragFromMenu(r, k); return r; }));
   const logout2 = () => { closeMenus(); logout(); };
   const phoneView = () => { closeMenus(); try { localStorage.setItem("basalt-ansicht", "mobil"); } catch { /* egal */ } location.reload(); };
