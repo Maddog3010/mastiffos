@@ -150,6 +150,7 @@ class Dokumente:
         self._lock = threading.RLock()
         self._ready = False
         self._tools = None
+        self._tools_zeit = 0.0
 
     # ------------------------------------------------------------ Grundlage
     def _db(self):
@@ -174,13 +175,14 @@ class Dokumente:
         return con
 
     def werkzeuge(self):
-        if self._tools is None:
+        if self._tools is None or time.time() - self._tools_zeit > 30:
             langs = ""
             if shutil.which("tesseract"):
                 try:
                     langs = self.run(["tesseract", "--list-langs"], capture_output=True, text=True, timeout=20).stdout
                 except (OSError, subprocess.SubprocessError):
                     langs = ""
+            self._tools_zeit = time.time()
             self._tools = {"pdftotext": bool(shutil.which("pdftotext")), "tesseract": bool(shutil.which("tesseract")), "sprachen": "deu+eng" if "deu" in langs else "eng"}
         return self._tools
 
@@ -413,7 +415,7 @@ class Dokumente:
             con.close()
         t = self.werkzeuge()
         return {"eingang": eingang, "dokumente": docs, "jahre": years, "anzahl": count, "arten": list(ARTEN), "regeln": rules,
-                "fristen": len(self.fristen()), "abgelaufen": vorbei, "garantien": len(self.garantien()), "aufbewahrung": werte, "ocr": {"pdf": t["pdftotext"], "bilder": t["tesseract"]}, "ordner": "Dokumente"}
+                "fristen": len(self.fristen()), "abgelaufen": vorbei, "garantien": len(self.garantien()), "aufbewahrung": werte, "ocr": {"pdf": t["pdftotext"], "bilder": t["tesseract"], "deutsch": t["sprachen"] == "deu+eng"}, "ordner": "Dokumente"}
 
     def row(self, did):
         con = self._db()

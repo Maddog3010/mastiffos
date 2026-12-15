@@ -12,9 +12,11 @@ import time
 
 PAKETE = {
     "wireguard": "WireGuard (Paket wireguard-tools)",
+    "dokumente-ocr": "Texterkennung für Dokumente (poppler-utils, tesseract-ocr, tesseract-ocr-deu)",
     "tailscale": "Tailscale (Paketquelle von tailscale.com)",
     "tailscale-anmeldung": "Tailscale: dieses NAS im Tailnet anmelden",
 }
+APT_PAKETE = {"wireguard": ["wireguard-tools"], "dokumente-ocr": ["poppler-utils", "tesseract-ocr", "tesseract-ocr-deu"]}
 LOGIN_LINK = re.compile(r"https://login\.tailscale\.com/[A-Za-z0-9/_-]{1,100}")
 TAILSCALE_SCRIPT = "https://tailscale.com/install.sh"
 PICKUP = 120   # so lange wartet die Oberfläche auf den Start durch den root-Dienst
@@ -162,7 +164,7 @@ def install(cfg, run=subprocess.run, now=time.time, fetch=None, stream=_stream, 
     report(0, "Wird vorbereitet")
     env = dict(os.environ, DEBIAN_FRONTEND="noninteractive", LC_ALL="C")
     try:
-        if request["paket"] == "wireguard":
+        if request["paket"] in APT_PAKETE:
             report(2, "Paketlisten werden geladen")
             _run(run, ["apt-get", "update"], 300, env)
             report(5, "Paket wird heruntergeladen")
@@ -171,7 +173,7 @@ def install(cfg, run=subprocess.run, now=time.time, fetch=None, stream=_stream, 
                 percent = apt_percent(line, None)
                 if percent is not None:
                     report(max(5, percent), "Paket wird heruntergeladen" if line.startswith("dlstatus") else "Paket wird eingerichtet")
-            code, tail = stream(["apt-get", "-o", "APT::Status-Fd=1", "install", "-y", "--no-install-recommends", "wireguard-tools"], env, 900, on_line)
+            code, tail = stream(["apt-get", "-o", "APT::Status-Fd=1", "install", "-y", "--no-install-recommends"] + APT_PAKETE[request["paket"]], env, 900, on_line)
         elif request["paket"] == "tailscale-anmeldung":
             report(0, "Anmeldung wird vorbereitet")
 

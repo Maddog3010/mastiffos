@@ -907,7 +907,8 @@ function installRow(paket, pk, label) {
   const busy = pk && pk.laeuft;
   const mine = pk && pk.paket === paket;
   const start = () => ask({ title: label + " installieren?",
-    text: paket === "tailscale" ? "Das NAS lädt das Installationsskript von tailscale.com, richtet die Paketquelle ein und installiert Tailscale. Das dauert etwa eine Minute. Zur Bestätigung dein Passwort:"
+    text: paket === "dokumente-ocr" ? "Das NAS installiert die Pakete „poppler-utils“, „tesseract-ocr“ und „tesseract-ocr-deu“ aus der Paketquelle deines Systems (etwa 100 MB, ein bis zwei Minuten). Danach liest MastiffOS Text aus PDFs und Fotos. Zur Bestätigung dein Passwort:"
+      : paket === "tailscale" ? "Das NAS lädt das Installationsskript von tailscale.com, richtet die Paketquelle ein und installiert Tailscale. Das dauert etwa eine Minute. Zur Bestätigung dein Passwort:"
       : "Das NAS installiert das Paket „wireguard-tools“ aus der Paketquelle deines Systems. Das dauert etwa eine Minute. Zur Bestätigung dein Passwort:",
     value: "", type: "password", confirm: "Installieren",
     action: async passwort => { await api("/api/paket", { paket, passwort }); setTimeout(route, 1500); } });
@@ -2611,7 +2612,12 @@ async function documentsPage(token) {
     data.regeln.map(r => h("div", { class: "kv" }, h("span", {}, r.aussteller + " → " + (r.art || "")), h("button", { class: "btn", onclick: async () => { try { await api("/api/dokumente/regel/loeschen", { schluessel: r.schluessel }); again(); } catch (error) { report(error); } } }, "Vergessen")))) : null;
   const keepBox = h("details", { class: "card" }, h("summary", {}, "Aufbewahrungsfristen"), h("p", { class: "muted small" }, "Vorschlag in Jahren ab Ende des Ausstellungsjahres, keine Rechtsberatung. Leer = unbegrenzt. Abgelaufene Dokumente werden nie automatisch gelöscht."),
     data.arten.map(a => { const inp = h("input", { class: "field", type: "number", min: 1, max: 100, value: data.aufbewahrung[a] == null ? "" : data.aufbewahrung[a], "aria-label": "Jahre für " + a, placeholder: "∞", onchange: async () => { try { await api("/api/dokumente/aufbewahrung", { art: a, jahre: inp.value }); toast("Gespeichert."); again(); } catch (error) { report(error); } } }); return h("div", { class: "kv" }, h("span", {}, a), inp); }));
-  const ocr = !data.ocr.pdf && !data.ocr.bilder ? h("div", { class: "banner" }, "Texterkennung ist nicht installiert (pdftotext und tesseract). Dokumente lassen sich trotzdem ablegen, die Felder musst du selbst ausfüllen.") : null;
+  const ocrFehlt = !data.ocr.pdf || !data.ocr.bilder || !data.ocr.deutsch;
+  const pk = ocrFehlt ? await api("/api/paket").catch(() => null) : null;
+  if (token !== view) return;
+  const ocr = ocrFehlt ? h("div", { class: "card" }, h("h3", {}, data.ocr.pdf || data.ocr.bilder ? "Texterkennung ergänzen" : "Texterkennung installieren"),
+    h("p", { class: "muted small" }, (!data.ocr.pdf && !data.ocr.bilder ? "Ohne Texterkennung musst du Aussteller, Datum und Betrag selbst eintragen." : "Die Texterkennung ist nur teilweise vorhanden" + (data.ocr.pdf ? "" : " (PDF fehlt)") + (data.ocr.bilder ? "" : " (Fotos fehlen)") + (data.ocr.deutsch ? "" : " (Deutsch fehlt)") + ".") + " Mit einem Klick installiert das NAS: poppler-utils (PDF), tesseract-ocr (Fotos und Scans) und tesseract-ocr-deu (Deutsch)."),
+    installRow("dokumente-ocr", pk, "Texterkennung")) : null;
   show(main, h("div", { class: "cardhead" }, h("h1", {}, "Dokumente"), h("div", { class: "actions" }, h("button", { class: "btn", onclick: () => pick(true) }, icon("image", 16), "Foto"), h("button", { class: "btn primary", onclick: () => pick(false) }, icon("upload", 16), "Hinzufügen"))),
     data.garantien ? h("div", { class: "doctag w" }, data.garantien + (data.garantien === 1 ? " Garantie endet" : " Garantien enden") + " in den nächsten 30 Tagen") : null,
     data.fristen ? h("div", { class: "doctag w" }, data.fristen + (data.fristen === 1 ? " Frist" : " Fristen") + " offen oder bald fällig") : null,

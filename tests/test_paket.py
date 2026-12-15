@@ -81,6 +81,15 @@ class InstallTests(unittest.TestCase):
         _, self.cfg = sandbox(self)
         self.p = paket.Pakete(self.cfg)
 
+    def test_dokumente_ocr(self):
+        self.p.request("dokumente-ocr")
+        run = fake(); stream = fake_stream(["dlstatus:1:100.0:x", "pmstatus:tesseract-ocr:100.0:Installed"])
+        paket.install(self.cfg, run, stream=stream)
+        self.assertIn(["apt-get", "-o", "APT::Status-Fd=1", "install", "-y", "--no-install-recommends", "poppler-utils", "tesseract-ocr", "tesseract-ocr-deu"], [c[0] for c in stream.calls])
+        self.assertNotIn(["systemctl", "start", "--no-block", "basalt-wireguard.service"], [c[0] for c in run.calls])
+        status = self.p.status()
+        self.assertEqual((status["paket"], status["laeuft"], status["ok"]), ("dokumente-ocr", False, True))
+
     def test_wireguard_ok_with_progress(self):
         self.p.request("wireguard")
         run, seen = fake(), []
