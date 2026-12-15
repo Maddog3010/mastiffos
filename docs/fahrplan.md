@@ -4,6 +4,7 @@
 
 | Version | Inhalt |
 |:---:|---|
+| **0.56.0** | Dokumente: Fristen-Erinnerung. Unbezahlte Dokumente mit Frist (3 Tage vorher, heute, überfällig) lösen eine Meldung aus (mit Mail, höchstens alle 12–24 Stunden), „bezahlt“ beendet sie; Hinweis auf der Dokumente-Seite. |
 | **0.55.0** | Dokumente: digitale Ablage für Rechnungen, Verträge, Garantien u. a. Eingang (Upload, Foto, Scanner-Ordner), Texterkennung (optional: poppler-utils, tesseract-ocr, tesseract-ocr-deu), Erkennung von Aussteller/Art/Datum/Betrag/Frist, Dateiname JJJJ-MM-TT_Aussteller_Art, Dubletten-Warnung, lernende Aussteller, Suche und Filter. |
 | **0.54.0** | Start-Animation nach der Anmeldung; Laufwerke verwalten: jede Platte außer Systemplatte und Pool formatieren (ext4/btrfs), dauerhaft einbinden (Ordner unter Dateien → Laufwerke) und aushängen. |
 | **0.53.1** ✅ | README neu gefasst, Handbuch und Versionsverlauf in `docs/`. |

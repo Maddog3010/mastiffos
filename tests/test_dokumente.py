@@ -132,6 +132,17 @@ class DokumenteTests(unittest.TestCase):
         self.d.regel_loeschen("elektro meyer"); self.assertEqual(self.d.overview()["regeln"], [])
         with self.assertRaises(FileError): self.d.detail(did)
 
+    def test_fristen(self):
+        import datetime
+        did = self.add(); self.d.ablegen(did, {"aussteller": "Elektro Meyer", "art": "Rechnung", "datum": "2026-12-03", "betrag": 189, "faellig": "2026-12-17"})
+        D = datetime.date
+        self.assertEqual(self.d.fristen(D(2026, 12, 10)), [])
+        f = self.d.fristen(D(2026, 12, 15))
+        self.assertEqual(len(f), 1); self.assertIn("in 2 Tag", f[0][1]); self.assertIn("189,00", f[0][1]); self.assertFalse(f[0][2])
+        self.assertIn("heute fällig", self.d.fristen(D(2026, 12, 17))[0][1])
+        late = self.d.fristen(D(2026, 12, 20)); self.assertTrue(late[0][2]); self.assertIn("überfällig", late[0][1])
+        self.d.aendern(did, {"bezahlt": True}); self.assertEqual(self.d.fristen(D(2026, 12, 20)), [])
+
     def test_pfad_ausbruch(self):
         did = self.add()
         con = self.d._db(); con.execute("UPDATE dok SET datei='../../etc/passwd' WHERE id=?", (did,)); con.commit(); con.close()

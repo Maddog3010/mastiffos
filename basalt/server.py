@@ -379,6 +379,16 @@ class App:
         self.gemeldet.keep_only("laufwerk:", {k for k in keys if k.startswith("laufwerk:")})
         self.gemeldet.keep_only("ordner:", {k for k in keys if k.startswith("ordner:")})
         keys = set()
+        try:
+            fristen = self.dokumente.fristen()
+        except Exception:
+            fristen = []
+        for key, text, spaet in fristen:
+            keys.add(key)
+            if self.gemeldet.due(key, 12 if spaet else 24):
+                self.events.add("warnung", "Frist: " + " ".join(text.split()), mail=True)
+        self.gemeldet.keep_only("dokument:", keys)
+        keys = set()
         zeit = self.zeitreise.overview(sizes=False)
         for share in zeit["freigaben"]:
             if share["an"] and share.get("ergebnis") == "fehler":

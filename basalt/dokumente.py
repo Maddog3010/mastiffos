@@ -289,6 +289,24 @@ class Dokumente:
                 "datum": row["datum"], "betrag": row["betrag"], "faellig": row["faellig"], "bezahlt": bool(row["bezahlt"]), "groesse": row["groesse"], "analyse": row["analyse"],
                 "duplikat": row["duplikat"], "vorschlag": dateiname(datum, row["aussteller"], row["art"] or "Sonstiges", ext), "bild": ext.lower() != ".pdf", "erfasst": row["erfasst"]}
 
+    def fristen(self, heute=None, vorlauf=3):
+        """Unbezahlte Dokumente mit Frist in den nächsten Tagen oder überfällig: [(Schlüssel, Text, überfällig)]."""
+        heute = heute or datetime.date.today()
+        grenze = (heute + datetime.timedelta(days=vorlauf)).isoformat()
+        con = self._db()
+        try:
+            rows = con.execute("SELECT id, aussteller, art, betrag, faellig FROM dok WHERE zustand='abgelegt' AND bezahlt=0 "
+                               "AND faellig IS NOT NULL AND faellig<=? ORDER BY faellig", (grenze,)).fetchall()
+        finally:
+            con.close()
+        out = []
+        for r in rows:
+            tage = (datetime.date.fromisoformat(r["faellig"]) - heute).days
+            betrag = (" über %s €" % ("%.2f" % r["betrag"]).replace(".", ",")) if r["betrag"] is not None else ""
+            wann = "ist seit %d Tag(en) überfällig" % -tage if tage < 0 else ("ist heute fällig" if tage == 0 else "ist in %d Tag(en) fällig" % tage)
+            out.append(("dokument:%d" % r["id"], "%s %s%s (%s) %s." % (r["art"] or "Dokument", "von " + r["aussteller"] if r["aussteller"] else "", betrag, r["faellig"], wann), tage < 0))
+        return out
+
     def overview(self, q="", art="", jahr=""):
         self.einlesen()
         con = self._db()
@@ -310,7 +328,7 @@ class Dokumente:
             con.close()
         t = self.werkzeuge()
         return {"eingang": eingang, "dokumente": docs, "jahre": years, "anzahl": count, "arten": list(ARTEN), "regeln": rules,
-                "ocr": {"pdf": t["pdftotext"], "bilder": t["tesseract"]}, "ordner": "Dokumente"}
+                "fristen": len(self.fristen()), "ocr": {"pdf": t["pdftotext"], "bilder": t["tesseract"]}, "ordner": "Dokumente"}
 
     def row(self, did):
         con = self._db()
