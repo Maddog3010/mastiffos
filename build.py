@@ -20,7 +20,12 @@ from basalt.config import VERSION
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PARTS = ["basalt", "web", "bin", "systemd", "install.sh", "uninstall.sh", "README.md", "tests", "installer", "build.py",
          "veroeffentlichen.py"]
-NOTES = ["Start-Animation nach der Anmeldung: Maul des Mastiffs öffnet sich, Kamerafahrt ins Dunkle, Dashboard blendet auf (Tippen überspringt, „Bewegung reduzieren“ schaltet sie ab)"]
+NOTES = [
+    "Neu: Dokumente. Rechnungen, Verträge und Garantien ablegen (Upload, Foto oder Scanner-Ordner), Aussteller, Datum und Betrag werden erkannt, Dateiname JJJJ-MM-TT_Aussteller_Art",
+    "Dokumente: Dubletten-Warnung, mehrseitige Dokumente zusammenfügen, Suche, Fristen- und Garantie-Erinnerung, Aufbewahrungsfristen, Export für den Steuerberater",
+    "Texterkennung (poppler-utils, tesseract-ocr, tesseract-ocr-deu) lässt sich auf der Dokumente-Seite per Klick installieren",
+    "Laufwerke verwalten: jede Platte außer der Systemplatte formatieren, dauerhaft einbinden und Ordner darauf verlagern",
+    "Start-Animation nach der Anmeldung (Tippen überspringt, „Bewegung reduzieren“ schaltet sie ab)"]
 
 
 def keep(info):
